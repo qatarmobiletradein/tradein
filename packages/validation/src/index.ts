@@ -21,6 +21,7 @@ export const empty = z.object({}).passthrough().transform(() => ({}));
 
 export const S = {
   tradeInId: z.object({ tradeInId: id }),
+  acceptOffer: z.object({ tradeInId: id, payoutMethod: optText(30) }),
   estimate: z.object({ variantId: id, vendorId: optId, conditionAnswers: answersRecord }),
   submitTradeIn: z.object({
     vendorId: id, branchId: id, variantId: id, colorId: optId, imei: optText(32), serialNumber: optText(64),
@@ -39,8 +40,12 @@ export const S = {
     photos: z.array(z.object({ category: optText(20), label: optText(120), dataUrl: z.string().max(7_000_000) })).max(8),
   }),
   viewPhoto: z.object({ tradeInId: id, fileId: text(120) }),
-  issueVoucher: z.object({ tradeInId: id, notes: optText(500) }),
-  voidVoucher: z.object({ voucherId: id, reason: optText(500), reissue: flag }),
+  issueVoucher: z.object({
+    tradeInId: id, notes: optText(500), payoutMethod: optText(30), externalReference: optText(120), remarks: optText(1000), cashHandedOver: flag,
+  }),
+  voidVoucher: z.object({
+    voucherId: id, reason: optText(500), reissue: flag, payoutMethod: optText(30), externalReference: optText(120), remarks: optText(1000), cashHandedOver: flag,
+  }),
   vouchers: z.object({ status: optText(20), branchId: optId, from: ymd, to: ymd, search: optText(100), limit }),
   vendorQueue: z.object({ status: optText(40), branchId: optId, search: optText(100), limit }),
   adminTradeIns: z.object({

@@ -16,6 +16,8 @@ import * as people from './services/people.js';
 import * as pricing from './services/pricing.js';
 import * as reports from './services/reports.js';
 import * as workflow from './services/workflow.js';
+import * as payouts from './services/payouts.js';
+import * as orders from './services/orders.js';
 import { APP_VERSION, ROLES as R } from '../../../packages/domain/src/constants.js';
 
 const loose = (shape: z.ZodRawShape) => z.object(shape);
@@ -32,7 +34,89 @@ const dataUrl = z.string().max(4_000_000);
 
 const receiptData = z.string().max(7_500_000); // a 5 MB file as base64 / data URL
 
+const orderFilters = {
+  vendorId: optId, branchId: optId, from: ymd, to: ymd, status: optText(40), payoutMethod: optText(30), issuanceStatus: optText(30),
+  ackStatus: optText(20), settlementStatus: optText(30), search: optText(100), dateField: optText(20),
+};
+const ORDER_READERS = [...VENDOR_ANY, R.ACCOUNTANT] as const;
+const REPORT_READERS = [R.SUPER_ADMIN, R.QM_ADMIN, R.ACCOUNTANT, R.VENDOR_ADMIN, R.VENDOR_MANAGER] as const;
+const DOC_READERS = [...VENDOR_ANY, R.ACCOUNTANT, R.TECHNICIAN] as const;
+const issueOpts = { payoutMethod: optText(30), externalReference: optText(120), remarks: optText(1000), cashHandedOver: flag };
+
 export const EXTRA_ACTIONS: Record<string, ActionDef> = {
+  /* ---- payout methods, acknowledgment, issues, redemption (business update 2026-12-05) ---- */
+  'admin.payoutConfig': { roles: ADMIN_ONLY, schema: empty, readOnly: true, run: (ctx) => payouts.payoutConfig(ctx) },
+  'admin.savePayoutMethod': {
+    roles: [R.SUPER_ADMIN], schema: loose({ vendorId: id, method: text(30), enabled: flag, validityDays: z.union([z.number(), z.string().max(6), z.null()]).optional(), displayOrder: z.union([z.number(), z.string().max(4)]).optional(), reason: optText(500) }),
+    idem: ['vendorId', 'method'], run: (ctx, p) => payouts.savePayoutMethod(ctx, p),
+  },
+  'admin.saveSettlementMode': {
+    roles: [R.SUPER_ADMIN], schema: loose({ vendorId: id, settlementMode: text(20), reason: optText(500) }), idem: ['vendorId', 'settlementMode'],
+    run: (ctx, p) => payouts.saveSettlementMode(ctx, p),
+  },
+  'customer.payoutMethods': { roles: [ROLES.CUSTOMER], schema: loose({ tradeInId: id }), readOnly: true, run: (ctx, p) => payouts.customerPayoutMethods(ctx, p) },
+  'customer.confirmReceipt': {
+    roles: [ROLES.CUSTOMER], schema: loose({ tradeInId: id, notificationId: optId, confirm: flag }), idem: ['tradeInId'],
+    run: (ctx, p) => payouts.confirmReceipt(ctx, p),
+  },
+  'customer.reportNotReceived': {
+    roles: [ROLES.CUSTOMER], schema: loose({ tradeInId: id, notificationId: optId, details: optText(1000) }), idem: ['tradeInId'],
+    run: (ctx, p) => payouts.reportNotReceived(ctx, p),
+  },
+  'customer.document': { roles: [ROLES.CUSTOMER], schema: loose({ tradeInId: id, type: optText(20) }), run: (ctx, p) => orders.customerDocument(ctx, p) },
+  'vendor.issuePayout': {
+    roles: VENDOR_ANY, schema: loose({ tradeInId: id, notes: optText(500), ...issueOpts }), idem: ['tradeInId'],
+    run: async (ctx, p) => (await import('./services/vouchers.js')).issueVoucher(ctx, p),
+  },
+  'vendor.payoutMethods': {
+    roles: VENDOR_ANY, schema: loose({ tradeInId: id }), readOnly: true,
+    run: async (ctx, p) => {
+      const t = await (await import('../../../packages/auth/src/authz.js')).loadTradeInScoped<payouts.PayoutRow>(ctx, p.tradeInId);
+      const enabled = await payouts.enabledMethods(ctx.db, t.vendor_id);
+      const { PAYOUT_INFO } = await import('../../../packages/domain/src/payout.js');
+      return {
+        ok: true, tradeInId: t.id, selected: t.payout_method ?? '', customerName: t.customer_name ?? '', customerPhone: (await import('../../../packages/shared/src/text.js')).formatPhone(t.customer_phone),
+        amount: Number(t.final_customer_value ?? 0), branchId: t.branch_id, vendorId: t.vendor_id,
+        methods: [...new Set([...(t.payout_method ? [t.payout_method] : []), ...enabled])].map((x) => {
+          const i = PAYOUT_INFO[x as keyof typeof PAYOUT_INFO];
+          return { method: x, label: i.label, enabled: enabled.includes(x as never), vendorEmployeeOnly: i.vendorEmployeeOnly, verification: i.verification };
+        }),
+      };
+    },
+  },
+  'payout.issues': { roles: [...VENDOR_ANY, R.ACCOUNTANT], schema: loose({ status: optText(20), vendorId: optId }), readOnly: true, run: (ctx, p) => payouts.listIssues(ctx, p) },
+  'payout.resolveIssue': {
+    roles: VENDOR_MGMT, schema: loose({ issueId: id, resolution: optText(30), note: optText(1000) }), idem: ['issueId'],
+    run: (ctx, p) => payouts.resolveIssue(ctx, p),
+  },
+  'voucher.verify': { roles: VENDOR_ANY, schema: loose({ token: optText(80), voucherNumber: optText(40) }), readOnly: true, run: (ctx, p) => payouts.verifyVoucher(ctx, p) },
+  'voucher.redeem': {
+    roles: VENDOR_ANY, schema: loose({ token: optText(80), voucherNumber: optText(40), branchId: optId, transactionReference: optText(120) }),
+    idem: ['token', 'voucherNumber'], run: (ctx, p) => payouts.redeemVoucher(ctx, p),
+  },
+
+  /* ---- orders management, documents and reports ---- */
+  'orders.list': {
+    roles: ORDER_READERS, schema: loose({ ...orderFilters, page: limit, pageSize: limit }), readOnly: true, run: (ctx, p) => orders.listOrders(ctx, p),
+  },
+  'orders.export': {
+    roles: ORDER_READERS, schema: loose({ ...orderFilters, ids: z.array(z.string().trim().max(40)).max(5000).optional(), format: optText(8) }),
+    run: (ctx, p) => orders.exportOrders(ctx, p),
+  },
+  'docs.get': { roles: DOC_READERS, schema: loose({ type: text(20), id: optId, vendorId: optId, month: optText(7) }), run: (ctx, p) => orders.getDocument(ctx, p) },
+  'docs.orders': { roles: ORDER_READERS, schema: loose({ ids: z.array(z.string().trim().max(40)).max(100) }), run: (ctx, p) => orders.getOrderDocuments(ctx, p) },
+  'reports.run': { roles: REPORT_READERS, schema: loose({ ...orderFilters, report: optText(40), period: optText(10) }), readOnly: true, run: (ctx, p) => orders.reportRun(ctx, p) },
+  'reports.export': {
+    roles: REPORT_READERS, schema: loose({ ...orderFilters, report: optText(40), period: optText(10), format: optText(8) }), run: (ctx, p) => orders.reportExport(ctx, p),
+  },
+
+  /* ---- user management (Super Admin) ---- */
+  'admin.userDeletionCheck': { roles: [R.SUPER_ADMIN], schema: loose({ userId: id }), readOnly: true, run: (ctx, p) => people.userDeletionCheck(ctx, p) },
+  'admin.userLifecycle': {
+    roles: [R.SUPER_ADMIN], schema: loose({ userId: id, op: text(20), reason: optText(500), confirm: optText(40) }), idem: ['userId', 'op'],
+    run: (ctx, p) => people.userLifecycle(ctx, p),
+  },
+
   /* ---- owner approval and partner payment (owner decision 2026-10-10) ---- */
   'admin.approvalQueue': { roles: OWNER_APPROVERS, schema: empty, readOnly: true, run: (ctx) => workflow.approvalQueue(ctx) },
   'admin.approveTradeIn': {

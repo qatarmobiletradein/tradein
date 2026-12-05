@@ -35,7 +35,7 @@ export const REGISTRY: Record<string, ActionDef> = {
   'customer.submitTradeIn': { roles: CUSTOMER, schema: S.submitTradeIn, idem: ['imei'], run: (ctx, p) => tradeins.createTradeIn(ctx, p) },
   'customer.myTradeIns': { roles: CUSTOMER, schema: empty, readOnly: true, run: (ctx) => tradeins.customerTradeIns(ctx) },
   'customer.tradeIn': { roles: CUSTOMER, schema: S.tradeInId, readOnly: true, run: (ctx, p) => tradeins.customerTradeIn(ctx, p) },
-  'customer.acceptOffer': { roles: CUSTOMER, schema: S.tradeInId, idem: ['tradeInId'], run: (ctx, p) => tradeins.acceptOffer(ctx, p) },
+  'customer.acceptOffer': { roles: CUSTOMER, schema: S.acceptOffer, idem: ['tradeInId'], run: (ctx, p) => tradeins.acceptOffer(ctx, p) },
   'customer.declineOffer': { roles: CUSTOMER, schema: S.decline, idem: ['tradeInId'], run: (ctx, p) => tradeins.declineOffer(ctx, p) },
   'customer.voucher': { roles: CUSTOMER, schema: S.tradeInId, readOnly: true, run: (ctx, p) => tradeins.customerVoucher(ctx, p) },
 

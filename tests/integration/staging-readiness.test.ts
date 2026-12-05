@@ -38,6 +38,15 @@ const PROTECTED: [string, string, Record<string, unknown>][] = [
   ['finance.recordPayment', 'sa', { vendorId: 'VND-001', tradeInIds: ['TI-DEMO-000001'], paymentReference: 'X', receipt: 'x' }],
   ['finance.uploadReceipt', 'sa', { paymentId: 'STL-00001', receipt: 'x' }],
   ['vendor.confirmFunds', 'partnerAdmin', { paymentId: 'STL-00001' }],
+  // Payout methods, acknowledgment, redemption, user lifecycle (2026-12-05).
+  ['admin.savePayoutMethod', 'sa', { vendorId: 'VND-001', method: 'CASH', enabled: false }],
+  ['admin.saveSettlementMode', 'sa', { vendorId: 'VND-001', settlementMode: 'INTERNAL' }],
+  ['customer.confirmReceipt', 'customer', { tradeInId: 'TI-DEMO-000001', confirm: true }],
+  ['customer.reportNotReceived', 'customer', { tradeInId: 'TI-DEMO-000001' }],
+  ['vendor.issuePayout', 'mgrMall', { tradeInId: 'TI-DEMO-000001' }],
+  ['payout.resolveIssue', 'partnerAdmin', { issueId: 'PIS-00001', note: 'checked' }],
+  ['voucher.redeem', 'mgrMall', { voucherNumber: 'QMV-20261205-0001', transactionReference: 'POS-1' }],
+  ['admin.userLifecycle', 'sa', { userId: 'USR-00006', op: 'DEACTIVATE' }],
 ];
 
 describe.skipIf(!HAS_DB)('staging readiness', () => {
@@ -68,7 +77,7 @@ describe.skipIf(!HAS_DB)('staging readiness', () => {
 
   it('migration ledger: every migration recorded with a checksum; a re-run applies nothing; an edited file is refused', async () => {
     const rows = (await t.deps.pool.query(`select version, checksum from app.schema_migrations order by version`)).rows;
-    expect(rows.length).toBe(15);
+    expect(rows.length).toBe(16);
     const pool = createPool({ connectionString: t.deps.config.DATABASE_URL, max: 1, ssl: 'disable' });
     try {
       const again = await migrate(pool, resolve('supabase/migrations'), () => undefined);

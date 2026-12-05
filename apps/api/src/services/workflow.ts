@@ -189,8 +189,10 @@ export async function financeQueue(ctx: Ctx, f: { vendorId?: string; limit?: num
   const L = new Lookups(ctx.db);
   const vendorId = trim(f.vendorId) || null;
   const due = (await ctx.db.query<Row>(
-    `select * from public.trade_ins where status = 'READY_FOR_COLLECTION' and voucher_id is not null and settlement_id is null
-        and ($1::text is null or vendor_id = $1) order by created_at limit 1000`, [vendorId])).rows;
+    `select t.* from public.trade_ins t join public.vendors v on v.id = t.vendor_id
+      where t.status = 'READY_FOR_COLLECTION' and t.voucher_id is not null and t.settlement_id is null
+        and t.customer_ack_status in ('CONFIRMED','NOT_REQUIRED') and v.settlement_mode = 'VENDOR_PAYMENT'
+        and ($1::text is null or t.vendor_id = $1) order by t.created_at limit 1000`, [vendorId])).rows;
   type Line = Awaited<ReturnType<typeof financeLine>>;
   const awaitingPayment: Line[] = []; const needsApproval: Line[] = [];
   for (const t of due) (t.owner_approved_at ? awaitingPayment : needsApproval).push(await financeLine(ctx, L, t));
@@ -275,6 +277,7 @@ export async function recordPayment(ctx: Ctx, p: {
     if (!t.voucher_id) { problems.push(`${id} has no voucher yet`); continue; }
     if (!t.owner_approved_at) { problems.push(`${id} has not been approved by the owner`); continue; }
     if (t.status !== STATUS.READY_FOR_COLLECTION) { problems.push(`${id} is at "${statusLabel(t.status)}"`); continue; }
+    if (t.customer_ack_status !== 'CONFIRMED' && t.customer_ack_status !== 'NOT_REQUIRED') { problems.push(`${id}: the customer has not confirmed receipt yet`); continue; }
   }
   if (problems.length) throw fail(`This payment cannot be recorded: ${problems.join('; ')}.`, { problems });
   const vouchers = (await ctx.db.query<{ trade_in_id: string; issued_at: Date }>(
@@ -358,8 +361,10 @@ export async function vendorFinance(ctx: Ctx, f: { limit?: number }) {
   if (!ctx.p.vendorId) throw forbidden('Your account is not linked to a vendor.');
   const L = new Lookups(ctx.db);
   const due = (await ctx.db.query<Row>(
-    `select * from public.trade_ins where vendor_id = $1 and status = 'READY_FOR_COLLECTION' and voucher_id is not null
-        and settlement_id is null order by created_at limit 1000`, [ctx.p.vendorId])).rows;
+    `select t.* from public.trade_ins t join public.vendors v on v.id = t.vendor_id
+      where t.vendor_id = $1 and t.status = 'READY_FOR_COLLECTION' and t.voucher_id is not null and t.settlement_id is null
+        and t.customer_ack_status in ('CONFIRMED','NOT_REQUIRED') and v.settlement_mode = 'VENDOR_PAYMENT'
+      order by t.created_at limit 1000`, [ctx.p.vendorId])).rows;
   const awaitingPayment = []; for (const t of due) awaitingPayment.push(await financeLine(ctx, L, t));
   const pay = async (status: string, limit: number) => {
     const rows = (await ctx.db.query<PaymentRow>(

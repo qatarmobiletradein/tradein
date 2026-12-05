@@ -52,6 +52,7 @@ async function staffEmailFor(ctx: Ctx, raw: unknown, userId = ''): Promise<strin
 interface UserRow {
   id: string; full_name: string; phone: string; email: string | null; role: Role | null; vendor_id: string | null; branch_id: string | null;
   status: string; approved_by: string | null; last_login_at: Date | null; created_at: Date; notes: string | null;
+  auth_user_id?: string | null;
 }
 
 async function staffView(L: Lookups, u: UserRow) {
@@ -451,3 +452,87 @@ export async function saveSetting(ctx: Ctx, p: { key?: string; value?: unknown }
 }
 
 export { PLATFORM_ROLES };
+
+/* ===================================================================== user lifecycle (2026-12-05) */
+
+/** Sign-in and housekeeping actions: an account whose audit history holds only these has no business history. */
+const NON_BUSINESS_ACTIONS = [
+  'LOGIN', 'LOGOUT', 'SESSION_REJECTED', 'STAFF_LOGIN_FAILED', 'STAFF_LOGIN_PAUSED', 'MFA_ENROLL_STARTED', 'MFA_CODE_FAILED', 'LOGIN_MFA_PENDING',
+  'STAFF_PASSWORD_RESET_SENT', 'STAFF_PASSWORD_RESET_CODE_FAILED', 'STAFF_PASSWORD_SET', 'STAFF_SIGNIN_PROVISIONED', 'STAFF_SIGNIN_CONFLICT',
+  'OTP_SENT', 'OTP_FAILED', 'OTP_LOCKED_OUT', 'OTP_RATE_LIMITED', 'OTP_SEND_FAILED', 'EMPLOYEE_ACCESS_REQUESTED', 'AUTH_PROFILE_LINKED',
+  'ACCESS_DENIED', 'IDEMPOTENT_REPLAY',
+];
+
+/** Business records that name this person as the one who acted: such an account is deactivated, never deleted. */
+async function userDependencies(ctx: Ctx, u: UserRow): Promise<{ count: number; examples: string[] }> {
+  const audits = (await ctx.db.query<{ action: string; n: number }>(
+    `select action, count(*)::int as n from public.audit_logs where actor_id = $1 and action <> all($2::text[]) group by action order by n desc limit 5`,
+    [u.id, NON_BUSINESS_ACTIONS])).rows;
+  const refs = (await ctx.db.query<{ n: number }>(
+    `select (select count(*) from public.trade_ins where device_received_by = $1 or device_returned_by = $1 or manual_adjustment_by = $1
+                or grade_override_by = $1 or owner_approved_by like '%(' || $1 || ')' or vendor_confirmed_by like '%(' || $1 || ')')
+          + (select count(*) from public.vouchers where issued_by = $1 or voided_by = $1 or redeemed_by like '%(' || $1 || ')')
+          + (select count(*) from public.settlements where created_by = $1 or approved_by = $1 or paid_by like '%(' || $1 || ')')
+          + (select count(*) from public.inspections where technician = $1) as n`, [u.id])).rows[0]?.n ?? 0;
+  return { count: audits.reduce((a, x) => a + x.n, 0) + Number(refs), examples: audits.map((x) => `${x.action} ×${x.n}`) };
+}
+
+function requireSuperAdmin(ctx: Ctx, what: string) {
+  if (ctx.p.role !== 'SUPER_ADMIN') { deny(ctx, what, ctx.p.role); throw fail('Only the Super Admin can manage user accounts here.'); }
+}
+
+/** admin.userDeletionCheck: may this account be deleted, or only deactivated? */
+export async function userDeletionCheck(ctx: Ctx, p: { userId?: string }) {
+  requireSuperAdmin(ctx, 'staff.deleteCheck');
+  const u = (await ctx.db.query<UserRow>('select * from public.app_users where id = $1', [trim(p.userId)])).rows[0];
+  if (!u) throw notFound('That person does not exist.');
+  const dep = await userDependencies(ctx, u);
+  const reasons: string[] = [];
+  if (u.id === ctx.p.principalId) reasons.push('You cannot delete your own account.');
+  if (u.role === 'SUPER_ADMIN' && u.status === 'ACTIVE') {
+    const n = (await ctx.db.query<{ n: number }>(`select count(*)::int as n from public.app_users where role = 'SUPER_ADMIN' and status = 'ACTIVE'`)).rows[0]!.n;
+    if (n <= 1) reasons.push('This is the last active Super Admin.');
+    reasons.push('An active Super Admin must be deactivated (and another Super Admin confirmed) before deletion.');
+  }
+  if (dep.count) reasons.push(`The account has business history (${dep.examples.join(', ') || `${dep.count} record(s)`}); it is kept for the audit trail.`);
+  return { ok: true, userId: u.id, name: u.full_name, canDelete: reasons.length === 0, canDeactivate: u.status === 'ACTIVE' && u.id !== ctx.p.principalId, reasons, dependencies: dep.count };
+}
+
+/**
+ * admin.userLifecycle (SUPER_ADMIN): DEACTIVATE / REACTIVATE (sessions revoked; history kept) or DELETE when safe:
+ * no business history, not yourself, not an active Super Admin. Deletion removes the Supabase Auth user (which ends
+ * every session and refresh token) and the profile row; the audit trail keeps the record of who it was.
+ */
+export async function userLifecycle(ctx: Ctx, p: { userId?: string; op?: string; reason?: string; confirm?: string }) {
+  requireSuperAdmin(ctx, 'staff.lifecycle');
+  const op = trim(p.op).toUpperCase();
+  const reason = trim(p.reason).slice(0, 500);
+  if (op === 'DEACTIVATE' || op === 'REACTIVATE') {
+    const res = await updateStaff(ctx, { userId: p.userId, status: op === 'DEACTIVATE' ? 'DISABLED' : 'ACTIVE', notes: reason ? `${op === 'DEACTIVATE' ? 'Deactivated' : 'Reactivated'}: ${reason}` : undefined });
+    return { ...res, message: res.unchanged ? 'Nothing changed.' : op === 'DEACTIVATE' ? 'Account deactivated. Their sessions have ended.' : 'Account reactivated.' };
+  }
+  if (op !== 'DELETE') throw fail('Choose deactivate, reactivate or delete.');
+  // Read WITHOUT a row lock: Supabase Auth's delete sets app_users.auth_user_id to null through the foreign key
+  // in its own transaction, which would wait for a lock held here.
+  const u = (await ctx.db.query<UserRow>('select * from public.app_users where id = $1', [trim(p.userId)])).rows[0];
+  if (!u) throw notFound('That person does not exist.');
+  if (trim(p.confirm) !== u.id) throw fail(`Type the user id (${u.id}) to confirm the deletion.`);
+  const check = await userDeletionCheck(ctx, { userId: u.id });
+  if (!check.canDelete) {
+    await audit(ctx, 'STAFF_DELETE_REFUSED', 'USER', u.id, { details: { reasons: check.reasons } });
+    throw fail(`${u.full_name} cannot be deleted: ${check.reasons.join(' ')} Deactivate the account instead.`, { canDeactivate: check.canDeactivate, reasons: check.reasons });
+  }
+  // Supabase Auth first: if it refuses, nothing is deleted here. If something fails after it, the profile stays
+  // but can no longer sign in (the safe direction).
+  if (u.auth_user_id) {
+    const r = await ctx.deps.authGateway.adminDeleteUser(u.auth_user_id);
+    if (!r.ok && r.status !== 404) throw fail('Supabase Auth did not delete the sign-in account. Nothing was deleted; try again or deactivate the account.');
+  }
+  await ctx.db.query('delete from public.notification_reads where principal_id = $1', [u.id]);
+  await ctx.db.query('delete from public.app_users where id = $1', [u.id]);
+  await audit(ctx, 'STAFF_DELETED', 'USER', u.id, {
+    oldValue: { name: u.full_name, role: u.role, vendorId: u.vendor_id, branchId: u.branch_id, phone: maskPhone(u.phone), email: u.email ? maskEmail(u.email) : '', status: u.status },
+    vendorId: u.vendor_id ?? undefined, details: { reason, authUserDeleted: !!u.auth_user_id },
+  });
+  return { ok: true, userId: u.id, message: `${u.full_name} has been deleted. Their sign-in account and sessions were removed; the audit history is kept.` };
+}

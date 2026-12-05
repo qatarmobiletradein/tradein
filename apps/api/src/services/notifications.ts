@@ -10,12 +10,16 @@ import type { Ctx } from '../context.js';
 import { visibleNotificationsWhere } from '../lib/notify.js';
 import { clampLimit } from './sql.js';
 
-interface Row { id: string; kind: string; title: string; message: string; entity_type: string | null; entity_id: string | null; created_at: Date; read: boolean }
+interface Row {
+  id: string; kind: string; title: string; message: string; entity_type: string | null; entity_id: string | null; created_at: Date; read: boolean;
+  action_type: string | null; action_state: string | null; action_payload: Record<string, unknown> | null; action_updated_at: Date | null;
+}
 
 export async function listNotifications(ctx: Ctx, f: { unreadOnly?: unknown; limit?: number }) {
   const w = visibleNotificationsWhere(ctx.p, 2);
   const rows = (await ctx.db.query<Row>(
     `select n.id, n.kind, n.title, n.message, n.entity_type, n.entity_id, n.created_at,
+            n.action_type, n.action_state, n.action_payload, n.action_updated_at,
             exists (select 1 from public.notification_reads r where r.notification_id = n.id and r.principal_id = $1) as read
        from public.notifications n where ${w.sql} order by n.created_at desc, n.id desc limit 2000`,
     [ctx.p.principalId, ...w.params])).rows;
@@ -26,7 +30,13 @@ export async function listNotifications(ctx: Ctx, f: { unreadOnly?: unknown; lim
     notifications: shown.slice(0, clampLimit(f.limit, 50, 200)).map((n) => ({
       notificationId: n.id, kind: n.kind, title: n.title, message: n.message, entityType: n.entity_type ?? '',
       entityId: n.entity_id ?? '', read: n.read, date: fmtDateTime(n.created_at),
+      // Actionable payout confirmation (Confirm receipt / Not received): only for the customer it is addressed to.
+      ...(n.action_type ? {
+        actionType: n.action_type, actionState: n.action_state ?? '', actionUpdated: fmtDateTime(n.action_updated_at),
+        action: ctx.p.principalType === 'CUSTOMER' ? (n.action_payload ?? {}) : undefined,
+      } : {}),
     })),
+    pendingActions: rows.filter((r) => r.action_type && r.action_state === 'PENDING').length,
   };
 }
 

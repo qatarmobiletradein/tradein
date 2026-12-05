@@ -82,10 +82,10 @@ describe('the scanner stays inside the app', () => {
     const srcs = [...SRC.matchAll(/(?:src\s*=|ZXING_SRC\s*=)\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
     expect(srcs).toEqual(['/vendor/zxing-library-0.21.3.min.js']);
   });
-  it('the vendored decoder is the pinned, unmodified file', () => {
-    const [sum, name] = readFileSync('apps/web/vendor/SHA256SUMS', 'utf8').trim().split(/\s+/);
-    expect(name).toBe('zxing-library-0.21.3.min.js');
-    expect(createHash('sha256').update(readFileSync(`apps/web/vendor/${name}`)).digest('hex')).toBe(sum);
+  it('every vendored library (the decoder, the QR generator, the PDF writer) is the pinned, unmodified file', () => {
+    const lines = readFileSync('apps/web/vendor/SHA256SUMS', 'utf8').trim().split('\n').map((l) => l.trim().split(/\s+/));
+    expect(lines.map((l) => l[1])).toEqual(expect.arrayContaining(['zxing-library-0.21.3.min.js', 'qrcode-generator-1.4.4.min.js', 'html2pdf-0.10.3.bundle.min.js']));
+    for (const [sum, name] of lines) expect([name, createHash('sha256').update(readFileSync(`apps/web/vendor/${name}`)).digest('hex')]).toEqual([name, sum]);
   });
   it('qm-web serves the decoder from its own origin and allows the camera on its own page (and the allowed embedding site frame) only', () => {
     const server = readFileSync('apps/web/server.mjs', 'utf8');

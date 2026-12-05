@@ -25,6 +25,8 @@ import { audit } from '../lib/audit.js';
 import { nextTradeInId } from '../lib/ids.js';
 import { emit } from '../lib/notify.js';
 import { loadGradeLadder, loadInspectionRules, partnerFee, quote } from '../lib/rules.js';
+import { PAYOUT_ACTIONS, PAYOUT_INFO } from '../../../../packages/domain/src/payout.js';
+import { selectPayoutMethod, type PayoutRow } from './payouts.js';
 import { appendNote, clampLimit, updateById } from './sql.js';
 import {
   Lookups, adminTradeInView, customerTradeInView, deviceLabel, m, publicBranchView, technicianQueueView, vendorTradeInView,
@@ -206,15 +208,24 @@ export async function createTradeIn(ctx: Ctx, d: CreateTradeInParams) {
 
 /* ---------------------------------------------------- the customer's answer */
 
-export async function acceptOffer(ctx: Ctx, p: { tradeInId: string }) {
+export async function acceptOffer(ctx: Ctx, p: { tradeInId: string; payoutMethod?: string }) {
   const t = await loadTradeInScoped<TradeInRow>(ctx, p.tradeInId, { lock: true });
   if (t.status !== STATUS.FINAL_OFFER_READY) throw fail('There is no offer waiting on this trade-in.');
   if (ctx.p.principalType === 'CUSTOMER' && t.customer_id !== ctx.p.principalId) {
     deny(ctx, 'tradein.accept', t.id);
     throw notFound('Trade-in not found.');
   }
-  await transition(ctx, t, 'CUSTOMER_ACCEPTED', { accepted_at: now() }, ACTIONS.CUSTOMER_ACCEPTED, { value: m(t.final_customer_value) });
-  return { ok: true, message: 'Offer accepted. Hand the device over at the shop to receive your voucher.' };
+  // The payout method must be one the vendor has enabled NOW (disabled methods are refused for new selections).
+  const method = await selectPayoutMethod(ctx, t as PayoutRow, p.payoutMethod);
+  await transition(ctx, t, 'CUSTOMER_ACCEPTED', { accepted_at: now(), payout_method: method, payout_selected_at: now() }, ACTIONS.CUSTOMER_ACCEPTED,
+    { value: m(t.final_customer_value), payoutMethod: method });
+  await audit(ctx, PAYOUT_ACTIONS.METHOD_SELECTED, 'TRADEIN', t.id, { vendorId: t.vendor_id, branchId: t.branch_id, newValue: method });
+  const label = PAYOUT_INFO[method].label;
+  return {
+    ok: true, payoutMethod: method, payoutMethodLabel: label,
+    message: method === 'PARTNER_VOUCHER' ? 'Offer accepted. Hand the device over at the shop to receive your voucher.'
+      : `Offer accepted (${label}). Hand the device over at the shop.`,
+  };
 }
 
 export async function declineOffer(ctx: Ctx, p: { tradeInId: string; reason?: string }) {
@@ -424,14 +435,29 @@ export async function technicianQueues(ctx: Ctx) {
     awaitingCustomer: await pick(['FINAL_OFFER_READY']),
     readyToReceive: await pick(['CUSTOMER_ACCEPTED']),
     returns: await pick(['RETURN_PENDING']),
+    // Payout issued, waiting for the customer's confirmation (not completed yet).
+    awaitingCustomerAck: await awaitingAckForTechnician(ctx, L),
     // From the voucher on, the technician's part is done: shown as completed, with no actions.
     completed: await completedForTechnician(ctx, L),
   };
 }
 
+async function awaitingAckForTechnician(ctx: Ctx, L: Lookups) {
+  const rows = (await ctx.db.query<TradeInRow>(
+    `select * from public.trade_ins where voucher_id is not null and customer_ack_status in ('PENDING','NOT_RECEIVED')
+        and status = any($1::text[]) order by updated_at desc limit 100`, [VOUCHER_DONE_STATUSES])).rows;
+  const out = [];
+  for (const t of rows) {
+    const ack = (t as PayoutRow).customer_ack_status;
+    out.push({ ...(await technicianQueueView(L, t)), statusLabel: ack === 'NOT_RECEIVED' ? 'Customer reported not received' : 'Awaiting customer confirmation', completed: false, actions: [] });
+  }
+  return out;
+}
+
 async function completedForTechnician(ctx: Ctx, L: Lookups) {
   const rows = (await ctx.db.query<TradeInRow>(
-    `select * from public.trade_ins where voucher_id is not null and status = any($1::text[]) order by updated_at desc limit 50`,
+    `select * from public.trade_ins where voucher_id is not null and status = any($1::text[])
+        and customer_ack_status in ('CONFIRMED','NOT_REQUIRED') order by updated_at desc limit 50`,
     [VOUCHER_DONE_STATUSES])).rows;
   const out = [];
   for (const t of rows) out.push({ ...(await technicianQueueView(L, t)), statusLabel: 'Completed', completed: true, actions: [] });
@@ -462,7 +488,9 @@ export async function vendorQueue(ctx: Ctx, f: { status?: string; branchId?: str
     ok: true, total: rows.length,
     awaitingVoucher: rows.filter((t) => t.status === 'DEVICE_RECEIVED' || t.status === 'AWAITING_VOUCHER').length,
     // Finance after the voucher (owner decision 2026-10-10).
-    awaitingPayment: rows.filter((t) => t.status === 'READY_FOR_COLLECTION' && !t.settlement_id).length,
+    awaitingPayment: rows.filter((t) => t.status === 'READY_FOR_COLLECTION' && !t.settlement_id
+      && ['CONFIRMED', 'NOT_REQUIRED'].includes((t as PayoutRow).customer_ack_status)).length,
+    awaitingCustomerAck: rows.filter((t) => ['PENDING', 'NOT_RECEIVED'].includes((t as PayoutRow).customer_ack_status)).length,
     confirmPayment: rows.filter((t) => t.status === 'PAYMENT_SENT').length,
     paymentCompleted: rows.filter((t) => t.status === 'CLOSED' && !!t.vendor_confirmed_at).length,
     tradeIns: shown,

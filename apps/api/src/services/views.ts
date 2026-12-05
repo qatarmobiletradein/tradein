@@ -16,6 +16,9 @@ import {
 import { centsToNumber, toCentsOrNull } from '../../../../packages/shared/src/money.js';
 import { formatPhone, maskImei, safeHttpsUrl, statusLabel } from '../../../../packages/shared/src/text.js';
 import { fmtDate, fmtDateTime } from '../../../../packages/shared/src/time.js';
+import { ACK_LABEL, PAYOUT_INFO, type PayoutMethod } from '../../../../packages/domain/src/payout.js';
+
+const VOUCHER_DONE: readonly string[] = ['VOUCHER_ISSUED', 'READY_FOR_COLLECTION', 'COLLECTED', 'SETTLED', 'PAYMENT_SENT', 'VENDOR_CONFIRMED', 'CLOSED'];
 
 export interface TradeInRow {
   id: string; customer_id: string; vendor_id: string; branch_id: string; product_id: string; variant_id: string; color_id: string | null;
@@ -38,6 +41,9 @@ export interface TradeInRow {
   // Owner approval and partner payment (migration 20261010000200).
   owner_approved_by?: string | null; owner_approved_at?: Date | null; owner_decision_note?: string | null;
   payment_sent_at?: Date | null; vendor_confirmed_by?: string | null; vendor_confirmed_at?: Date | null; closed_at?: Date | null;
+  // Payout methods and customer acknowledgment (migration 20261205000100).
+  payout_method?: string | null; payout_selected_at?: Date | null; payout_issued_at?: Date | null;
+  customer_ack_status?: 'NOT_REQUIRED' | 'PENDING' | 'CONFIRMED' | 'NOT_RECEIVED'; customer_ack_at?: Date | null; verify_token?: string | null;
 }
 
 /** Money column → number for a reply (0 when absent), exactly as 3.1 replied Number(x) || 0. */
@@ -108,13 +114,18 @@ export function storedVariance(t: TradeInRow): { amount: number; percent: number
   return { amount: 0, percent: null };
 }
 
+const ackOpen = (t: TradeInRow): boolean => t.customer_ack_status === 'PENDING' || t.customer_ack_status === 'NOT_RECEIVED';
+
 export function customerTimelineFor(t: TradeInRow) {
-  const at = CUSTOMER_TIMELINE_STEP[t.status] ?? 0;
+  let at = CUSTOMER_TIMELINE_STEP[t.status] ?? 0;
+  // Not complete for the customer until they confirmed receipt of the payout.
+  if (at === CUSTOMER_TIMELINE.length && ackOpen(t)) at = CUSTOMER_TIMELINE.length - 1;
   const text = CUSTOMER_STATUS_TEXT[t.status];
   if (at < 0) return { ended: true, label: text?.label ?? statusLabel(t.status), detail: text?.detail ?? '', steps: [] };
   const when: Record<string, string> = {
     submitted: fmtDate(t.created_at), estimate: fmtDate(t.created_at), accepted: fmtDate(t.accepted_at),
-    received: fmtDate(t.device_received_at), completed: fmtDate(t.collected_at),
+    received: fmtDate(t.device_received_at), voucher: fmtDate(t.payout_issued_at ?? null),
+    completed: fmtDate(t.customer_ack_at ?? t.collected_at),
   };
   return {
     ended: false,
@@ -123,7 +134,12 @@ export function customerTimelineFor(t: TradeInRow) {
 }
 
 export async function customerTradeInView(db: Queryable, L: Lookups, t: TradeInRow) {
-  const text = CUSTOMER_STATUS_TEXT[t.status] ?? { label: statusLabel(t.status), detail: '' };
+  let text = CUSTOMER_STATUS_TEXT[t.status] ?? { label: statusLabel(t.status), detail: '' };
+  if (t.customer_ack_status === 'PENDING' && VOUCHER_DONE.includes(t.status)) {
+    text = { label: 'Please confirm receipt', detail: 'Your trade-in value has been issued. Open the notification and confirm that you received it.' };
+  } else if (t.customer_ack_status === 'NOT_RECEIVED' && VOUCHER_DONE.includes(t.status)) {
+    text = { label: 'Reported not received', detail: 'You told us you did not receive it. The shop and Qatar Mobile are looking into it.' };
+  }
   const view: Record<string, unknown> = {
     tradeInId: t.id, status: t.status, statusLabel: text.label, statusDetail: text.detail,
     device: deviceLabel(t), brand: t.brand_snapshot ?? '', model: t.model_snapshot ?? '', storage: t.storage_snapshot ?? '',
@@ -147,13 +163,21 @@ export async function customerTradeInView(db: Queryable, L: Lookups, t: TradeInR
   }
   view.awaitingDecision = t.status === 'FINAL_OFFER_READY';
   if (t.voucher_id) {
-    const r = await db.query<{ voucher_number: string; customer_value: string; issued_at: Date; status: string }>(
-      'select voucher_number, customer_value, issued_at, status from public.vouchers where id = $1', [t.voucher_id]);
+    const r = await db.query<{ voucher_number: string; customer_value: string; issued_at: Date; status: string; payout_method: PayoutMethod; external_reference: string | null; redemption_status: string; expires_at: Date | null }>(
+      'select voucher_number, customer_value, issued_at, status, payout_method, external_reference, redemption_status, expires_at from public.vouchers where id = $1', [t.voucher_id]);
     const vc = r.rows[0];
     if (vc && vc.status === 'ISSUED') {
       view.voucherNumber = vc.voucher_number; view.voucherValue = m(vc.customer_value); view.voucherDate = fmtDate(vc.issued_at);
+      view.payoutMethod = vc.payout_method; view.payoutMethodLabel = PAYOUT_INFO[vc.payout_method]?.label ?? '';
+      if (vc.payout_method === 'QM_VOUCHER') { view.voucherExpires = fmtDate(vc.expires_at); view.voucherRedeemed = vc.redemption_status === 'REDEEMED'; }
+      if (PAYOUT_INFO[vc.payout_method]?.mobileIsAccount) view.externalReference = vc.external_reference ?? '';
     }
   }
+  if (t.payout_method && !view.payoutMethod) {
+    view.payoutMethod = t.payout_method; view.payoutMethodLabel = PAYOUT_INFO[t.payout_method as PayoutMethod]?.label ?? '';
+  }
+  view.customerAckStatus = t.customer_ack_status ?? 'NOT_REQUIRED';
+  view.customerAckDate = fmtDateTime(t.customer_ack_at ?? null);
   view.timeline = customerTimelineFor(t);
   return view;
 }
@@ -169,6 +193,9 @@ export async function vendorTradeInView(L: Lookups, t: TradeInRow) {
     ownerApproved: !!t.owner_approved_at, paymentStatus: FINANCE_STATUS_LABEL[t.status] ?? '',
     paymentId: t.settlement_id ?? '', paymentDate: fmtDateTime(t.payment_sent_at ?? null),
     vendorConfirmedDate: fmtDateTime(t.vendor_confirmed_at ?? null),
+    payoutMethod: t.payout_method ?? '', payoutMethodLabel: t.payout_method ? (PAYOUT_INFO[t.payout_method as PayoutMethod]?.label ?? '') : '',
+    customerAckStatus: t.customer_ack_status ?? 'NOT_REQUIRED', customerAckLabel: ACK_LABEL[t.customer_ack_status ?? 'NOT_REQUIRED'],
+    customerAckDate: fmtDateTime(t.customer_ack_at ?? null), payoutIssuedDate: fmtDateTime(t.payout_issued_at ?? null),
   };
 }
 

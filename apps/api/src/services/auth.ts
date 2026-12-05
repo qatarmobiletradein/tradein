@@ -331,11 +331,15 @@ export async function meContext(pool: pg.Pool | pg.PoolClient, p: Principal) {
   const out: Record<string, unknown> = {
     ok: true, principalType: p.principalType, name: p.name, role: p.role, roleLabel: ROLE_LABELS[p.role] ?? p.role,
     phone: formatPhone(p.phone), portal: ROLE_HOME[p.role] ?? 'customer', platform: PLATFORM_NAME, currency: CURRENCY,
-    isPlatform: p.isPlatform, version: APP_VERSION, versionLabel: APP_VERSION,
+    isPlatform: p.isPlatform, version: APP_VERSION, versionLabel: APP_VERSION, principalId: p.principalId,
   };
   if (p.vendorId) {
     const v = (await pool.query<{ id: string; name: string; code: string }>('select id, name, code from public.vendors where id = $1', [p.vendorId])).rows[0];
     out.vendor = v ? { vendorId: v.id, name: v.name, code: v.code } : null;
+    // Payout methods of the vendor (2026-12-05): the UI shows voucher redemption only where QM vouchers exist.
+    const pm = (await pool.query<{ method: string }>('select method from public.vendor_payout_methods where vendor_id = $1 and enabled order by display_order', [p.vendorId])).rows;
+    out.payoutMethods = pm.length ? pm.map((r) => r.method) : ['PARTNER_VOUCHER'];
+    out.redeemsVouchers = (await pool.query(`select 1 from public.vendor_payout_methods where vendor_id = $1 and method = 'QM_VOUCHER'`, [p.vendorId])).rowCount ? true : false;
   }
   if (p.branchId) {
     const b = (await pool.query<{ id: string; name: string; code: string | null }>('select id, name, code from public.branches where id = $1', [p.branchId])).rows[0];

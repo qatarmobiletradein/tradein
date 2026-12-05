@@ -3105,6 +3105,82 @@
         }
       }
     },
+    "/v1/actions/admin.payoutConfig": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_payoutConfig",
+        "summary": "admin.payoutConfig (read)",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/actions/admin.previewImport": {
       "post": {
         "tags": [
@@ -5190,6 +5266,174 @@
         }
       }
     },
+    "/v1/actions/admin.savePayoutMethod": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_savePayoutMethod",
+        "summary": "admin.savePayoutMethod",
+        "description": "Roles: SUPER_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: vendorId, method. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN"
+        ],
+        "x-idempotent": true,
+        "x-read-only": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "vendorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "method": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "enabled": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "true"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "false"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "TRUE"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "FALSE"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              ""
+                            ]
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
+                      },
+                      "validityDays": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 6
+                          },
+                          {
+                            "enum": [
+                              "null"
+                            ],
+                            "nullable": true
+                          }
+                        ]
+                      },
+                      "displayOrder": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 4
+                          }
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    },
+                    "required": [
+                      "vendorId",
+                      "method"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/actions/admin.saveProduct": {
       "post": {
         "tags": [
@@ -5448,6 +5692,106 @@
             "$ref": "#/components/responses/Error"
           },
           "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/admin.saveSettlementMode": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_saveSettlementMode",
+        "summary": "admin.saveSettlementMode",
+        "description": "Roles: SUPER_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: vendorId, settlementMode. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN"
+        ],
+        "x-idempotent": true,
+        "x-read-only": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "vendorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "settlementMode": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "reason": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    },
+                    "required": [
+                      "vendorId",
+                      "settlementMode"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
             "$ref": "#/components/responses/Error"
           },
           "429": {
@@ -6828,6 +7172,194 @@
         }
       }
     },
+    "/v1/actions/admin.userDeletionCheck": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_userDeletionCheck",
+        "summary": "admin.userDeletionCheck (read)",
+        "description": "Roles: SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "userId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "userId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/admin.userLifecycle": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_userLifecycle",
+        "summary": "admin.userLifecycle",
+        "description": "Roles: SUPER_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: userId, op. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN"
+        ],
+        "x-idempotent": true,
+        "x-read-only": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "userId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "op": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "reason": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "confirm": {
+                        "type": "string",
+                        "maxLength": 40
+                      }
+                    },
+                    "required": [
+                      "userId",
+                      "op"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/actions/admin.vendors": {
       "post": {
         "tags": [
@@ -7012,6 +7544,10 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 64
+                      },
+                      "payoutMethod": {
+                        "type": "string",
+                        "maxLength": 30
                       }
                     },
                     "required": [
@@ -7040,6 +7576,141 @@
                 "example": {
                   "ok": true,
                   "message": "Offer accepted. Hand the device over at the shop to receive your voucher."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/customer.confirmReceipt": {
+      "post": {
+        "tags": [
+          "customer"
+        ],
+        "operationId": "customer_confirmReceipt",
+        "summary": "customer.confirmReceipt",
+        "description": "Roles: CUSTOMER. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: tradeInId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "x-idempotent": true,
+        "x-read-only": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "tradeInId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "notificationId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "confirm": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "true"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "false"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "TRUE"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "FALSE"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              ""
+                            ]
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "tradeInId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
                 }
               }
             }
@@ -7158,6 +7829,94 @@
             "$ref": "#/components/responses/Error"
           },
           "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/customer.document": {
+      "post": {
+        "tags": [
+          "customer"
+        ],
+        "operationId": "customer_document",
+        "summary": "customer.document",
+        "description": "Roles: CUSTOMER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "x-idempotent": false,
+        "x-read-only": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "tradeInId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "type": {
+                        "type": "string",
+                        "maxLength": 20
+                      }
+                    },
+                    "required": [
+                      "tradeInId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
             "$ref": "#/components/responses/Error"
           },
           "429": {
@@ -7344,6 +8103,189 @@
             "$ref": "#/components/responses/Error"
           },
           "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/customer.payoutMethods": {
+      "post": {
+        "tags": [
+          "customer"
+        ],
+        "operationId": "customer_payoutMethods",
+        "summary": "customer.payoutMethods (read)",
+        "description": "Roles: CUSTOMER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "tradeInId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "tradeInId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/customer.reportNotReceived": {
+      "post": {
+        "tags": [
+          "customer"
+        ],
+        "operationId": "customer_reportNotReceived",
+        "summary": "customer.reportNotReceived",
+        "description": "Roles: CUSTOMER. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: tradeInId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "x-idempotent": true,
+        "x-read-only": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "tradeInId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "notificationId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "details": {
+                        "type": "string",
+                        "maxLength": 1000
+                      }
+                    },
+                    "required": [
+                      "tradeInId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
             "$ref": "#/components/responses/Error"
           },
           "429": {
@@ -7728,6 +8670,199 @@
                     },
                     "required": [
                       "tradeInId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/docs.get": {
+      "post": {
+        "tags": [
+          "docs"
+        ],
+        "operationId": "docs_get",
+        "summary": "docs.get",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF, ACCOUNTANT, TECHNICIAN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER",
+          "VENDOR_STAFF",
+          "ACCOUNTANT",
+          "TECHNICIAN"
+        ],
+        "x-idempotent": false,
+        "x-read-only": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "id": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "vendorId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "month": {
+                        "type": "string",
+                        "maxLength": 7
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/docs.orders": {
+      "post": {
+        "tags": [
+          "docs"
+        ],
+        "operationId": "docs_orders",
+        "summary": "docs.orders",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF, ACCOUNTANT. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER",
+          "VENDOR_STAFF",
+          "ACCOUNTANT"
+        ],
+        "x-idempotent": false,
+        "x-read-only": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "ids"
                     ],
                     "additionalProperties": false
                   }
@@ -8491,6 +9626,747 @@
                     "required": [
                       "notificationId"
                     ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/orders.export": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "operationId": "orders_export",
+        "summary": "orders.export",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF, ACCOUNTANT. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER",
+          "VENDOR_STAFF",
+          "ACCOUNTANT"
+        ],
+        "x-idempotent": false,
+        "x-read-only": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "vendorId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "branchId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "from": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "to": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "status": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "payoutMethod": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "issuanceStatus": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "ackStatus": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "settlementStatus": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "search": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "dateField": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "maxItems": 5000
+                      },
+                      "format": {
+                        "type": "string",
+                        "maxLength": 8
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/orders.list": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "operationId": "orders_list",
+        "summary": "orders.list (read)",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF, ACCOUNTANT. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER",
+          "VENDOR_STAFF",
+          "ACCOUNTANT"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "vendorId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "branchId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "from": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "to": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "status": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "payoutMethod": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "issuanceStatus": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "ackStatus": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "settlementStatus": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "search": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "dateField": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "page": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "pageSize": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/payout.issues": {
+      "post": {
+        "tags": [
+          "payout"
+        ],
+        "operationId": "payout_issues",
+        "summary": "payout.issues (read)",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF, ACCOUNTANT. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER",
+          "VENDOR_STAFF",
+          "ACCOUNTANT"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "vendorId": {
+                        "type": "string",
+                        "maxLength": 64
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/payout.resolveIssue": {
+      "post": {
+        "tags": [
+          "payout"
+        ],
+        "operationId": "payout_resolveIssue",
+        "summary": "payout.resolveIssue",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, VENDOR_ADMIN, VENDOR_MANAGER. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: issueId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER"
+        ],
+        "x-idempotent": true,
+        "x-read-only": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "issueId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "resolution": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "note": {
+                        "type": "string",
+                        "maxLength": 1000
+                      }
+                    },
+                    "required": [
+                      "issueId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/reports.export": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "operationId": "reports_export",
+        "summary": "reports.export",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, ACCOUNTANT, VENDOR_ADMIN, VENDOR_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "ACCOUNTANT",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER"
+        ],
+        "x-idempotent": false,
+        "x-read-only": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "vendorId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "branchId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "from": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "to": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "status": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "payoutMethod": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "issuanceStatus": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "ackStatus": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "settlementStatus": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "search": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "dateField": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "report": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "period": {
+                        "type": "string",
+                        "maxLength": 10
+                      },
+                      "format": {
+                        "type": "string",
+                        "maxLength": 8
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/reports.run": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "operationId": "reports_run",
+        "summary": "reports.run (read)",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, ACCOUNTANT, VENDOR_ADMIN, VENDOR_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "ACCOUNTANT",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "vendorId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "branchId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "from": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "to": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "status": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "payoutMethod": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "issuanceStatus": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "ackStatus": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "settlementStatus": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "search": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "dateField": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "report": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "period": {
+                        "type": "string",
+                        "maxLength": 10
+                      }
+                    },
                     "additionalProperties": false
                   }
                 }
@@ -10133,6 +12009,157 @@
         }
       }
     },
+    "/v1/actions/vendor.issuePayout": {
+      "post": {
+        "tags": [
+          "vendor"
+        ],
+        "operationId": "vendor_issuePayout",
+        "summary": "vendor.issuePayout",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: tradeInId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER",
+          "VENDOR_STAFF"
+        ],
+        "x-idempotent": true,
+        "x-read-only": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "tradeInId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "notes": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "payoutMethod": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "externalReference": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "remarks": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "cashHandedOver": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "true"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "false"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "TRUE"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "FALSE"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              ""
+                            ]
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "tradeInId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/actions/vendor.issueVoucher": {
       "post": {
         "tags": [
@@ -10176,6 +12203,58 @@
                       "notes": {
                         "type": "string",
                         "maxLength": 500
+                      },
+                      "payoutMethod": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "externalReference": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "remarks": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "cashHandedOver": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "true"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "false"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "TRUE"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "FALSE"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              ""
+                            ]
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -10230,6 +12309,94 @@
             "$ref": "#/components/responses/Error"
           },
           "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/vendor.payoutMethods": {
+      "post": {
+        "tags": [
+          "vendor"
+        ],
+        "operationId": "vendor_payoutMethods",
+        "summary": "vendor.payoutMethods (read)",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER",
+          "VENDOR_STAFF"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "tradeInId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "tradeInId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
             "$ref": "#/components/responses/Error"
           },
           "429": {
@@ -11385,6 +13552,58 @@
                             "type": "number"
                           }
                         ]
+                      },
+                      "payoutMethod": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "externalReference": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "remarks": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "cashHandedOver": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "true"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "false"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "TRUE"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "FALSE"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              ""
+                            ]
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -11514,6 +13733,197 @@
                             "type": "string"
                           }
                         ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/voucher.redeem": {
+      "post": {
+        "tags": [
+          "voucher"
+        ],
+        "operationId": "voucher_redeem",
+        "summary": "voucher.redeem",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: token, voucherNumber. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER",
+          "VENDOR_STAFF"
+        ],
+        "x-idempotent": true,
+        "x-read-only": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "token": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "voucherNumber": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "branchId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "transactionReference": {
+                        "type": "string",
+                        "maxLength": 120
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/voucher.verify": {
+      "post": {
+        "tags": [
+          "voucher"
+        ],
+        "operationId": "voucher_verify",
+        "summary": "voucher.verify (read)",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER",
+          "VENDOR_STAFF"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "token": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "voucherNumber": {
+                        "type": "string",
+                        "maxLength": 40
                       }
                     },
                     "additionalProperties": false
@@ -11972,6 +14382,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 64
+                  },
+                  "payoutMethod": {
+                    "type": "string",
+                    "maxLength": 30
                   }
                 },
                 "required": [
@@ -13310,6 +15724,58 @@
                   "notes": {
                     "type": "string",
                     "maxLength": 500
+                  },
+                  "payoutMethod": {
+                    "type": "string",
+                    "maxLength": 30
+                  },
+                  "externalReference": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "remarks": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "cashHandedOver": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "true"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "false"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "TRUE"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "FALSE"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          ""
+                        ]
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -13490,6 +15956,58 @@
                         "type": "number"
                       }
                     ]
+                  },
+                  "payoutMethod": {
+                    "type": "string",
+                    "maxLength": 30
+                  },
+                  "externalReference": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "remarks": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "cashHandedOver": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "true"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "false"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "TRUE"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "FALSE"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          ""
+                        ]
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -13582,6 +16100,58 @@
                     "maxLength": 500
                   },
                   "reissue": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "true"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "false"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "TRUE"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "FALSE"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          ""
+                        ]
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "payoutMethod": {
+                    "type": "string",
+                    "maxLength": 30
+                  },
+                  "externalReference": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "remarks": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "cashHandedOver": {
                     "anyOf": [
                       {
                         "type": "boolean"

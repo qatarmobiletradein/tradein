@@ -13,7 +13,7 @@ import { businessDateCompact } from '../../../../packages/shared/src/time.js';
 
 export const ID_SPEC = {
   USR: 5, CUS: 5, VND: 3, BR: 4, CMR: 5, BRD: 3, CAT: 3, PRD: 5, VAR: 6, CLR: 6,
-  GRD: 3, IRL: 3, MPR: 6, VPR: 6, INS: 6, VCH: 6, BAT: 5, CLI: 7, STL: 5, NTF: 7,
+  GRD: 3, IRL: 3, MPR: 6, VPR: 6, INS: 6, VCH: 6, BAT: 5, CLI: 7, STL: 5, NTF: 7, PIS: 5,
 } as const;
 export type IdPrefix = keyof typeof ID_SPEC;
 

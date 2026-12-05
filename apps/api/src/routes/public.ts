@@ -10,15 +10,18 @@ import { requestMeta } from '../app.js';
 import { errorResult } from '../runner.js';
 import { catalogTree } from '../services/catalog.js';
 import { publicVendorBranches, publicVendorContext } from '../services/misc.js';
+import { publicVerify } from '../services/payouts.js';
 
 /** Public actions (no sign-in). */
-export const PUBLIC_ACTIONS = ['public.vendorContext', 'public.vendorBranches', 'public.catalogTree', 'customer.questions'];
+export const PUBLIC_ACTIONS = ['public.vendorContext', 'public.vendorBranches', 'public.catalogTree', 'customer.questions', 'public.verify'];
 
 export async function publicDispatch(deps: Deps, action: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown> | null> {
   switch (action) {
     case 'public.vendorContext': return publicVendorContext(deps.pool);
     case 'public.vendorBranches': return publicVendorBranches(deps.pool, params);
     case 'public.catalogTree': return { ok: true, ...(await catalogTree(deps.pool)) };
+    // QR verification: document kind, number and state only (no customer data).
+    case 'public.verify': return publicVerify(deps.pool, params.t ?? params.token);
     case 'customer.questions': {
       const r = await deps.pool.query<{ value: string }>(`select value from public.settings where key = 'customer.estimateNote'`);
       return { ok: true, questions: customerQuestionView(), note: (r.rows[0]?.value ?? '').trim() || DEFAULT_ESTIMATE_NOTE };
@@ -41,5 +44,6 @@ export function publicRoutes(deps: Deps) {
     app.get('/vendor-branches', handle('public.vendorBranches'));
     app.get('/catalog', handle('public.catalogTree'));
     app.get('/questions', handle('customer.questions'));
+    app.get('/verify', handle('public.verify'));
   };
 }
