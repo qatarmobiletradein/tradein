@@ -80,8 +80,23 @@ export function isValidImei(imei: unknown): boolean {
   return sum % 10 === 0;
 }
 
-/** First 6, stars, last 4 (maskImei_). */
+/**
+ * A serial number as typed: letters, digits and dashes, spaces ignored, upper-cased.
+ * Returns '' when blank and null when it holds anything else or is not 4-30 characters.
+ */
+export function normalizeSerial(raw: unknown): string | null {
+  const s = str(raw).trim().toUpperCase().replace(/\s+/g, '');
+  if (!s) return '';
+  return /^[A-Z0-9][A-Z0-9-]{3,29}$/.test(s) ? s : null;
+}
+
+/** First 6, stars, last 4 (maskImei_). Serial numbers (with letters): first 3, stars, last 3. */
 export function maskImei(imei: unknown): string {
+  const raw = str(imei).toUpperCase();
+  if (/[A-Z]/.test(raw)) {
+    const a = raw.replace(/[^A-Z0-9]/g, '');
+    return a.length <= 6 ? a : a.slice(0, 3) + a.slice(3, -3).replace(/./g, '*') + a.slice(-3);
+  }
   const s = str(imei).replace(/\D/g, '');
   if (!s) return '';
   if (s.length <= 10) return s;

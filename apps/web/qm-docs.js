@@ -104,7 +104,7 @@
       '<div class="qd-grid2">' +
       section('Customer', 'العميل', kv('Name', 'الاسم', esc(d.customerName)) + kv('Registered mobile', 'رقم الجوال المسجل', esc(d.customerPhone))) +
       section('Vendor and branch', 'الشريك والفرع', kv('Vendor', 'الشريك', esc(d.vendorName)) + kv('Branch', 'الفرع', esc(d.branchName))) +
-      section('Device', 'الجهاز', kv('Device', 'الجهاز', esc(d.device)) + kv('Colour', 'اللون', esc(d.color)) + kv('IMEI', 'الرقم التسلسلي', '<span class="qd-mono">' + esc(d.imei) + '</span>')) +
+      section('Device', 'الجهاز', kv('Device', 'الجهاز', esc(d.device)) + kv('Colour', 'اللون', esc(d.color)) + kv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', '<span class="qd-mono">' + esc(d.imei) + '</span>')) +
       section('Technical evaluation', 'الفحص الفني', kv('Grade', 'التصنيف', esc((ev.grade || d.grade || '') + (ev.gradeName ? ' — ' + ev.gradeName : ''))) +
         kv('Condition score', 'درجة الحالة', ev.conditionScore === null || ev.conditionScore === undefined ? '' : esc(ev.conditionScore)) +
         kv('Battery health', 'صحة البطارية', ev.batteryHealth ? esc(ev.batteryHealth + '%') : '') + kv('Technician', 'الفني', esc(ev.technician)) + kv('Evaluated', 'تاريخ الفحص', esc(ev.evaluationDate))) +
@@ -194,7 +194,7 @@
       section('Customer', 'العميل', kv('Name', 'الاسم', esc(d.customerName)) + kv('Registered mobile', 'الجوال المسجل', esc(d.customerMobile))) +
       section('Payment', 'الدفع', kv('Receipt number', 'رقم الإيصال', '<span class="qd-mono">' + esc(d.number) + '</span>') + kv('Payment date', 'تاريخ الدفع', esc(d.issuedDate)) +
         kv('Paid by (employee)', 'دفعه الموظف', esc(d.issuedBy + (d.employeeId ? ' (' + d.employeeId + ')' : ''))) + kv('Branch', 'الفرع', esc(d.branch))) +
-      section('Trade-in', 'الاستبدال', kv('Trade-in reference', 'مرجع الاستبدال', '<span class="qd-mono">' + esc(d.tradeInId) + '</span>') + kv('Device', 'الجهاز', esc(d.device)) + kv('IMEI', 'الرقم التسلسلي', esc(d.imei))) +
+      section('Trade-in', 'الاستبدال', kv('Trade-in reference', 'مرجع الاستبدال', '<span class="qd-mono">' + esc(d.tradeInId) + '</span>') + kv('Device', 'الجهاز', esc(d.device)) + kv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', esc(d.imei))) +
       section('Customer acknowledgment', 'تأكيد العميل', kv('Status', 'الحالة', stamp(d.ackLabel, ackKind(d.ackStatus))) + kv('Acknowledged', 'تاريخ التأكيد', esc(d.ackDate))) +
       '</div>' +
       '<div class="qd-sign"><div><span></span>' + bi('Customer signature', 'توقيع العميل') + '</div><div><span></span>' + bi('Employee signature', 'توقيع الموظف') + '</div></div>' +
@@ -220,8 +220,8 @@
       '<div class="qd-tile"><div class="k">' + bi('Final valuation', 'التقييم النهائي') + '</div><div class="v big">' + esc(qar(val.finalValue, val.currency)) + '</div><div class="s">' + esc(d.approvalStatus) + '</div></div>' +
       '</div>' +
       '<div class="qd-grid2">' +
-      section('Device', 'الجهاز', kv('Device', 'الجهاز', esc(d.device)) + kv('Colour', 'اللون', esc(d.color)) + kv('IMEI', 'الرقم التسلسلي', '<span class="qd-mono">' + esc(d.imei) + '</span>') +
-        kv('IMEI matches registration', 'مطابقة الرقم', ev.imeiMatch ? 'Yes' : 'No')) +
+      section('Device', 'الجهاز', kv('Device', 'الجهاز', esc(d.device)) + kv('Colour', 'اللون', esc(d.color)) + kv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', '<span class="qd-mono">' + esc(d.imei) + '</span>') +
+        kv((d.identifierLabel || 'IMEI') + ' matches registration', 'مطابقة الرقم', ev.imeiMatch ? 'Yes' : 'No')) +
       section('Inspection', 'الفحص', kv('Technician', 'الفني', esc(ev.technician)) + kv('Started', 'بدء الفحص', esc(ev.startedDate)) + kv('Evaluation date', 'تاريخ الفحص', esc(ev.evaluationDate)) +
         kv('Battery health', 'صحة البطارية', ev.batteryHealth ? esc(ev.batteryHealth + '%') : '') + kv('Activation lock', 'قفل التفعيل', ev.activationLock ? 'On' : 'Off') + kv('Photos on file', 'الصور', esc(ev.photos))) +
       '</div>' +

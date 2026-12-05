@@ -11,20 +11,20 @@ import {
   type TradeInStatus,
 } from '../../../../packages/domain/src/constants.js';
 import { canTransition, inCustody } from '../../../../packages/domain/src/workflow.js';
-import { customerAnswersComplete, gradeCustomerAnswers, normalizeCustomerAnswers } from '../../../../packages/domain/src/questionnaire.js';
+import { applyDeviceDefaults, customerAnswersComplete, gradeCustomerAnswers, normalizeCustomerAnswers } from '../../../../packages/domain/src/questionnaire.js';
 import { topGrade } from '../../../../packages/domain/src/grading.js';
 import { assertBranchBelongsTo, deny, loadTradeInScoped, scopeBranch } from '../../../../packages/auth/src/authz.js';
 import { AppError, fail, forbidden, notFound } from '../../../../packages/shared/src/errors.js';
 import {
   centsToDecimal, centsToNumber, clampCents, formatMoney, microToDecimal, toCents, toCentsOrNull, variance, fraction4ToDecimal,
 } from '../../../../packages/shared/src/money.js';
-import { digitsOnly, isBlank, isValidImei, maskImei, normalizeImei, sameLabel, statusLabel, trim } from '../../../../packages/shared/src/text.js';
+import { digitsOnly, isBlank, isValidImei, maskImei, normalizeImei, normalizeSerial, sameLabel, statusLabel, trim } from '../../../../packages/shared/src/text.js';
 import { fmtDateTime, parseDayEnd, parseDayStart } from '../../../../packages/shared/src/time.js';
 import type { Ctx } from '../context.js';
 import { audit } from '../lib/audit.js';
 import { nextTradeInId } from '../lib/ids.js';
 import { emit } from '../lib/notify.js';
-import { loadGradeLadder, loadInspectionRules, partnerFee, quote } from '../lib/rules.js';
+import { deviceTypeOfProduct, loadGradeLadder, loadInspectionRules, partnerFee, quote } from '../lib/rules.js';
 import { PAYOUT_ACTIONS, PAYOUT_INFO } from '../../../../packages/domain/src/payout.js';
 import { selectPayoutMethod, type PayoutRow } from './payouts.js';
 import { appendNote, clampLimit, updateById } from './sql.js';
@@ -68,8 +68,11 @@ interface EstimateOk {
 }
 
 /** estimateFromQuestionnaire_: the customer's description → grade → the SAME quote path as the offer. */
-async function estimateFromAnswers(ctx: Ctx, variantId: string, answers: Record<string, string>, vendorId: string | null): Promise<EstimateOk> {
-  const [rules, ladder] = [await loadInspectionRules(ctx.db), await loadGradeLadder(ctx.db)];
+async function estimateFromAnswers(ctx: Ctx, variantId: string, given: Record<string, string>, vendorId: string | null): Promise<EstimateOk> {
+  const pv = (await ctx.db.query<{ product_id: string }>('select product_id from public.product_variants where id = $1', [variantId])).rows[0];
+  const deviceType = await deviceTypeOfProduct(ctx.db, pv?.product_id);
+  const answers = applyDeviceDefaults(given, deviceType);
+  const [rules, ladder] = [await loadInspectionRules(ctx.db, deviceType), await loadGradeLadder(ctx.db)];
   const g = gradeCustomerAnswers(answers, rules, ladder);
   if (!g.ok && g.reason === 'MISSING') throw fail('Answer every question first.', { missing: g.missing });
   if (!g.ok && g.reason === 'BLOCKED') throw fail(g.blockedReason, { blocked: true, blockedReason: g.blockedReason });
@@ -132,8 +135,8 @@ export async function createTradeIn(ctx: Ctx, d: CreateTradeInParams) {
   const variant = (await ctx.db.query<{ id: string; product_id: string; storage: string; active: boolean }>(
     'select id, product_id, storage, active from public.product_variants where id = $1', [trim(d.variantId)])).rows[0];
   if (!variant || !variant.active) throw fail('Choose a storage size.');
-  const product = (await ctx.db.query<{ id: string; model: string; active: boolean; brand_name: string; category_name: string | null }>(
-    `select p.id, p.model, p.active, b.name as brand_name, c.name as category_name
+  const product = (await ctx.db.query<{ id: string; model: string; active: boolean; brand_name: string; category_name: string | null; device_type: string | null; identifier_type: string }>(
+    `select p.id, p.model, p.active, b.name as brand_name, c.name as category_name, p.device_type, p.identifier_type
        from public.products p join public.brands b on b.id = p.brand_id left join public.categories c on c.id = p.category_id
       where p.id = $1`, [variant.product_id])).rows[0];
   if (!product || !product.active) throw fail('That model is not available.');
@@ -145,17 +148,34 @@ export async function createTradeIn(ctx: Ctx, d: CreateTradeInParams) {
     if (color && color.product_id !== product.id) throw fail('That colour does not belong to this model.');
   }
 
-  const normalized = normalizeImei(d.imei);
-  if (normalized === null) throw fail('An IMEI is 15 digits only. Dial *#06# and check what you typed.');
-  const imei = normalized;
-  if (TRADEIN_CONFIG.REQUIRE_IMEI) {
-    if (!imei) throw fail('Enter the device IMEI. Dial *#06# to see it.');
-    if (TRADEIN_CONFIG.REQUIRE_IMEI_LUHN && !isValidImei(imei)) {
-      throw fail('That IMEI is not valid. Dial *#06# and check the 15 digits.');
+  // The device identifier: an IMEI for phones, a serial number for laptops, audio and consoles,
+  // either for tablets and watches (cellular models have an IMEI, Wi-Fi models only a serial).
+  const idType = (product.identifier_type || 'IMEI').toUpperCase();
+  let imei: string;
+  let identifierType: 'IMEI' | 'SERIAL' = 'IMEI';
+  const typed = trim(d.imei) || (idType !== 'IMEI' ? trim(d.serialNumber) : '');
+  const asImei = normalizeImei(typed);
+  if (idType === 'IMEI' || (idType === 'IMEI_OR_SERIAL' && asImei && /^\d{15}$/.test(asImei) && isValidImei(asImei))) {
+    if (asImei === null) throw fail('An IMEI is 15 digits only. Dial *#06# and check what you typed.');
+    imei = asImei;
+    if (TRADEIN_CONFIG.REQUIRE_IMEI) {
+      if (!imei) throw fail('Enter the device IMEI. Dial *#06# to see it.');
+      if (TRADEIN_CONFIG.REQUIRE_IMEI_LUHN && !isValidImei(imei)) {
+        throw fail('That IMEI is not valid. Dial *#06# and check the 15 digits.');
+      }
     }
+  } else {
+    const serial = normalizeSerial(typed);
+    if (!serial) {
+      throw fail(idType === 'SERIAL'
+        ? 'Enter the device serial number (4-30 letters and digits). It is printed on the device, the box or in Settings.'
+        : 'Enter the 15-digit IMEI or the serial number (4-30 letters and digits) of the device.');
+    }
+    imei = serial;
+    identifierType = 'SERIAL';
   }
 
-  const answers = normalizeCustomerAnswers(d.conditionAnswers);
+  const answers = applyDeviceDefaults(normalizeCustomerAnswers(d.conditionAnswers), product.device_type);
   if (!customerAnswersComplete(answers)) throw fail('Answer the condition questions before submitting.');
 
   let est: EstimateOk;
@@ -167,7 +187,7 @@ export async function createTradeIn(ctx: Ctx, d: CreateTradeInParams) {
     throw err;
   }
 
-  if (TRADEIN_CONFIG.REQUIRE_IMEI && imei) {
+  if ((TRADEIN_CONFIG.REQUIRE_IMEI || identifierType === 'SERIAL') && imei) {
     const dup = await ctx.db.query('select 1 from public.trade_ins where imei = $1 and status <> all($2::text[]) limit 1',
       [imei, IMEI_FREE_STATUSES]);
     if (dup.rowCount) throw fail('There is already an open trade-in for this device.');
@@ -179,16 +199,16 @@ export async function createTradeIn(ctx: Ctx, d: CreateTradeInParams) {
        (id, customer_id, vendor_id, branch_id, product_id, variant_id, color_id,
         brand_snapshot, category_snapshot, model_snapshot, storage_snapshot, color_snapshot,
         imei, serial_number, customer_name, customer_phone, condition_answers,
-        estimated_score, estimated_grade, estimated_value, currency, status, device_received, notes, operation_id)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,'QAR','PENDING_TECHNICIAN',false,$21,$22)`,
+        estimated_score, estimated_grade, estimated_value, currency, status, device_received, notes, operation_id, identifier_type)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,'QAR','PENDING_TECHNICIAN',false,$21,$22,$23)`,
     [id, cust.id, vendorId, branch.id, product.id, variant.id, color?.id ?? null,
       product.brand_name, product.category_name, product.model, variant.storage, color?.color ?? null,
-      imei || null, trim(d.serialNumber) || null, cust.full_name, cust.phone, JSON.stringify(answers),
-      est.score, est.grade, centsToDecimal(est.estimateCents), trim(d.notes) || null, ctx.operationId || null]);
+      imei || null, (identifierType === 'SERIAL' ? imei : trim(d.serialNumber)) || null, cust.full_name, cust.phone, JSON.stringify(answers),
+      est.score, est.grade, centsToDecimal(est.estimateCents), trim(d.notes) || null, ctx.operationId || null, identifierType]);
 
   await audit(ctx, ACTIONS.TRADEIN_CREATED, 'TRADEIN', id, {
     newValue: centsToNumber(est.estimateCents), vendorId, branchId: branch.id,
-    details: { vendorId, branchId: branch.id, model: `${product.model} ${variant.storage}`, imeiMasked: maskImei(imei),
+    details: { vendorId, branchId: branch.id, model: `${product.model} ${variant.storage}`, imeiMasked: maskImei(imei), identifierType,
       estimatedGrade: est.grade, estimatedScore: est.score },
   });
   await audit(ctx, ACTIONS.QUESTIONNAIRE_SAVED, 'TRADEIN', id, {

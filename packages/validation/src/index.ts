@@ -24,7 +24,8 @@ export const S = {
   acceptOffer: z.object({ tradeInId: id, payoutMethod: optText(30) }),
   estimate: z.object({ variantId: id, vendorId: optId, conditionAnswers: answersRecord }),
   submitTradeIn: z.object({
-    vendorId: id, branchId: id, variantId: id, colorId: optId, imei: optText(32), serialNumber: optText(64),
+    // colorId: null when the model has no colours (laptops, earbuds, consoles) or the customer is not sure.
+    vendorId: id, branchId: id, variantId: id, colorId: z.preprocess((v) => (v === null ? undefined : v), optId), imei: optText(32), serialNumber: optText(64),
     conditionAnswers: answersRecord, notes: optText(1000),
   }),
   decline: z.object({ tradeInId: id, reason: optText(500) }),

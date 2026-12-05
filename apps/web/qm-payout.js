@@ -392,7 +392,7 @@
     var wrap = el('div', 'qmp-orders'); wrap.setAttribute('data-qm', 'orders-page');
     var f = orderState.filters;
     var bar = el('div', 'qmp-filters');
-    var q = QM.input('search', f.search || '', 'Order ref, customer, mobile, IMEI, model'); q.setAttribute('data-qm', 'orders-search');
+    var q = QM.input('search', f.search || '', 'Order ref, customer, mobile, IMEI / serial, model'); q.setAttribute('data-qm', 'orders-search');
     var vend = select([{ value: '', label: 'All vendors' }], f.vendorId || ''); var br = select([{ value: '', label: 'All branches' }], f.branchId || '');
     var from = QM.input('date', f.from || ''); var to = QM.input('date', f.to || '');
     var st = select(statusOpts(), f.status || ''); var pm = select([{ value: '', label: 'Any payout method' }].concat(Object.keys(METHOD_LABEL).map(function (k) { return { value: k, label: METHOD_LABEL[k] }; })), f.payoutMethod || '');
@@ -441,7 +441,7 @@
       QM.call('docs.orders', { ids: ids.slice(0, 100) }).then(function (res) {
         if (!QM.report(res)) return;
         var cols = [{ key: 'tradeInId', label: 'Order' }, { key: 'createdDate', label: 'Created' }, { key: 'branchName', label: 'Branch' }, { key: 'customerName', label: 'Customer' },
-          { key: 'customerPhone', label: 'Mobile' }, { key: 'device', label: 'Device' }, { key: 'imei', label: 'IMEI' }, { key: 'approvedValue', label: 'Approved (QAR)', type: 'money', total: true },
+          { key: 'customerPhone', label: 'Mobile' }, { key: 'device', label: 'Device' }, { key: 'imei', label: 'IMEI / Serial' }, { key: 'approvedValue', label: 'Approved (QAR)', type: 'money', total: true },
           { key: 'payoutMethodLabel', label: 'Payout' }, { key: 'issuanceLabel', label: 'Issuance' }, { key: 'ackLabel', label: 'Acknowledgment' }];
         var total = 0; res.documents.forEach(function (d) { total += Math.round((Number(d.approvedValue) || 0) * 100); });
         window.QMDocs.open([{ type: 'REPORT', title: 'Consolidated order list', subtitle: res.documents.length + ' selected order(s)', filters: [{ label: 'Selection', value: res.documents.length + ' order(s)' }], columns: cols, rows: res.documents, totals: { approvedValue: total / 100 } }], { title: 'Consolidated order list', fileName: 'consolidated-orders.pdf' });

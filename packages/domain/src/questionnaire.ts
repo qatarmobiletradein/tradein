@@ -23,7 +23,7 @@ export function getCustomerOption(q: CustomerQuestion | null, value: unknown): Q
 /** What the customer's browser receives: no rule mappings, no battery proxies. */
 export function customerQuestionView() {
   return CUSTOMER_QUESTIONS.map((q) => ({
-    key: q.key, group: q.group, question: q.question, help: q.help ?? '',
+    key: q.key, group: q.group, question: q.question, help: q.help ?? '', deviceTypes: q.deviceTypes ?? null,
     options: q.options.map((o) => ({ value: o.value, label: o.label, sub: o.sub ?? '', note: o.note ?? '' })),
   }));
 }
@@ -36,6 +36,22 @@ export function normalizeCustomerAnswers(answers: unknown): Record<string, strin
   for (const q of CUSTOMER_QUESTIONS) {
     const o = getCustomerOption(q, given[q.key]);
     if (o) out[q.key] = o.value;
+  }
+  return out;
+}
+
+/** Whether a customer question is asked for a device type. */
+export const questionApplies = (q: CustomerQuestion, deviceType: string | null | undefined): boolean =>
+  !q.deviceTypes || q.deviceTypes.includes(str(deviceType || 'SMARTPHONE').toUpperCase());
+
+/**
+ * Questions that do not apply to the device type (a screen on earbuds, a camera on a console)
+ * get their neutral answer, whatever was sent, so they neither block nor move the estimate.
+ */
+export function applyDeviceDefaults(answers: Record<string, string>, deviceType: string | null | undefined): Record<string, string> {
+  const out = { ...answers };
+  for (const q of CUSTOMER_QUESTIONS) {
+    if (!questionApplies(q, deviceType) && q.naDefault) out[q.key] = q.naDefault;
   }
   return out;
 }

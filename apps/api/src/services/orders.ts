@@ -145,7 +145,7 @@ async function loadOrders(ctx: Ctx, f: OrderFilters, opts: { ids?: string[] } = 
       params.push(`%${digits}%`);
       extra = ` or regexp_replace(coalesce(t.customer_phone,''), '\\D', '', 'g') like $${params.length} or coalesce(t.imei,'') like $${params.length}`;
     }
-    where.push(`(lower(t.id || ' ' || coalesce(t.customer_name,'') || ' ' || coalesce(t.brand_snapshot,'') || ' ' || coalesce(t.model_snapshot,'') || ' ' || coalesce(vc.voucher_number,'')) like $${li}${extra})`);
+    where.push(`(lower(t.id || ' ' || coalesce(t.customer_name,'') || ' ' || coalesce(t.brand_snapshot,'') || ' ' || coalesce(t.model_snapshot,'') || ' ' || coalesce(vc.voucher_number,'') || ' ' || coalesce(t.imei,'')) like lower($${li})${extra})`);
   }
   const rows = (await ctx.db.query<Joined>(`${BASE_SQL} ${where.length ? `where ${where.join(' and ')}` : ''} order by t.created_at desc, t.id desc limit 20000`, params)).rows;
   const iss = trim(f.issuanceStatus).toUpperCase(); const st = trim(f.settlementStatus).toUpperCase();
@@ -270,7 +270,7 @@ async function fileReply(ctx: Ctx, d: TableData, format: string, baseName: strin
 export const ORDER_COLUMNS: Column[] = [
   { key: 'tradeInId', label: 'Order reference' }, { key: 'createdDate', label: 'Created' }, { key: 'vendorName', label: 'Vendor' },
   { key: 'branchName', label: 'Branch' }, { key: 'customerName', label: 'Customer' }, { key: 'customerPhone', label: 'Registered mobile' },
-  { key: 'device', label: 'Device' }, { key: 'imei', label: 'IMEI' }, { key: 'grade', label: 'Grade' },
+  { key: 'device', label: 'Device' }, { key: 'imei', label: 'IMEI / Serial' }, { key: 'grade', label: 'Grade' },
   { key: 'approvedValue', label: 'Approved value (QAR)', type: 'money', total: true }, { key: 'approvalStatus', label: 'Approval' },
   { key: 'approvedDate', label: 'Approved' }, { key: 'statusLabel', label: 'Order status' }, { key: 'payoutMethodLabel', label: 'Payout method' },
   { key: 'issuanceLabel', label: 'Issuance' }, { key: 'payoutReference', label: 'Payout reference' }, { key: 'externalReference', label: 'External reference' },
@@ -393,7 +393,7 @@ async function payoutDocument(ctx: Ctx, t: Joined, forCustomer: boolean) {
     method: v.payout_method, methodLabel: info.label, methodLabelAr: info.labelAr, number: v.voucher_number, tradeInId: t.id,
     amount: m(v.customer_value), currency: v.currency?.trim() || CURRENCY, customerName: t.customer_name ?? '',
     customerMobile: formatPhone(v.customer_mobile ?? t.customer_phone), vendor: vendor?.name ?? '', vendorCode: vendor?.code ?? '',
-    branch: branch?.name ?? '', branchAddress: branch?.address ?? '', device: deviceLabel(t), imei: forCustomer ? maskImei(t.imei) : (seesFullImei(ctx) ? (t.imei ?? '') : maskImei(t.imei)),
+    branch: branch?.name ?? '', branchAddress: branch?.address ?? '', device: deviceLabel(t), identifierLabel: (t as { identifier_type?: string | null }).identifier_type === 'SERIAL' ? 'Serial number' : 'IMEI', imei: forCustomer ? maskImei(t.imei) : (seesFullImei(ctx) ? (t.imei ?? '') : maskImei(t.imei)),
     issuedDate: fmtDateTime(v.issued_at), issuedDay: fmtDate(v.issued_at), issuedBy: v.issued_by_name ?? '', employeeId: v.issued_by ?? '',
     externalReference: v.external_reference ?? '', remarks: forCustomer ? '' : (v.remarks ?? ''), status: v.status,
     verification: v.issuance_verification, verificationLabel: VERIFICATION_LABEL[v.issuance_verification as keyof typeof VERIFICATION_LABEL] ?? '',

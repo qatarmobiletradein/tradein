@@ -17,13 +17,13 @@ import { AppError, CommitThenFail, fail, invalid } from '../../../../packages/sh
 import {
   centsToDecimal, centsToNumber, clampCents, formatMoney, fraction4ToDecimal, microToDecimal, toCents, toCentsOrNull, variance,
 } from '../../../../packages/shared/src/money.js';
-import { digitsOnly, formatPhone, isValidImei, maskImei, normalizeImei, safeEquals, trim, truthy } from '../../../../packages/shared/src/text.js';
+import { digitsOnly, formatPhone, isValidImei, maskImei, normalizeImei, normalizeSerial, safeEquals, trim, truthy } from '../../../../packages/shared/src/text.js';
 import { fmtDateTime } from '../../../../packages/shared/src/time.js';
 import type { Ctx } from '../context.js';
 import { audit } from '../lib/audit.js';
 import { nextId } from '../lib/ids.js';
 import { emit } from '../lib/notify.js';
-import { loadGradeLadder, loadInspectionRules, partnerFee, quote } from '../lib/rules.js';
+import { deviceTypeOfProduct, loadGradeLadder, loadInspectionRules, partnerFee, quote } from '../lib/rules.js';
 import { objectName, validateImage } from '../lib/storage.js';
 import { updateById } from './sql.js';
 import { Lookups, deviceLabel, m, type TradeInRow } from './views.js';
@@ -53,7 +53,7 @@ async function inspectionResult(
   ctx: Ctx, t: TradeInRow, answers: Record<string, unknown>, battery: number | null, imeiMatch: boolean,
   rules?: InspectionRule[], ladder?: GradeRule[],
 ): Promise<LiveResult> {
-  const r = rules ?? await loadInspectionRules(ctx.db);
+  const r = rules ?? await loadInspectionRules(ctx.db, await deviceTypeOfProduct(ctx.db, t.product_id));
   const l = ladder ?? await loadGradeLadder(ctx.db);
   const graded = computeGrade(answers, { batteryHealth: battery, imeiMatch, imeiRequired: TRADEIN_CONFIG.REQUIRE_IMEI_MATCH }, r, l);
   const priced = await quote(ctx.db, t.variant_id, graded.gradeCode, t.vendor_id, now(), l);
@@ -78,13 +78,13 @@ async function photosOf(ctx: Ctx, inspectionId: string) {
 
 /** inspectionWorkspace_: built field by field; the trade-in row is never spread (it holds the IMEI). */
 async function workspace(ctx: Ctx, t: TradeInRow, i: InspectionRow) {
-  const rules = await loadInspectionRules(ctx.db);
+  const rules = await loadInspectionRules(ctx.db, await deviceTypeOfProduct(ctx.db, t.product_id));
   const result = await inspectionResult(ctx, t, i.answers ?? {}, i.battery_health, i.imei_match, rules);
   const photos = photoManifest(await photosOf(ctx, i.id));
   return {
     ok: true,
     tradeInId: t.id, status: t.status,
-    device: { brand: t.brand_snapshot ?? '', model: t.model_snapshot ?? '', storage: t.storage_snapshot ?? '', color: t.color_snapshot ?? '', serial: t.serial_number ?? '' },
+    device: { brand: t.brand_snapshot ?? '', model: t.model_snapshot ?? '', storage: t.storage_snapshot ?? '', color: t.color_snapshot ?? '', serial: t.serial_number ?? '', identifierType: t.identifier_type ?? 'IMEI' },
     customer: { name: t.customer_name ?? '', phone: formatPhone(t.customer_phone) },
     estimate: m(t.estimated_value), currency: t.currency?.trim() || CURRENCY,
     inspection: {
@@ -130,17 +130,27 @@ export async function openInspection(ctx: Ctx, p: { tradeInId: string }) {
 /** checkImei_: returns a boolean only — never the expected value. */
 export async function checkImei(ctx: Ctx, p: { tradeInId: string; scannedImei: string }) {
   const t = await loadTradeInScoped<TradeInRow>(ctx, p.tradeInId, { lock: true });
-  const scanned = normalizeImei(p.scannedImei) ?? '';
-  if (!/^\d{15}$/.test(scanned)) throw fail('An IMEI is 15 digits. Dial *#06# on the device.');
-  if (TRADEIN_CONFIG.REQUIRE_IMEI_LUHN && !isValidImei(scanned)) throw fail('That is not a valid IMEI. Check the digits and try again.');
-  const matches = safeEquals(scanned, digitsOnly(t.imei));
+  const serialMode = (t.identifier_type ?? 'IMEI') === 'SERIAL';
+  let scanned: string;
+  let matches: boolean;
+  if (serialMode) {
+    scanned = normalizeSerial(p.scannedImei) ?? '';
+    if (!scanned) throw fail('Enter the serial number printed on the device (4-30 letters and digits).');
+    matches = safeEquals(scanned, (t.imei ?? '').toUpperCase());
+  } else {
+    scanned = normalizeImei(p.scannedImei) ?? '';
+    if (!/^\d{15}$/.test(scanned)) throw fail('An IMEI is 15 digits. Dial *#06# on the device.');
+    if (TRADEIN_CONFIG.REQUIRE_IMEI_LUHN && !isValidImei(scanned)) throw fail('That is not a valid IMEI. Check the digits and try again.');
+    matches = safeEquals(scanned, digitsOnly(t.imei));
+  }
   const i = await inspectionOf(ctx, t, true);
   if (i) await updateById(ctx.db, 'inspections', i.id, { scanned_imei: scanned, imei_match: matches });
   await audit(ctx, ACTIONS.INSPECTION_SAVED, 'TRADEIN', t.id, {
     vendorId: t.vendor_id, branchId: t.branch_id,
-    details: { check: 'IMEI', result: matches ? 'match' : 'MISMATCH', scannedMasked: maskImei(scanned) },
+    details: { check: serialMode ? 'SERIAL' : 'IMEI', result: matches ? 'match' : 'MISMATCH', scannedMasked: maskImei(scanned) },
   });
-  return { ok: true, match: matches, message: matches ? 'IMEI confirmed.' : 'This is not the device the customer registered. Do not proceed.' };
+  return { ok: true, match: matches, identifierType: serialMode ? 'SERIAL' : 'IMEI',
+    message: matches ? (serialMode ? 'Serial number confirmed.' : 'IMEI confirmed.') : 'This is not the device the customer registered. Do not proceed.' };
 }
 
 const FORBIDDEN_INSPECTION_FIELDS = ['gradeCode', 'gradeOverride', 'finalCustomerValue', 'customerValue'];
@@ -153,7 +163,7 @@ export async function saveInspection(ctx: Ctx, p: { tradeInId: string; answers?:
   if (t.status !== STATUS.INSPECTION_IN_PROGRESS) throw fail('This inspection is no longer open.');
   if (FORBIDDEN_INSPECTION_FIELDS.some((k) => ctx.rawParams[k] !== undefined)) deny(ctx, 'inspection.gradeOverrideAttempt', t.id);
 
-  const rules = await loadInspectionRules(ctx.db);
+  const rules = await loadInspectionRules(ctx.db, await deviceTypeOfProduct(ctx.db, t.product_id));
   const answers: Record<string, unknown> = { ...(i.answers ?? {}) };
   const incoming = p.answers ?? {};
   for (const rule of rules) {
@@ -218,7 +228,7 @@ export async function inspectionSummary(ctx: Ctx, p: { tradeInId: string }) {
   const t = await loadTradeInScoped<TradeInRow>(ctx, p.tradeInId);
   const i = await inspectionOf(ctx, t);
   if (!i) throw fail('No inspection is open for this trade-in.');
-  const rules = await loadInspectionRules(ctx.db);
+  const rules = await loadInspectionRules(ctx.db, await deviceTypeOfProduct(ctx.db, t.product_id));
   const result = await inspectionResult(ctx, t, i.answers ?? {}, i.battery_health, i.imei_match, rules);
   const photos = await photosOf(ctx, i.id);
   return {
@@ -403,7 +413,7 @@ export async function viewPhoto(ctx: Ctx, p: { tradeInId: string; fileId: string
 /* ----------------------------------------------------------- admin rules */
 
 export async function listInspectionRules(ctx: Ctx) {
-  const rules = await loadInspectionRules(ctx.db);
+  const rules = await loadInspectionRules(ctx.db, 'ALL');
   return { ok: true, rules: rules.map((r) => ({ ruleId: r.ruleId, code: r.code, group: r.group, question: r.question, input: r.input, good: r.good, bad: r.bad, impact: r.impact, blocking: r.blocking, order: r.order })) };
 }
 

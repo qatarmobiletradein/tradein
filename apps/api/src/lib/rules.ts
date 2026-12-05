@@ -24,10 +24,16 @@ export async function loadGradeLadder(db: Queryable): Promise<GradeRule[]> {
   }));
 }
 
-export async function loadInspectionRules(db: Queryable): Promise<InspectionRule[]> {
+/**
+ * Active inspection rules. With a device type, only the rules that apply to it
+ * (device_types null = every type); without one, the smartphone set; 'ALL' = every active rule (admin).
+ */
+export async function loadInspectionRules(db: Queryable, deviceType?: string | null): Promise<InspectionRule[]> {
   const r = await db.query<{ id: string; code: string; group_name: string; question: string; input_type: string; good_label: string; bad_label: string; score_impact: string; is_blocking: boolean; display_order: number }>(
     `select id, code, group_name, question, input_type, good_label, bad_label, score_impact, is_blocking, display_order
-       from public.inspection_rules where active order by display_order, code`);
+       from public.inspection_rules
+      where active and ($1::text is null or device_types is null or $1::text = any(device_types))
+      order by display_order, code`, [deviceType === 'ALL' ? null : (deviceType ? deviceType.toUpperCase() : 'SMARTPHONE')]);
   return r.rows.map((x) => ({
     ruleId: x.id, code: x.code.toUpperCase(), group: x.group_name, question: x.question,
     input: (x.input_type.toUpperCase() || 'SWITCH') as InspectionRule['input'],
@@ -112,4 +118,18 @@ export async function gradeNameOf(db: Queryable, code: string | null): Promise<s
   if (!code) return '';
   const r = await db.query<{ grade_name: string }>('select grade_name from public.grade_rules where grade_code = $1', [code]);
   return r.rows[0]?.grade_name ?? code;
+}
+
+/** The device type of the product behind a trade-in (SMARTPHONE when unknown). */
+export async function deviceTypeOfTradeIn(db: Queryable, tradeInId: string): Promise<string> {
+  const r = await db.query<{ device_type: string | null }>(
+    `select p.device_type from public.trade_ins t join public.products p on p.id = t.product_id where t.id = $1`, [tradeInId]);
+  return (r.rows[0]?.device_type || 'SMARTPHONE').toUpperCase();
+}
+
+/** The device type of a product (SMARTPHONE when unknown). */
+export async function deviceTypeOfProduct(db: Queryable, productId: string | null | undefined): Promise<string> {
+  if (!productId) return 'SMARTPHONE';
+  const r = await db.query<{ device_type: string | null }>('select device_type from public.products where id = $1', [productId]);
+  return (r.rows[0]?.device_type || 'SMARTPHONE').toUpperCase();
 }

@@ -21,6 +21,15 @@ import { objectName, validateImage } from '../lib/storage.js';
 import { setBasePrice } from './pricing.js';
 import { updateById } from './sql.js';
 
+/** How a device of this type is identified: phones by IMEI, tablets and watches by either, the rest by serial. */
+export function identifierFor(deviceType: string | null | undefined): 'IMEI' | 'SERIAL' | 'IMEI_OR_SERIAL' {
+  switch ((deviceType || 'SMARTPHONE').toUpperCase()) {
+    case 'TABLET': case 'WATCH': return 'IMEI_OR_SERIAL';
+    case 'LAPTOP': case 'AUDIO': case 'OTHER': return 'SERIAL';
+    default: return 'IMEI';
+  }
+}
+
 const active = (v: unknown) => (v === undefined ? true : truthy(v));
 
 /** validateImageUrlInput_: undefined = leave alone; '' = clear; otherwise a full https link. */
@@ -45,13 +54,13 @@ export async function catalogTree(db: Queryable) {
     'select id, product_id, storage from public.product_variants where active order by display_order, storage')).rows;
   const colors = (await db.query<{ id: string; product_id: string; color: string; image_url: string | null }>(
     'select id, product_id, color, image_url from public.product_colors where active order by display_order, color')).rows;
-  const products = (await db.query<{ id: string; brand_id: string; category_id: string | null; model: string; model_code: string | null; device_type: string | null; release_year: number | null; main_image_url: string | null; search_keywords: string | null }>(
-    `select p.id, p.brand_id, p.category_id, p.model, p.model_code, p.device_type, p.release_year, p.main_image_url, p.search_keywords
+  const products = (await db.query<{ id: string; brand_id: string; category_id: string | null; model: string; model_code: string | null; device_type: string | null; release_year: number | null; main_image_url: string | null; search_keywords: string | null; identifier_type: string | null }>(
+    `select p.id, p.brand_id, p.category_id, p.model, p.model_code, p.device_type, p.release_year, p.main_image_url, p.search_keywords, p.identifier_type
        from public.products p join public.brands b on b.id = p.brand_id
       where p.active and b.active order by p.display_order, p.model`)).rows
     .map((p) => ({
       productId: p.id, brandId: p.brand_id, categoryId: p.category_id ?? '', model: p.model, modelCode: p.model_code ?? '',
-      deviceType: p.device_type ?? '', releaseYear: p.release_year || null, imageUrl: safeHttpsUrl(p.main_image_url), keywords: p.search_keywords ?? '',
+      deviceType: p.device_type ?? '', identifierType: p.identifier_type ?? 'IMEI', releaseYear: p.release_year || null, imageUrl: safeHttpsUrl(p.main_image_url), keywords: p.search_keywords ?? '',
       variants: variants.filter((v) => v.product_id === p.id).map((v) => ({ variantId: v.id, storage: v.storage })),
       colors: colors.filter((c) => c.product_id === p.id).map((c) => ({ colorId: c.id, color: c.color, imageUrl: safeHttpsUrl(c.image_url) })),
     }))
@@ -132,6 +141,7 @@ export async function saveProduct(ctx: Ctx, d: { productId?: string; brandId?: s
     brand_id: brandId, category_id: categoryId, model, model_code: trim(d.modelCode) || null, device_type: deviceType,
     release_year: Number.isInteger(year) && year >= 1990 && year <= 2100 ? year : null, search_keywords: trim(d.keywords) || null,
     active: active(d.active), display_order: Number(d.displayOrder) || 99, notes: trim(d.notes) || null,
+    identifier_type: identifierFor(deviceType),
   };
   const img = imageUrlInput(d.imageUrl);
   if (img !== undefined) row.main_image_url = img;
@@ -141,9 +151,9 @@ export async function saveProduct(ctx: Ctx, d: { productId?: string; brandId?: s
     return { ok: true, productId: existing.id, message: 'Product saved.' };
   }
   const id = await nextId(ctx.db, 'PRD');
-  await ctx.db.query(`insert into public.products (id, brand_id, category_id, model, model_code, device_type, release_year, search_keywords, active, display_order, notes, main_image_url)
-    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-    [id, brandId, categoryId, model, row.model_code, deviceType, row.release_year, row.search_keywords, row.active, row.display_order, row.notes, img ?? null]);
+  await ctx.db.query(`insert into public.products (id, brand_id, category_id, model, model_code, device_type, release_year, search_keywords, active, display_order, notes, main_image_url, identifier_type)
+    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [id, brandId, categoryId, model, row.model_code, deviceType, row.release_year, row.search_keywords, row.active, row.display_order, row.notes, img ?? null, row.identifier_type]);
   await audit(ctx, ACTIONS.PRODUCT_CREATED, 'PRODUCT', id, { newValue: model });
   return { ok: true, productId: id, message: 'Product created.' };
 }
@@ -302,7 +312,7 @@ export async function adminCategories(ctx: Ctx) {
 }
 
 export async function adminProducts(ctx: Ctx, f: { brandId?: string; categoryId?: string; search?: string }) {
-  const rows = (await ctx.db.query<{ id: string; brand_id: string; brand: string; category_id: string | null; category: string | null; model: string; model_code: string | null; device_type: string | null; release_year: number | null; main_image_url: string | null; active: boolean; search_keywords: string | null; variant_count: number; color_count: number; unpriced: number }>(
+  const rows = (await ctx.db.query<{ id: string; brand_id: string; brand: string; category_id: string | null; category: string | null; model: string; model_code: string | null; device_type: string | null; release_year: number | null; main_image_url: string | null; active: boolean; search_keywords: string | null; identifier_type: string | null; variant_count: number; color_count: number; unpriced: number }>(
     `select p.*, b.name as brand, c.name as category,
        (select count(*)::int from public.product_variants v where v.product_id = p.id) as variant_count,
        (select count(*)::int from public.product_colors k where k.product_id = p.id) as color_count,
@@ -313,7 +323,7 @@ export async function adminProducts(ctx: Ctx, f: { brandId?: string; categoryId?
     .filter((p) => (!f.brandId || p.brand_id === f.brandId) && (!f.categoryId || p.category_id === f.categoryId)
       && (!f.search || `${p.model} ${p.search_keywords ?? ''}`.toLowerCase().includes(f.search.toLowerCase())));
   return { ok: true, products: rows.map((p) => ({ productId: p.id, brandId: p.brand_id, brand: p.brand, categoryId: p.category_id ?? '', category: p.category ?? '',
-    model: p.model, modelCode: p.model_code ?? '', deviceType: p.device_type ?? '', releaseYear: p.release_year || null, imageUrl: safeHttpsUrl(p.main_image_url),
+    model: p.model, modelCode: p.model_code ?? '', deviceType: p.device_type ?? '', identifierType: p.identifier_type ?? 'IMEI', releaseYear: p.release_year || null, imageUrl: safeHttpsUrl(p.main_image_url),
     active: p.active, variantCount: p.variant_count, colorCount: p.color_count, unpricedVariants: p.unpriced })) };
 }
 

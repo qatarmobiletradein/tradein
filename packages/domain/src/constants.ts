@@ -324,6 +324,10 @@ export interface CustomerQuestion {
   question: string;
   help?: string;
   options: QuestionOption[];
+  /** Device types the question is asked for (undefined = every type). */
+  deviceTypes?: string[];
+  /** The answer recorded when the question does not apply to the device type. */
+  naDefault?: string;
 }
 
 export const CUSTOMER_QUESTIONS: CustomerQuestion[] = [
@@ -339,6 +343,7 @@ export const CUSTOMER_QUESTIONS: CustomerQuestion[] = [
   {
     key: 'SCREEN', group: 'Screen', question: 'How is the screen?',
     help: 'Look at it switched off as well as on — hairline cracks hide against a bright display.',
+    deviceTypes: ['SMARTPHONE', 'TABLET', 'WATCH', 'LAPTOP'], naDefault: 'PERFECT',
     options: [
       { value: 'PERFECT', label: 'Perfect', sub: 'No marks at all',
         rules: { SCREEN_WORKS: true, SCREEN_CRACK: true, SCREEN_SCRATCH: true } },
@@ -366,6 +371,7 @@ export const CUSTOMER_QUESTIONS: CustomerQuestion[] = [
   {
     key: 'CAMERA', group: 'Camera', question: 'Do the cameras work?',
     help: 'Try the front and the back camera, and check the lens glass is not cracked.',
+    deviceTypes: ['SMARTPHONE', 'TABLET', 'LAPTOP'], naDefault: 'OK',
     options: [
       { value: 'OK', label: 'Working', rules: { CAMERA_WORKS: true } },
       { value: 'ISSUE', label: 'Has an issue', rules: { CAMERA_WORKS: false } },
@@ -373,6 +379,7 @@ export const CUSTOMER_QUESTIONS: CustomerQuestion[] = [
   },
   {
     key: 'CHARGING', group: 'Charging', question: 'Does it charge normally?', help: 'Plug it in with a cable you know is good.',
+    deviceTypes: ['SMARTPHONE', 'TABLET', 'WATCH', 'LAPTOP', 'AUDIO'], naDefault: 'OK',
     options: [
       { value: 'OK', label: 'Working', rules: { CHARGING_WORKS: true } },
       { value: 'ISSUE', label: 'Has an issue', rules: { CHARGING_WORKS: false } },
@@ -381,6 +388,7 @@ export const CUSTOMER_QUESTIONS: CustomerQuestion[] = [
   {
     key: 'BIOMETRIC', group: 'Face ID / Touch ID', question: 'Does Face ID or the fingerprint reader work?',
     help: 'If your device has neither, choose the last option.',
+    deviceTypes: ['SMARTPHONE', 'TABLET', 'LAPTOP'], naDefault: 'NA',
     options: [
       { value: 'OK', label: 'Working', rules: { BIOMETRIC_WORKS: true } },
       { value: 'NO', label: 'Not working', rules: { BIOMETRIC_WORKS: false } },
@@ -389,6 +397,7 @@ export const CUSTOMER_QUESTIONS: CustomerQuestion[] = [
   },
   {
     key: 'BATTERY', group: 'Battery', question: 'How is the battery?', help: 'On an iPhone: Settings > Battery > Battery Health.',
+    deviceTypes: ['SMARTPHONE', 'TABLET', 'WATCH', 'LAPTOP'], naDefault: 'GOOD',
     options: [
       { value: 'GOOD', label: 'Good', sub: 'Lasts a full day', battery: CUSTOMER_BATTERY_PROXY.GOOD },
       { value: 'AVERAGE', label: 'Average', sub: 'Needs a top-up during the day', battery: CUSTOMER_BATTERY_PROXY.AVERAGE },
@@ -400,8 +409,8 @@ export const CUSTOMER_QUESTIONS: CustomerQuestion[] = [
     help: "We cannot resell a device that is still signed in to somebody else's account. " +
           'You can remove it at the shop — you only need to be able to.',
     options: [
-      { value: 'YES', label: 'Yes, I can remove it', rules: { ACTIVATION_LOCK: true } },
-      { value: 'NO', label: 'No, I cannot', sub: 'We are not able to accept the device', rules: { ACTIVATION_LOCK: false } },
+      { value: 'YES', label: 'Yes, I can remove it', rules: { ACTIVATION_LOCK: true, ACCOUNT_REMOVED: true } },
+      { value: 'NO', label: 'No, I cannot', sub: 'We are not able to accept the device', rules: { ACTIVATION_LOCK: false, ACCOUNT_REMOVED: false } },
     ],
   },
 ];

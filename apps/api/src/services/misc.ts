@@ -11,7 +11,7 @@ import { digitsOnly, formatPhone, maskImei, phoneKey, trim, truthy } from '../..
 import { fmtDateTime, inDateRange } from '../../../../packages/shared/src/time.js';
 import type { Queryable } from '../../../../packages/database/src/db.js';
 import type { Ctx } from '../context.js';
-import { loadGradeLadder, loadInspectionRules } from '../lib/rules.js';
+import { deviceTypeOfProduct, loadGradeLadder, loadInspectionRules } from '../lib/rules.js';
 import { clampLimit } from './sql.js';
 import { fail } from '../../../../packages/shared/src/errors.js';
 import { Lookups, adminTradeInView, publicBranchView, publicVendorView, type TradeInRow } from './views.js';
@@ -148,7 +148,7 @@ export async function adminTradeIn(ctx: Ctx, p: { tradeInId: string }) {
   view.history = await auditTrailFor(ctx.db, t.id);
   view.timeline = await tradeInTimeline(ctx, t.id);
   view.customerSaid = customerAnswerSummary(t.condition_answers);
-  const rules = await loadInspectionRules(ctx.db);
+  const rules = await loadInspectionRules(ctx.db, await deviceTypeOfProduct(ctx.db, t.product_id));
   let answers: Record<string, unknown> = {};
   if (t.inspection_id) {
     const i = (await ctx.db.query<{ technician: string | null; condition_score: string | null; grade_code: string | null; battery_health: number | null; imei_match: boolean; activation_lock: boolean; blocked_reason: string | null; technician_notes: string | null; started_at: Date | null; completed_at: Date | null; answers: Record<string, unknown> }>(
