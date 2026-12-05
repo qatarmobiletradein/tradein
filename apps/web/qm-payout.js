@@ -152,7 +152,6 @@
       var chosen = res.selected || '';
       var body = el('div', 'qmp-pick');
       body.appendChild(el('p', null, 'How would you like to receive your trade-in value?'));
-      body.appendChild(el('p', 'qmp-ar', 'كيف تود استلام قيمة الاستبدال؟')).setAttribute('dir', 'rtl');
       res.methods.forEach(function (m) {
         var lab = el('label', 'qmp-choice');
         var r = document.createElement('input'); r.type = 'radio'; r.name = 'qmp-method'; r.value = m.method; r.checked = m.method === chosen;
@@ -160,7 +159,6 @@
         r.onchange = function () { chosen = m.method; };
         var t = el('span', 'qmp-choice-t');
         t.appendChild(el('strong', null, m.label));
-        var ar = el('span', 'qmp-ar', m.labelAr); ar.setAttribute('dir', 'rtl'); t.appendChild(ar);
         t.appendChild(el('small', null, m.hint + (m.method === 'CARREFOUR_CLUB_CREDIT' || m.method === 'EXTERNAL_VOUCHER' ? ' (' + res.mobile + ')' : '')));
         lab.appendChild(r); lab.appendChild(t); body.appendChild(lab);
       });
@@ -204,7 +202,6 @@
     card.appendChild(tbl);
     if (a.instructions) {
       var ins = el('div', 'qmp-ins'); ins.appendChild(el('div', null, a.instructions));
-      if (a.instructionsAr) { var ia = el('div', 'qmp-ar', a.instructionsAr); ia.setAttribute('dir', 'rtl'); ins.appendChild(ia); }
       card.appendChild(ins);
     }
     var actions = el('div', 'qmp-nact');
@@ -761,7 +758,6 @@
           cb.setAttribute('data-qm', 'method-' + v.vendorId + '-' + mth.method);
           var t = el('div', 'qmp-method-t');
           t.appendChild(el('strong', null, mth.label));
-          var ar = el('span', 'qmp-ar', ' ' + mth.labelAr); ar.setAttribute('dir', 'rtl'); t.appendChild(ar);
           t.appendChild(el('div', 'small muted', mth.verificationLabel + (mth.requiresAck ? ' · customer confirmation required' : '') + (mth.updatedBy ? ' · changed ' + mth.updatedDate + ' by ' + mth.updatedBy : '')));
           line.appendChild(cb); line.appendChild(t);
           var validity = null;

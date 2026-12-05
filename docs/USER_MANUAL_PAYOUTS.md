@@ -1,6 +1,7 @@
 # Qatar Mobile Trade-In — User Manual: Payouts, Orders, Documents and Reports
 
 Update of 2026-12-05. This manual covers what changed for each role. Everything else works as before.
+New screens and printable documents are in English only (owner decision 2026-12-05).
 
 ## 1. The workflow at a glance
 
@@ -126,7 +127,7 @@ kept as text.
 | Document | Opened from |
 |---|---|
 | A. Trade-In Order (with order verification QR — not a voucher) | Orders › Order; bulk print |
-| B. Qatar Mobile Digital Voucher (premium, QR, terms EN/AR) | Customer notification; Orders › Voucher |
+| B. Qatar Mobile Digital Voucher (premium, QR, redemption terms) | Customer notification; Orders › Voucher |
 | C. Carrefour Credit / Voucher Confirmation (proof of external issuance — not a QM voucher) | Orders › Confirmation |
 | D. Cash Payment Receipt (with signature lines) | Orders › Receipt |
 | E. Technical Evaluation Report | Orders › Evaluation |

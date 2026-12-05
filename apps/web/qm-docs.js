@@ -57,7 +57,8 @@
     var q = window.qrcode(0, 'M'); q.addData(text); q.make();
     return '<span class="qd-qr" data-text="' + esc(text) + '" style="width:' + mm + 'mm;height:' + mm + 'mm">' + q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }) + '</span>';
   }
-  function bi(en, ar) { return esc(en) + (ar ? ' <span class="qd-ar" dir="rtl" lang="ar">' + esc(ar) + '</span>' : ''); }
+  // English only (owner decision 2026-12-05): the Arabic argument is ignored.
+  function bi(en) { return esc(en); }
   function kv(label, ar, value, cls) {
     var empty = value === '' || value === null || value === undefined;
     // Short values (mobile numbers, dates, references) never break across lines.
@@ -73,7 +74,7 @@
   }
   function header(title, titleAr, ref, extra) {
     return '<header class="qd-head"><div class="qd-head-l">' + brand(13) + '</div>' +
-      '<div class="qd-head-r"><div class="qd-title">' + esc(title) + '</div>' + (titleAr ? '<div class="qd-title-ar" dir="rtl" lang="ar">' + esc(titleAr) + '</div>' : '') +
+      '<div class="qd-head-r"><div class="qd-title">' + esc(title) + '</div>' + 
       (ref ? '<div class="qd-ref">' + esc(ref) + '</div>' : '') + (extra || '') + '</div></header>';
   }
   function footer(note) {
@@ -128,12 +129,11 @@
     var state = d.validity || 'Valid';
     var stampKind = state === 'Valid' ? 'ok' : state === 'Redeemed' ? 'info' : 'bad';
     var terms = (d.terms || []).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('');
-    var termsAr = (d.termsAr || []).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('');
     var card =
       '<div class="qv-card">' +
         '<div class="qv-band">' +
           '<div class="qv-logo">' + logoMark(14) + '</div>' +
-          '<div class="qv-band-text"><div class="qv-kicker">TRADE-IN VOUCHER</div><div class="qv-kicker-ar" dir="rtl" lang="ar">قسيمة استبدال</div></div>' +
+          '<div class="qv-band-text"><div class="qv-kicker">TRADE-IN VOUCHER</div></div>' +
           '<div class="qv-state">' + stamp(state.toUpperCase(), stampKind) + '</div>' +
         '</div>' +
         '<div class="qv-body">' +
@@ -157,7 +157,7 @@
     var body =
       '<div class="qv-top">' + brand(12) + '<div class="qv-top-r">' + bi('Digital voucher', 'قسيمة رقمية') + '<br><span class="qd-mono">' + esc(d.number) + '</span></div></div>' +
       card +
-      '<div class="qv-terms"><div><h4>Redemption terms</h4><ol>' + terms + '</ol></div><div dir="rtl" lang="ar"><h4>شروط الاستبدال</h4><ol>' + termsAr + '</ol></div></div>' +
+      '<div class="qv-terms"><div><h4>Redemption terms</h4><ol>' + terms + '</ol></div></div>' +
       '<div class="qv-fine">This voucher is unique to trade-in ' + esc(d.tradeInId) + '. Reprints carry the same number, value and QR code; a copy does not create a second voucher. ' +
       'Verify at ' + esc((window.QM_DOC_ORIGIN || location.origin).replace(/^https?:\/\//, '')) + ' by scanning the QR code.</div>' +
       footer('Qatar Mobile digital voucher ' + d.number);
@@ -347,7 +347,7 @@
     '.qv-details .qd-kv{flex-direction:column;gap:.4mm;border-bottom:0;padding:0}.qv-details .qd-kv .v{text-align:start;max-width:none;font-weight:600;white-space:nowrap}.qv-details .qd-kv .k{font-size:8pt}',
     '.qd-table.small td{white-space:nowrap}.qd-table.small td.wrap{white-space:normal}.qd-kv .v .qd-mono{white-space:nowrap}',
     '.qv-redeemed{background:#E4F7FC;color:#0E7C93;font-weight:700;text-align:center;padding:2mm}',
-    '[dir=rtl],[lang=ar],[dir=rtl] *,[lang=ar] *{letter-spacing:0!important;text-transform:none!important}.qv-terms{display:grid;grid-template-columns:1fr 1fr;gap:8mm;margin-top:7mm;font-size:8.5pt}.qv-terms h4{margin:0 0 2mm;color:#0E7C93;font-size:9pt;text-transform:uppercase;letter-spacing:.6px}.qv-terms ol{margin:0;padding-inline-start:5mm}.qv-terms li{margin-bottom:1mm}',
+    '[dir=rtl],[lang=ar],[dir=rtl] *,[lang=ar] *{letter-spacing:0!important;text-transform:none!important}.qv-terms{display:grid;grid-template-columns:1fr;gap:8mm;margin-top:7mm;font-size:8.5pt}.qv-terms h4{margin:0 0 2mm;color:#0E7C93;font-size:9pt;text-transform:uppercase;letter-spacing:.6px}.qv-terms ol{margin:0;padding-inline-start:5mm}.qv-terms li{margin-bottom:1mm}',
     '.qv-fine{margin-top:6mm;font-size:7.8pt;color:#8A94A6}',
     /* print: only the document pages, never the app behind them */
     '@page{size:A4;margin:0}',
