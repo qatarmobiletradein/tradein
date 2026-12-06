@@ -31,3 +31,24 @@ brands are complete. Galaxy Z Fold8 Ultra is live in Smartphones.
 Xiaomi, HONOR, OPPO, Huawei (tablets, GT 7/Watch 6), Lenovo, HP, Dell, ASUS, Garmin, Sony (LinkBuds Fit/Open, ULT WEAR),
 JBL, Bose; Xbox One S (only a 620px official image found); original Nintendo Switch (no clean official render found).
 Temporary storage insert policy `qm_tmp_catalog_import_20261206` (secret path prefix, webp only) must be dropped when done.
+
+## Handover — 2026-12-06 21:30 (Asia/Qatar)
+
+Live on the site (brand > collection > product flow, commit a0509a1):
+Apple 45, Samsung 39, Huawei 22 (phones, tablets, laptops, watches, audio), Sony 10 (PlayStation + headphones),
+Microsoft/Xbox 4, Nintendo 3, Garmin 5, JBL 5, Bose 5. All with official images (1200x800, 64 px top/bottom margin),
+variants, colours (per-colour photos where the maker publishes them) and LOW PILOT prices (not approved prices).
+
+Brand order (best-sellers first): Apple, Samsung, Huawei, Sony, Xiaomi, HONOR, OPPO, Microsoft, Nintendo,
+Lenovo, HP, Dell, ASUS, Garmin, Bose, JBL. Collections: phones > tablets > laptops > watches > audio > gaming.
+Brand logos: official logos, 1200x800 white frame, same visual weight as Apple/Samsung.
+
+Not yet live (products kept inactive, so the brand stays hidden until ready):
+Xiaomi 10 (official global list checked: 18 Pro Max, 18 Pro, 17T Pro, 17T, 17 Ultra; Pad 8 Pro, Pad 8, Pad 7 Pro,
+REDMI Pad 2 Pro, REDMI Pad 2 — PRD-00054 "Xiaomi 18 Fold" to be renamed 17T Pro), HONOR 5, OPPO 5, Lenovo 10,
+HP 5, Dell 5, ASUS 5, Xbox One S (no hi-res official image), original Nintendo Switch (no clean official render).
+
+Image-quality note: Huawei publishes 800x800 maximum; some Huawei tablet/laptop/earbud images are upscaled 1.3-1.5x.
+
+Cleanup to confirm: temporary storage insert policy qm_tmp_catalog_import_20261206 and helper functions
+app.qm_tmp_catalog_row / app.qm_tmp_new_product must be dropped (statement prepared; awaiting confirmation).
