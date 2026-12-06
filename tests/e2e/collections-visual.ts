@@ -1,6 +1,6 @@
 /**
  * Visual check of the six collections (2026-12-06), local and fictional data only:
- *   customer: shop → branch → CATEGORY (six tiles) → brand → model → … → device step asking for a SERIAL
+ *   customer: shop → branch → brand → COLLECTION (six tiles) → model → … → device step asking for a SERIAL
  *             number (laptop) → submitted; condition questions limited to those that apply;
  *   technician: the identity check reads a serial number and the server matches it.
  * Run: bash tests/scripts/with-local-postgres.sh npx tsx tests/e2e/collections-visual.ts
@@ -75,7 +75,9 @@ async function main() {
     await p.locator('#flow .cx-choice', { hasText: 'Demo Electronics (fictional)' }).first().click();
     await p.locator('#flow .cx-choice').first().waitFor({ timeout: 10_000 });
     await p.locator('#flow .cx-choice', { hasText: 'Demo Mall Branch (fictional)' }).first().click();
-    await p.locator('text=What would you like to trade in?').waitFor({ timeout: 10_000 });
+    await p.locator('text=What brand is your device?').waitFor({ timeout: 10_000 });
+    await p.locator('.cx-tile').first().click();
+    await p.locator('[data-qm=category-tiles]').waitFor({ timeout: 10_000 });
     const tiles = await p.evaluate(`[...document.querySelectorAll('[data-qm=category-tiles] .name')].map(e => e.textContent)`) as string[];
     await p.screenshot({ path: `${OUT}/1-category-step.png`, fullPage: true });
     if (tiles.length !== 6) throw new Error(`category tiles: ${tiles}`);
@@ -84,20 +86,17 @@ async function main() {
     // Each collection: only its own models.
     for (const [, name, slug, , model] of CATS) {
       await p.locator(`[data-qm="category-${slug}"]`).click();
-      await p.locator('text=What brand is your device?').waitFor({ timeout: 10_000 });
-      await p.locator('.cx-tile').first().click();
       await p.locator('text=Which model?').waitFor({ timeout: 10_000 });
       const models = await p.evaluate(`[...document.querySelectorAll('#flow .cx-tile .name')].map(e => e.textContent)`) as string[];
       await p.screenshot({ path: `${OUT}/2-models-${slug}.png`, fullPage: true });
       if (JSON.stringify(models) !== JSON.stringify([model])) throw new Error(`${name}: models ${models}`);
       console.log(`PASS ${name}: models ${JSON.stringify(models)}`);
       await p.evaluate(`flowGoToStep(document.getElementById('flow'), 'category')`);
-      await p.locator('text=What would you like to trade in?').waitFor({ timeout: 10_000 });
+      await p.locator('[data-qm=category-tiles]').waitFor({ timeout: 10_000 });
     }
 
     // Laptop all the way: questions limited, serial number asked.
     await p.locator('[data-qm="category-laptops"]').click();
-    await p.locator('.cx-tile').first().click();
     await p.locator('#flow .cx-tile').first().click();
     const keys = await p.evaluate(`flowSteps().map(s => s.key)`) as string[];
     console.log('steps (laptop):', keys.join(' → '));

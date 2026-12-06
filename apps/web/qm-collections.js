@@ -1,7 +1,9 @@
 /*
  * Six collections (smartphones, tablets, laptops, smartwatches, headphones & earbuds, gaming consoles).
  *
- *   customer trade-in   a "category" step before the brand (skipped while only one category has models);
+ *   customer trade-in   brand → collection → model (owner request 2026-12-06): a "collection" step after
+ *                       the brand, listing only the collections that brand has models in, and skipped
+ *                       (collection set automatically) when the brand has models in one collection only;
  *                       the condition questions that do not apply to the device type are left out
  *                       (the API records their neutral answer itself); the device step asks for an
  *                       IMEI, a serial number, or either, per the product's identifierType.
@@ -56,10 +58,11 @@
   function identifierType() { var p = product(); return (p && p.identifierType) || 'IMEI'; }
   function applies(q, type) { return !q.deviceTypes || !q.deviceTypes.length || q.deviceTypes.indexOf(type) > -1; }
 
-  /** Categories that have at least one model on sale, in catalogue order. */
-  function liveCategories() {
+  /** Categories that have at least one model on sale (for one brand, when given), in catalogue order. */
+  function liveCategories(brandId) {
     var F = F_();
     var all = F._allProducts || F.catalog.products || [];
+    if (brandId) all = all.filter(function (p) { return p.brandId === brandId; });
     var has = {};
     all.forEach(function (p) { if (p.categoryId) has[p.categoryId] = (has[p.categoryId] || 0) + 1; });
     return (F.catalog.categories || []).filter(function (c) { return has[c.categoryId]; })
@@ -79,12 +82,22 @@
     F.catalog.products = cat ? F._allProducts.filter(function (p) { return p.categoryId === cat.c.categoryId; }) : F._allProducts.slice();
   }
 
+  /** The brand changed since the collection was chosen: forget the collection. */
+  function syncBrand() {
+    var F = F_();
+    if (F._qmCatBrand !== F.brandId) { F._qmCatBrand = F.brandId; if (F.categoryId) setCategory(null); }
+  }
+  function brandCategories() { syncBrand(); return liveCategories(F_().brandId); }
+  function findCat(cats, id) { return cats.filter(function (c) { return c.c.categoryId === id; })[0] || null; }
+
   function stepCategory(body, host) {
-    root.heading(body, 'What would you like to trade in?');
+    var F = F_();
+    var cats = brandCategories();
+    root.heading(body, 'Which ' + (F.brandName ? F.brandName + ' ' : '') + 'device?');
     var tiles = el('div', 'cx-tiles');
     tiles.setAttribute('data-qm', 'category-tiles');
-    liveCategories().forEach(function (cat) {
-      var tile = el('button', 'cx-tile' + (F_().categoryId === cat.c.categoryId ? ' on' : ''));
+    cats.forEach(function (cat) {
+      var tile = el('button', 'cx-tile' + (F.categoryId === cat.c.categoryId ? ' on' : ''));
       tile.type = 'button';
       tile.setAttribute('data-qm', 'category-' + (cat.c.slug || cat.c.categoryId));
       var src = root.QM && QM.safeImageUrl ? QM.safeImageUrl(cat.c.imageUrl || cat.c.iconUrl) : '';
@@ -92,9 +105,8 @@
       else tile.appendChild(icon(cat.type));
       tile.appendChild(el('div', 'name', cat.c.name));
       tile.onclick = function () {
-        var F = F_();
         if (F.categoryId !== cat.c.categoryId) {
-          F.brandId = null; F.brandName = ''; F.productId = null; F.variantId = null; F.colorId = null;
+          F.productId = null; F.variantId = null; F.colorId = null;
           F.estimate = null; F.answers = {}; F.imei = ''; F.serial = '';
         }
         setCategory(cat);
@@ -103,7 +115,43 @@
       tiles.appendChild(tile);
     });
     body.appendChild(tiles);
-    body.appendChild(root.flowFoot(host, F_().categoryId ? { next: function () { root.flowAdvance(host); } } : {}));
+    var current = findCat(cats, F.categoryId);
+    body.appendChild(root.flowFoot(host, current ? { next: function () { setCategory(current); root.flowAdvance(host); } } : {}));
+  }
+
+  /** A brand with models in one collection only: no choice to make, set it and walk past. */
+  function skipCategory() {
+    var F = F_();
+    if (!F || !F.catalog || !F.brandId) return false;
+    var cats = brandCategories();
+    if (cats.length > 1) return false;
+    if (cats.length === 1) setCategory(cats[0]);
+    return true;
+  }
+
+  /* Back walks past screens that skip themselves (collection, colour), instead of landing on one
+     and being pushed forward again to where the customer already was. */
+  if (typeof root.flowBack === 'function' && typeof root.renderFlow === 'function') {
+    root.flowBack = function (host) {
+      var F = F_();
+      var steps = root.flowSteps();
+      F.step--;
+      while (F.step > 0 && steps[F.step] && steps[F.step].skip && steps[F.step].skip()) F.step--;
+      root.renderFlow(host);
+    };
+  }
+
+  /* Brand first: the brand screen always lists every brand with models, whatever collection was picked before. */
+  if (typeof root.stepBrand === 'function') {
+    var legacyBrand = root.stepBrand;
+    root.stepBrand = function () {
+      var F = F_();
+      if (F && F.catalog) {
+        if (!F._allProducts) F._allProducts = (F.catalog.products || []).slice();
+        F.catalog.products = F._allProducts.slice();
+      }
+      return legacyBrand.apply(this, arguments);
+    };
   }
 
   /* ---------------------------------------------------------------- the step list */
@@ -121,9 +169,10 @@
       }
       var steps = legacySteps.apply(this, arguments);
       if (F && F.catalog && liveCategories().length > 1) {
-        // After the shop and branch (qm-flow.js), before the brand.
+        // Brand → collection → model: right after the brand (the step list stays the same length
+        // whichever brand is picked, so Back and the review screen's Change controls keep their places).
         var at = steps.map(function (x) { return x.key; }).indexOf('brand');
-        steps.splice(at < 0 ? 0 : at, 0, { key: 'category', label: 'Category', render: stepCategory });
+        steps.splice(at < 0 ? 0 : at + 1, 0, { key: 'category', label: 'Collection', render: stepCategory, skip: skipCategory });
       }
       steps.forEach(function (st) {
         if (st.key !== 'review' || st._qmCollections) return;
