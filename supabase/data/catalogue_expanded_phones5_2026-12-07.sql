@@ -18,3 +18,10 @@ update products p set display_order=c.display_order*1000+(p.display_order % 1000
 -- 00064 A5 Pro 5G, 00065 A5 5G, 00066 A60 5G (pilot prices lowered to 40/25/15/10/8).
 -- HONOR (qatarmobile.qa): 00057 Magic V3 (40), 00058 X9d 5G (15). 00059-00061 stay hidden.
 -- ASUS: new 00193 ROG Xbox Ally X (gaming, 45). Lenovo: 00086 Idea Tab 11 5G (tablet).
+
+-- 2026-12-07 08:40: owner "don't hide anything": every remaining inactive product activated with default variants
+-- (laptop 512GB|1TB, tablet 128GB|256GB, phone 256GB|512GB, others Standard) and its pilot price from the file.
+-- Xbox One S uses xbox-one-s-v2 (official 620 px source, upscaled). 191 products live, 0 hidden.
+-- Still without an official image (icon shown): HONOR Magic8 Pro, 600 Pro, 600; Nintendo Switch (original);
+-- Lenovo 4 tablets + 5 laptops; HP 5; Dell 5; ASUS 5 laptops. Model names for these come from the owner's file
+-- and are not yet verified against the makers' sites.
