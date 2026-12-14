@@ -147,6 +147,22 @@ export class StubAuth implements AuthGateway {
     this.passwords.set(id, password);
     return { ok: true };
   }
+  async adminCreateCustomer(phone: string, password: string, email: string | null): Promise<({ ok: true } & AuthUserInfo) | GatewayError> {
+    const f = this.adminFailure(); if (f) return f;
+    const p = phone.replace(/^\+/, '');
+    if ((await this.deps().pool.query('select 1 from auth.users where phone = $1', [p])).rowCount) return { ok: false, status: 422, code: 'phone_exists' };
+    if (email && await this.userByEmail(email)) return { ok: false, status: 422, code: 'email_exists' };
+    const id = randomUUID();
+    await this.deps().pool.query(`insert into auth.users (id, phone, email, email_confirmed_at) values ($1, $2, $3, case when $3::text is null then null else now() end)`, [id, p, email]);
+    this.passwords.set(id, password);
+    return { ok: true, id, email, emailConfirmed: !!email, phone: p };
+  }
+  async adminSetPassword(id: string, password: string): Promise<{ ok: true } | GatewayError> {
+    const f = this.adminFailure(); if (f) return f;
+    if (!(await this.deps().pool.query('select 1 from auth.users where id = $1', [id])).rowCount) return { ok: false, status: 404, code: 'user_not_found' };
+    this.passwords.set(id, password);
+    return { ok: true };
+  }
   async adminSetPhone(id: string, phone: string): Promise<{ ok: true } | GatewayError> {
     const f = this.adminFailure(); if (f) return f;
     const p = phone.replace(/^\+/, '');

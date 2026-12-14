@@ -4,13 +4,11 @@
  *   auth.customerLogin        mobile number (or the optional email on the profile) + password
  *                             → Supabase session on the customer's own (phone) Auth user, then the
  *                             SAME profile checks as every request (principal.ts).
- *   auth.customerResetStart   "First time, or forgot your password?": an SMS code to the registered
- *                             number (auth.start's checks, limits and Send SMS hook).
- *   auth.customerResetFinish  code + new password → the number is verified, the password is set on
- *                             that Auth user, every other session ends, signed in.
+ *   admin.setCustomerPassword a Qatar Mobile administrator sets a new password (forgotten, or the customer
+ *                             registered before passwords existed) and tells the customer.
  *
- * The SMS code is therefore sent only to verify a number (registration, first password, reset) —
- * never at an ordinary sign-in. Passwords are never stored or logged here; Supabase Auth keeps them.
+ * No code of any kind is sent to a customer (owner decision 2026-12-14): an account is created at once
+ * with mobile number + password (auth.register), and a forgotten password is reset by Qatar Mobile. Passwords are never stored or logged here; Supabase Auth keeps them.
  * Wrong passwords are limited per number (STAFF_LOGIN_MAX_FAILURES in 15 minutes, the same table
  * and rule as staff sign-in, keyed by a hash of the number).
  */
@@ -20,14 +18,15 @@ import { ACTIONS } from '../../../../packages/domain/src/constants.js';
 import { REFUSAL_MESSAGES, resolvePrincipal } from '../../../../packages/auth/src/principal.js';
 import { AppError, fail } from '../../../../packages/shared/src/errors.js';
 import { maskPhone, normalizeEmail, normalizePhone, sha256Hex, trim } from '../../../../packages/shared/src/text.js';
-import type { Deps, RequestMeta } from '../context.js';
+import type { Ctx, Deps, RequestMeta } from '../context.js';
+import { audit } from '../lib/audit.js';
 import { authOptions } from '../lib/auth-options.js';
 import { writeAudit } from '../lib/audit.js';
-import { authStart, sessionReply, verifyWithLimit } from './auth.js';
+import { sessionReply } from './auth.js';
 import { giveBack, markSucceeded, reserve } from './staff-auth.js';
 
-const WRONG = 'The mobile number, email or password is not right. First time here? Choose “First time, or forgot your password?”.';
-const PAUSED = 'Too many sign-in attempts for this account. Wait 15 minutes, or set a new password with “First time, or forgot your password?”.';
+const WRONG = 'The mobile number, email or password is not right. Forgot your password? Contact Qatar Mobile to set a new one.';
+const PAUSED = 'Too many sign-in attempts for this account. Wait 15 minutes, or contact Qatar Mobile to set a new password.';
 const UNAVAILABLE = 'Sign-in is temporarily unavailable. Please try again later.';
 const NOT_ENABLED = 'Sign in with the code sent to your mobile number.';
 const unavailable = () => new AppError('UNAVAILABLE', UNAVAILABLE);
@@ -122,57 +121,41 @@ export async function customerLogin(deps: Deps, meta: RequestMeta, p: { identifi
   });
 }
 
-/* ------------------------------------------------- first password / reset */
+/* ------------------------------------------------ password set by an administrator */
 
-export async function customerResetStart(deps: Deps, meta: RequestMeta, p: { phone?: string }) {
-  requirePasswordMode(deps);
-  const phone = normalizePhone(p.phone);
-  if (!phone) throw fail('Enter a valid Qatar mobile number.');
-  if ((await deps.pool.query('select 1 from public.app_users where phone = $1', [phone])).rowCount) {
-    throw fail(REFUSAL_MESSAGES.STAFF_METHOD!, { useStaffSignIn: true });
-  }
-  // auth.start: unknown number → registration, disabled → refused, the per-number wait, then the code.
-  return authStart(deps, meta, { phone });
-}
-
-export async function customerResetFinish(deps: Deps, meta: RequestMeta, p: { phone?: string; code?: string; password?: string }) {
-  requirePasswordMode(deps);
-  const phone = normalizePhone(p.phone);
-  if (!phone) throw fail('Enter a valid Qatar mobile number.');
-  const code = trim(p.code).replace(/\s/g, '');
-  if (!/^\d{4,10}$/.test(code)) throw fail('Enter the code from the text message.');
+/**
+ * No codes for customers (owner decision 2026-12-14): a customer who registered before passwords existed,
+ * or who forgot the password, asks Qatar Mobile; an administrator sets a new password here and tells the
+ * customer. Every earlier session of the customer ends.
+ */
+export async function adminSetCustomerPassword(ctx: Ctx, p: { customerId?: string; password?: string }) {
+  const deps = ctx.deps;
   const password = typeof p.password === 'string' ? p.password : '';
   const problem = customerPasswordProblem(password, deps.config.CUSTOMER_PASSWORD_MIN_LENGTH);
   if (problem) throw fail(problem);
-  if ((await deps.pool.query('select 1 from public.app_users where phone = $1', [phone])).rowCount) {
-    throw fail(REFUSAL_MESSAGES.STAFF_METHOD!, { useStaffSignIn: true });
-  }
-
-  const v = await verifyWithLimit(deps, meta, phone, code, 'LOGIN');
-  const claims = await deps.verifyToken(v.accessToken);
-  if (!claims) throw unavailable();
-  // The number is proved: link an imported profile, refuse disabled ones — the same checks as a sign-in.
-  const pr = await withTransaction(deps.pool, async (tx) => {
-    const r = await resolvePrincipal(tx, claims, authOptions(deps.config, { allowLink: true }));
-    if (!r.ok || r.principal.principalType !== 'CUSTOMER') {
-      await deps.authGateway.logout(v.accessToken, 'local').catch(() => undefined);
-      throw fail(!r.ok ? (REFUSAL_MESSAGES[r.reason] ?? 'This account is not active.') : 'This account is not active.');
+  const c = (await ctx.db.query<{ id: string; phone: string; email: string | null; status: string; auth_user_id: string | null }>(
+    'select id, phone, email, status, auth_user_id from public.customers where id = $1 for update', [trim(p.customerId)])).rows[0];
+  if (!c) throw fail('That customer does not exist.');
+  const gw = deps.authGateway;
+  let authId = c.auth_user_id;
+  if (authId) {
+    const set = await gw.adminSetPassword(authId, password);
+    if (!set.ok && set.status === 404) authId = null; // the Auth user was removed in Supabase: create it again below
+    else if (!set.ok) {
+      if (set.status === 422 && /weak_password/i.test(set.code)) throw fail(`That password is too weak or too common. ${customerPasswordProblem('', deps.config.CUSTOMER_PASSWORD_MIN_LENGTH)}`);
+      throw unavailable();
     }
-    if (r.linked) await writeAudit(tx, r.principal, meta, ACTIONS.PROFILE_LINKED, 'CUSTOMER', r.principal.principalId, { details: { phone: maskPhone(phone) } });
-    return r.principal;
-  });
-
-  const set = await deps.authGateway.setPassword(v.accessToken, password);
-  if (!set.ok) {
-    await deps.authGateway.logout(v.accessToken, 'local').catch(() => undefined);
-    if (set.status === 422 && /same_password/i.test(set.code)) throw fail('Choose a password you have not used for this account before.');
-    if (set.status === 422 && /weak_password/i.test(set.code)) throw fail(`That password is too weak or too common. ${customerPasswordProblem('', deps.config.CUSTOMER_PASSWORD_MIN_LENGTH)}`);
-    throw unavailable();
   }
-  // Every other session of this person ends (a lost phone, a shared computer); this one stays.
-  await deps.authGateway.logout(v.accessToken, 'others').catch(() => undefined);
-  await deps.pool.query('update public.customers set last_login_at = now() where id = $1', [pr.principalId]);
-  await writeAudit(deps.pool, pr, meta, ACTIONS.CUSTOMER_PASSWORD_SET, 'CUSTOMER', pr.principalId, { details: { phone: maskPhone(phone) } }).catch(() => undefined);
-  await writeAudit(deps.pool, pr, meta, ACTIONS.LOGIN, 'CUSTOMER', pr.principalId, { details: { method: 'code + new password', phone: maskPhone(phone) } }).catch(() => undefined);
-  return sessionReply(pr, v);
+  if (!authId) {
+    let made = await gw.adminCreateCustomer(c.phone, password, c.email ? c.email.trim().toLowerCase() : null);
+    if (!made.ok && c.email && /email/i.test(made.code)) made = await gw.adminCreateCustomer(c.phone, password, null);
+    if (!made.ok) {
+      if (/phone/i.test(made.code)) throw fail('Supabase already has a sign-in for this mobile number that is not linked to this customer. Please contact support.');
+      throw unavailable();
+    }
+    authId = made.id;
+  }
+  await ctx.db.query(`update public.customers set auth_user_id = $2, auth_valid_after = date_trunc('second', now()) where id = $1`, [c.id, authId]);
+  await audit(ctx, ACTIONS.CUSTOMER_PASSWORD_SET, 'CUSTOMER', c.id, { details: { by: 'administrator', phone: maskPhone(c.phone) } });
+  return { ok: true, message: `Password set. Tell the customer: sign in with mobile number ${c.phone} and this password.` };
 }
