@@ -106,6 +106,40 @@
   }
 
   if (cfg.staffSignIn !== 'password' && cfg.staffSignIn !== 'both') return;
+
+  /* ------------------- staff with no work email: register it from the portal (owner decision 2026-12-14) */
+  // Staff sign in with email and password. A staff member whose profile has no email (signed in once more
+  // with the mobile code) is asked for it here, once per session; then "Set or reset password" e-mails a code.
+  var emailAsked = false;
+  function askStaffEmail() {
+    var me = QM.state && QM.state.me;
+    if (emailAsked || !me || me.portal === 'customer' || me.email) return;
+    emailAsked = true;
+    var box = document.createElement('div');
+    box.appendChild(QM.el('p', null, 'Staff now sign in with their work email and a password. Your account has no work email yet — add it now. You then set your password with “Staff sign-in › Set or reset password”.'));
+    var input = QM.input('email', '', 'name@company.qa');
+    input.setAttribute('autocomplete', 'email');
+    input.setAttribute('data-qm', 'staff-add-email');
+    box.appendChild(QM.field('Work email', input));
+    QM.modal({
+      title: 'Add your work email', body: box, confirmLabel: 'Save email', cancelLabel: 'Later',
+      collect: function () { var v = input.value.trim(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { QM.toast('Enter a valid work email address.', 'danger'); return false; } return v; }
+    }).then(function (email) {
+      if (!email) return;
+      QM.call('staff.addOwnEmail', { email: email }).then(function (res) {
+        if (!res || !res.ok) { QM.toast((res && res.message) || 'The email could not be saved.', 'danger'); emailAsked = false; return; }
+        me.email = res.email;
+        QM.modal({ title: 'Work email saved', body: res.message, confirmLabel: 'OK', hideCancel: true });
+      });
+    });
+  }
+  if (typeof QM.renderPortal === 'function') {
+    var portalBefore = QM.renderPortal;
+    QM.renderPortal = function () { var r = portalBefore.apply(this, arguments); setTimeout(askStaffEmail, 600); return r; };
+  }
+  // A session resumed on page load draws the portal without QM.renderPortal: look once it is there.
+  var looks = 0;
+  var look = setInterval(function () { looks++; if ((QM.state && QM.state.me) || looks > 30) { clearInterval(look); setTimeout(askStaffEmail, 600); } }, 1000);
   if (typeof window.buildAuthScreen !== 'function') return;
   var staffByPhoneToo = cfg.staffSignIn === 'both';
 

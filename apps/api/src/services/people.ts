@@ -294,6 +294,25 @@ export async function updateOwnProfile(ctx: Ctx, d: { fullName?: string; email?:
   return { ok: true, message: 'Your details were saved.', customer: { customerId: c.id, name: c.full_name, phone: formatPhone(c.phone), email: c.email ?? '', memberSince: fmtDate(c.created_at) } };
 }
 
+/**
+ * A staff member whose profile has no work email adds it once, signed in (owner decision 2026-12-14:
+ * staff sign in with email and password; those without an email register it themselves from the portal).
+ * Only while the profile has none — changing an existing address stays with an administrator. Then
+ * "Staff sign-in › Set or reset password" e-mails a code to that address and sets the password.
+ */
+export async function addOwnStaffEmail(ctx: Ctx, d: { email?: string }) {
+  if (ctx.p.principalType !== 'STAFF') throw fail('Account not found.');
+  const email = normalizeEmail(d.email);
+  if (!email) throw fail('Enter a valid work email address.');
+  const cur = (await ctx.db.query<{ email: string | null }>('select email from public.app_users where id = $1 for update', [ctx.p.principalId])).rows[0];
+  if (!cur) throw fail('Account not found.');
+  if (trim(cur.email)) throw fail('Your account already has a work email. Ask an administrator to change it.');
+  if (await staffEmailTaken(ctx.db, email, ctx.p.principalId)) throw fail('That email address is already used by a staff account.');
+  await updateById(ctx.db, 'app_users', ctx.p.principalId, { email });
+  await audit(ctx, ACTIONS.STAFF_EMAIL_ADDED, 'USER', ctx.p.principalId, { details: { email: maskEmail(email), by: 'self' } });
+  return { ok: true, email, message: 'Work email saved. From now on sign in with “Staff sign-in”: choose “Set or reset password”, and we email a code to this address to set your password.' };
+}
+
 /* -------------------------------------------------------- partners/branches */
 
 interface VendorRow { id: string; name: string; code: string; logo_url: string | null; default_commission_rate: string; status: string; contact_name: string | null; contact_phone: string | null; contact_email: string | null; settlement_terms: string | null; created_at: Date; notes: string | null }
