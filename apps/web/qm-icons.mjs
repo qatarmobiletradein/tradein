@@ -56,8 +56,24 @@ Object.assign(NAV_ICONS, {
   'f-pending': 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   'f-paid': 'M22 2 11 13M22 2l-7 20-4-9-9-4z',
   'f-completed': 'M20 6 9 17l-5-5',
-  't-owner': 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM12 8v4M12 16h.01',
+  't-owner': 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM8.5 12.2l2.4 2.4 4.6-4.8', // owner approval: shield with a check, not a warning
   't-done': 'M20 6 9 17l-5-5',
+});
+// Pages added after 4.2 (orders, payout issues, reports & exports, voucher redemption, payout
+// methods, user management, awaiting customer): same grid and stroke, so no text symbol is left.
+Object.assign(NAV_ICONS, {
+  'a-orders': 'M9 3h6v3H9zM7 4.5H6a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5.5a1 1 0 0 0-1-1h-1M8.5 10.5h7M8.5 14h7M8.5 17.5h4',
+  'a-issues': 'M12 3.5 2.5 20h19zM12 10v4.5M12 17.5h.01',
+  'a-rpt': 'M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5M12 11v6.5M9 14.5l3 3 3-3',
+  'a-redeem': 'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 16h3',
+  'a-payouts': 'M3 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2H5a2 2 0 0 1-2-2M16.5 13.5h.01',
+  'a-users': 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.3-3.6 4.4-6 8-6 1.3 0 2.5.3 3.6.8M18.5 15.5v6M15.5 18.5h6',
+  't-ack': 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+});
+Object.assign(NAV_ICONS, {
+  'v-orders': NAV_ICONS['a-orders'], 'f-orders': NAV_ICONS['a-orders'],
+  'v-issues': NAV_ICONS['a-issues'], 'v-redeem': NAV_ICONS['a-redeem'],
+  'v-rpt': NAV_ICONS['a-rpt'], 'f-rpt': NAV_ICONS['a-rpt'],
 });
 // Same meaning, same icon.
 Object.assign(NAV_ICONS, {

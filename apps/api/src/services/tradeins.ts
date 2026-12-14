@@ -29,8 +29,8 @@ import { PAYOUT_ACTIONS, PAYOUT_INFO } from '../../../../packages/domain/src/pay
 import { selectPayoutMethod, type PayoutRow } from './payouts.js';
 import { appendNote, clampLimit, updateById } from './sql.js';
 import {
-  Lookups, adminTradeInView, customerTradeInView, deviceLabel, m, publicBranchView, technicianQueueView, vendorTradeInView,
-  type TradeInRow,
+  Lookups, adminTradeInView, atPlace, customerTradeInView, deviceLabel, m, placeName, placeOfTradeIn, publicBranchView,
+  technicianQueueView, vendorTradeInView, type TradeInRow,
 } from './views.js';
 
 /* ------------------------------------------------------------- transition */
@@ -222,7 +222,8 @@ export async function createTradeIn(ctx: Ctx, d: CreateTradeInParams) {
   return {
     ok: true, tradeInId: id, estimate: centsToNumber(est.estimateCents), estimatedGrade: est.grade, gradeName: est.gradeName,
     currency: CURRENCY, branch: publicBranchView(b), note: est.note,
-    message: `Bring your device to ${b.name}. The final value is confirmed after inspection.`,
+    // The words the customer sees right after sending the request (owner request 2026-12-09).
+    message: `Our inspection team will contact you. You can bring your device to ${placeName(vendor.name, b.name)}. The final value is confirmed after inspection.`,
   };
 }
 
@@ -241,10 +242,11 @@ export async function acceptOffer(ctx: Ctx, p: { tradeInId: string; payoutMethod
     { value: m(t.final_customer_value), payoutMethod: method });
   await audit(ctx, PAYOUT_ACTIONS.METHOD_SELECTED, 'TRADEIN', t.id, { vendorId: t.vendor_id, branchId: t.branch_id, newValue: method });
   const label = PAYOUT_INFO[method].label;
+  const place = await placeOfTradeIn(ctx.db, t);
   return {
     ok: true, payoutMethod: method, payoutMethodLabel: label,
-    message: method === 'PARTNER_VOUCHER' ? 'Offer accepted. Hand the device over at the shop to receive your voucher.'
-      : `Offer accepted (${label}). Hand the device over at the shop.`,
+    message: atPlace(method === 'PARTNER_VOUCHER' ? 'Offer accepted. Hand the device over at the shop to receive your voucher.'
+      : `Offer accepted (${label}). Hand the device over at the shop.`, place),
   };
 }
 

@@ -41,6 +41,11 @@ export interface Ctx extends AuthzCtx {
   operationId: string;
   /** Raw (pre-validation) params, for "a forbidden field was sent" audits. */
   rawParams: Record<string, unknown>;
+  /**
+   * Work that must only happen once the transaction has committed (a customer SMS): the runner runs
+   * these after commit, without delaying the response, and never if the request failed or was a replay.
+   */
+  afterCommit?: Array<() => Promise<void>>;
 }
 
 /** A context for system jobs (reconciliation), acting as no person. */

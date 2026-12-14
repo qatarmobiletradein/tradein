@@ -60,6 +60,7 @@ export async function runAction(deps: Deps, input: RunInput): Promise<ActionResu
   if (!def) return { status: 404, body: { ok: false, message: 'This action is not available.', code: 'NOT_FOUND' } };
 
   const denials: Denial[] = [];
+  const afterCommit: Array<() => Promise<void>> = [];
   let principal: Principal | null = null;
   try {
     const claims = input.accessToken ? await deps.verifyToken(input.accessToken) : null;
@@ -86,7 +87,7 @@ export async function runAction(deps: Deps, input: RunInput): Promise<ActionResu
       const res = await resolvePrincipal(tx, claims, authOptions(deps.config, { allowLink: false }));
       if (!res.ok) throw res.reason === 'MFA_REQUIRED' ? mfaRequired() : unauthenticated();
       principal = res.principal;
-      const ctx: Ctx = { p: principal, db: tx, denials, meta, deps, action, operationId: '', rawParams: cleaned };
+      const ctx: Ctx = { p: principal, db: tx, denials, meta, deps, action, operationId: '', rawParams: cleaned, afterCommit };
 
       if (!roleAllows(def.roles, principal.role)) {
         denials.push({ what: action, detail: 'role' });
@@ -109,6 +110,11 @@ export async function runAction(deps: Deps, input: RunInput): Promise<ActionResu
       return def.run(ctx, parsed.data);
     }, { statementTimeoutMs: deps.config.DATABASE_STATEMENT_TIMEOUT_MS });
 
+    // Committed: now the side effects outside the database (customer SMS). Not awaited — the response
+    // does not wait for a provider — and a failure is logged, never surfaced to the caller.
+    for (const task of afterCommit) {
+      void task().catch((e: unknown) => deps.log.warn({ action, err: e instanceof Error ? e.message : String(e) }, 'after-commit task failed'));
+    }
     return { status: 200, body };
   } catch (err) {
     return errorResult(err, deps, meta, action);

@@ -15,6 +15,8 @@ export interface SmsProvider {
   readonly name: 'twilio' | 'custom' | 'test' | 'none';
   configured(): boolean;
   send(phoneE164: string, code: string, ttlMinutes: number): Promise<SmsResult>;
+  /** A customer notice (payout issued, please confirm). The text is built by the caller, never a secret. */
+  sendText(phoneE164: string, text: string): Promise<SmsResult>;
 }
 
 export const otpMessage = (code: string, ttlMinutes: number): string =>
@@ -64,7 +66,9 @@ export class TwilioSmsProvider implements SmsProvider {
   configured(): boolean {
     return !!(this.c.TWILIO_ACCOUNT_SID && this.c.TWILIO_AUTH_TOKEN && this.c.TWILIO_FROM);
   }
-  async send(phone: string, code: string, ttl: number): Promise<SmsResult> {
+  send(phone: string, code: string, ttl: number): Promise<SmsResult> { return this.deliver(phone, otpMessage(code, ttl)); }
+  sendText(phone: string, text: string): Promise<SmsResult> { return this.deliver(phone, text); }
+  private async deliver(phone: string, text: string): Promise<SmsResult> {
     if (!this.configured()) return { ok: false, status: 'not-configured' };
     // Values pasted into a dashboard often carry a stray space or line break — Twilio then answers 401.
     const sid = this.c.TWILIO_ACCOUNT_SID!.trim();
@@ -73,7 +77,7 @@ export class TwilioSmsProvider implements SmsProvider {
     const auth = Buffer.from(`${sid}:${token}`).toString('base64');
     // A Messaging Service (MG…) is sent as MessagingServiceSid; a number or alphanumeric sender as From.
     const sender: Record<string, string> = /^MG[0-9a-f]{32}$/i.test(from) ? { MessagingServiceSid: from } : { From: from };
-    const body = new URLSearchParams({ To: phone, ...sender, Body: otpMessage(code, ttl) }).toString();
+    const body = new URLSearchParams({ To: phone, ...sender, Body: text }).toString();
     return withRetries(this.c.SMS_MAX_RETRIES, async () => {
       const res = await this.fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
         method: 'POST', headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -94,9 +98,11 @@ export class CustomSmsProvider implements SmsProvider {
   configured(): boolean {
     return !!this.c.CUSTOM_SMS_URL && /^https:\/\//i.test(this.c.CUSTOM_SMS_URL);
   }
-  async send(phone: string, code: string, ttl: number): Promise<SmsResult> {
+  send(phone: string, code: string, ttl: number): Promise<SmsResult> { return this.deliver(phone, otpMessage(code, ttl)); }
+  sendText(phone: string, text: string): Promise<SmsResult> { return this.deliver(phone, text); }
+  private async deliver(phone: string, text: string): Promise<SmsResult> {
     if (!this.configured()) return { ok: false, status: 'not-configured' };
-    const payload: Record<string, string> = { to: phone, message: otpMessage(code, ttl) };
+    const payload: Record<string, string> = { to: phone, message: text };
     if (this.c.SMS_SENDER_ID) payload.sender = this.c.SMS_SENDER_ID;
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (this.c.CUSTOM_SMS_KEY) headers.Authorization = `Bearer ${this.c.CUSTOM_SMS_KEY}`;
@@ -117,12 +123,20 @@ export class CustomSmsProvider implements SmsProvider {
 export class TestSmsProvider implements SmsProvider {
   readonly name = 'test' as const;
   readonly outbox: { to: string; code: string; at: Date }[] = [];
+  /** Customer notices (sendText), kept apart from the codes so lastCodeFor() is unaffected. */
+  readonly texts: { to: string; text: string; at: Date }[] = [];
   failNext = false;
   configured(): boolean { return true; }
   async send(phone: string, code: string): Promise<SmsResult> {
     if (this.failNext) { this.failNext = false; return { ok: false, status: '500' }; }
     this.outbox.push({ to: phone, code, at: new Date() });
     if (this.outbox.length > 200) this.outbox.shift();
+    return { ok: true, status: '200' };
+  }
+  async sendText(phone: string, text: string): Promise<SmsResult> {
+    if (this.failNext) { this.failNext = false; return { ok: false, status: '500' }; }
+    this.texts.push({ to: phone, text, at: new Date() });
+    if (this.texts.length > 200) this.texts.shift();
     return { ok: true, status: '200' };
   }
   lastCodeFor(phone: string): string | null {
@@ -135,6 +149,7 @@ export class NoSmsProvider implements SmsProvider {
   readonly name = 'none' as const;
   configured(): boolean { return false; }
   async send(): Promise<SmsResult> { return { ok: false, status: 'no-provider' }; }
+  async sendText(): Promise<SmsResult> { return { ok: false, status: 'no-provider' }; }
 }
 
 export function createSmsProvider(c: AppConfig): SmsProvider {

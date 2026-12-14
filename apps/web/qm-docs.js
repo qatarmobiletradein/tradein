@@ -167,9 +167,15 @@
   /* ------------------------------------------------------------- C. Carrefour credit / voucher confirmation */
 
   function externalDoc(d) {
-    var body = header('Credit / Voucher Issuance Confirmation', 'تأكيد إصدار الرصيد / القسيمة', d.number, '<div class="qd-sub">' + esc(d.vendor) + '</div>') +
-      '<div class="qd-banner">' + bi('Proof of credit or voucher issued externally by ' + d.vendor + '. This is NOT a Qatar Mobile redeemable voucher.',
-        'إثبات رصيد أو قسيمة صادرة خارجيًا من ' + d.vendor + '. هذه ليست قسيمة قطر موبايل قابلة للاستبدال.') + '</div>' +
+    // Carrefour CLUB credit is a credit, never a "voucher" (owner request 2026-12-14): its own title and banner.
+    var club = d.method === 'CARREFOUR_CLUB_CREDIT';
+    var body = (club
+      ? header('Carrefour CLUB Credit Receipt', 'إيصال رصيد كارفور كلوب', d.number, '<div class="qd-sub">' + esc(d.vendor) + '</div>') +
+        '<div class="qd-banner">' + bi(d.vendor + ' added this credit to the Carrefour CLUB account of the registered mobile number. Paid directly by ' + d.vendor + '.',
+          'أضافت ' + d.vendor + ' هذا الرصيد إلى حساب كارفور كلوب المرتبط برقم الجوال المسجل. تم الصرف مباشرة من ' + d.vendor + '.') + '</div>'
+      : header('Credit / Voucher Issuance Confirmation', 'تأكيد إصدار الرصيد / القسيمة', d.number, '<div class="qd-sub">' + esc(d.vendor) + '</div>') +
+        '<div class="qd-banner">' + bi('Proof of credit or voucher issued externally by ' + d.vendor + '. This is NOT a Qatar Mobile redeemable voucher.',
+          'إثبات رصيد أو قسيمة صادرة خارجيًا من ' + d.vendor + '. هذه ليست قسيمة قطر موبايل قابلة للاستبدال.') + '</div>') +
       '<div class="qd-hero"><div><div class="qd-hero-label">' + bi('Confirmed amount', 'المبلغ المؤكد') + '</div><div class="qd-hero-value">' + esc(qar(d.amount, d.currency)) + '</div>' +
       '<div class="qd-hero-meta">' + esc(d.methodLabel) + ' · ' + esc(d.issuedDate) + '</div></div></div>' +
       '<div class="qd-grid2">' +
@@ -180,7 +186,7 @@
       section('Verification and acknowledgment', 'التحقق والتأكيد', kv('Verification', 'التحقق', esc(d.verificationLabel)) +
         kv('Customer acknowledgment', 'تأكيد العميل', stamp(d.ackLabel, ackKind(d.ackStatus))) + kv('Acknowledged', 'تاريخ التأكيد', esc(d.ackDate))) +
       '</div>' + (d.remarks ? section('Remarks', 'ملاحظات', '<p dir="auto">' + esc(d.remarks) + '</p>') : '') +
-      '<p class="qd-note">' + esc(d.disclaimer || '') + '</p>' + footer('Issuance confirmation ' + d.number + ' · recorded through the Qatar Mobile Trade-In platform');
+      '<p class="qd-note">' + esc(d.disclaimer || '') + '</p>' + footer((club ? 'Credit receipt ' : 'Issuance confirmation ') + d.number + ' · recorded through the Qatar Mobile Trade-In platform');
     return page(body);
   }
 
@@ -270,7 +276,12 @@
 
   /* ------------------------------------------------------------- G. reports and consolidated lists */
 
-  function cell(c, v) {
+  // Columns whose text should get room to read (names, devices) rather than break word by word.
+  var WIDE = { device: 1, branchName: 1, customerName: 1, vendorName: 1, statusLabel: 1 };
+  function cell(c, v, row) {
+    // An order not approved yet has no approved value: a dash, not "0.00".
+    if (c.key === 'approvedValue' && row && row.approvalStatus && row.approvalStatus !== 'Approved' && !Number(v)) return '<td class="num">—</td>';
+    if (WIDE[c.key]) return '<td dir="auto" class="wide">' + esc(v) + '</td>';
     if (c.type === 'money') return '<td class="num">' + money(v) + '</td>';
     if (c.type === 'number') return '<td class="num">' + esc(v) + '</td>';
     if (c.type === 'percent') return '<td class="num">' + esc(v) + '%</td>';
@@ -279,7 +290,7 @@
   function reportDoc(r) {
     var cols = r.columns || [];
     var head = '<tr>' + cols.map(function (c) { return '<th' + (c.type === 'money' || c.type === 'number' || c.type === 'percent' ? ' class="num"' : '') + '>' + esc(c.label) + '</th>'; }).join('') + '</tr>';
-    var rows = (r.rows || []).map(function (row) { return '<tr>' + cols.map(function (c) { return cell(c, row[c.key]); }).join('') + '</tr>'; }).join('');
+    var rows = (r.rows || []).map(function (row) { return '<tr>' + cols.map(function (c) { return cell(c, row[c.key], row); }).join('') + '</tr>'; }).join('');
     var totals = r.totals && Object.keys(r.totals).length ? '<tfoot><tr class="total">' + cols.map(function (c, i) {
       return i === 0 ? '<td>Total</td>' : (c.key in r.totals ? (c.type === 'money' ? '<td class="num">' + money(r.totals[c.key]) + '</td>' : '<td class="num">' + esc(r.totals[c.key]) + '</td>') : '<td></td>');
     }).join('') + '</tr></tfoot>' : '';
@@ -320,7 +331,7 @@
     '.qd-tile{border:1px solid #E2E8F0;border-radius:2.5mm;padding:3mm 4mm;background:#fff}.qd-tile .k{color:#4A5568;font-size:8.5pt}.qd-tile .v{font-weight:700;font-size:12pt}.qd-tile .v.big{font-size:18pt}.qd-tile .s{color:#8A94A6;font-size:8pt}',
     '.qd-tile.warn{border-color:#F3D29A;background:#FDF4E3}.qd-tile.ok{border-color:#BFE3CE;background:#E8F5EE}',
     '.qd-table{width:100%;border-collapse:collapse;font-size:9pt}.qd-table th{background:#1F2024;color:#fff;text-align:start;font-weight:600;padding:1.6mm 2mm}.qd-table td{padding:1.4mm 2mm;border-bottom:1px solid #E2E8F0;vertical-align:top}',
-    '.qd-kv .v.nw,.qd-table td.nw{white-space:nowrap}.qd-table.report.dense{font-size:6.6pt}.qd-table.report.dense td,.qd-table.report.dense th{padding:1mm 1.2mm}',
+    '.qd-table.report td.wide{min-width:26mm}.qd-kv .v.nw,.qd-table td.nw{white-space:nowrap}.qd-table.report.dense{font-size:6.6pt}.qd-table.report.dense td,.qd-table.report.dense th{padding:1mm 1.2mm}',
     '.qmdoc-page.flow .qd-foot{position:static;margin-top:8mm}.qmdoc-page.flow .qd-inner{padding-bottom:10mm}.qd-sec.breakable{break-inside:auto}',
     '@media print{body.qmdoc-printing .qmdoc-root[data-flow="1"] .qmdoc-page.flow .qd-inner{padding-top:0;padding-bottom:0}}',
     '.qd-table .num{text-align:end;white-space:nowrap}.qd-table tr.grp td{background:#E4F7FC;color:#0E7C93;font-weight:600}.qd-table tr.total td{font-weight:700;border-top:1.5px solid #1F2024;background:#F5F7F9}',
@@ -496,6 +507,18 @@
    * Open the print preview for one or more documents. Each document is its own page(s).
    * opts: { title, fileName, autoPrint, autoPdf }
    */
+  // A report table never runs past the page: when it is still wider than the page's printable area
+  // (many columns, long values) it is scaled down to fit — on screen, in print and in the PDF.
+  function fitTables(root) {
+    [].forEach.call(root.querySelectorAll('.qmdoc-page .qd-table'), function (tb) {
+      tb.style.zoom = '';
+      var box = tb.parentNode, cs = window.getComputedStyle(box);
+      var avail = box.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+      var need = tb.scrollWidth;
+      if (avail > 0 && need > avail + 1) tb.style.zoom = String(Math.max(0.5, Math.floor((avail / need) * 1000) / 1000));
+    });
+  }
+
   function open(docs, opts) {
     docs = Array.isArray(docs) ? docs : [docs];
     opts = opts || {};
@@ -519,6 +542,7 @@
       root.innerHTML = html(docs);
       sc.appendChild(root); o.appendChild(bar); o.appendChild(sc);
       document.body.appendChild(o);
+      fitTables(root);
       document.addEventListener('keydown', function onKey(e) { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onKey); } });
       if (opts.autoPrint) print();
       if (opts.autoPdf) pdf(opts.fileName);

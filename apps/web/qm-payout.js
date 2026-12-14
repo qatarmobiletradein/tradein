@@ -70,6 +70,65 @@
   function key() { var b = new Uint8Array(16); (window.crypto || window.msCrypto).getRandomValues(b); var h = ''; for (var i = 0; i < b.length; i++) h += ('0' + b[i].toString(16)).slice(-2); return 'qmp-' + h; }
   function el(t, c, x) { return QM.el(t, c, x); }
   function txt(s) { return document.createTextNode(s == null ? '' : String(s)); }
+
+  /* A compact menu button (Print, Export, More). The list opens in a fixed layer on <body>, so the
+     scrolling table never clips it; Escape, a click elsewhere, scrolling or resizing closes it, and
+     the arrow keys move between items. */
+  var openMenu = null;
+  function closeMenu() {
+    if (!openMenu) return;
+    var m = openMenu; openMenu = null;
+    if (m.layer.parentNode) m.layer.parentNode.removeChild(m.layer);
+    m.btn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', onMenuDoc, true);
+    document.removeEventListener('keydown', onMenuKey, true);
+    window.removeEventListener('resize', closeMenu);
+    window.removeEventListener('scroll', closeMenu, true);
+  }
+  function onMenuDoc(e) { if (openMenu && !openMenu.layer.contains(e.target) && !openMenu.btn.contains(e.target)) closeMenu(); }
+  function onMenuKey(e) {
+    if (!openMenu) return;
+    if (e.key === 'Escape') { var b = openMenu.btn; closeMenu(); b.focus(); e.preventDefault(); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    var items = [].slice.call(openMenu.layer.querySelectorAll('button'));
+    var i = items.indexOf(document.activeElement);
+    i = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+    items[i].focus(); e.preventDefault();
+  }
+  function menuButton(label, items, o) {
+    o = o || {};
+    var btn = QM.button(label, null, 'small secondary qmp-menubtn' + (o.cls ? ' ' + o.cls : ''));
+    btn.type = 'button';
+    btn.setAttribute('aria-haspopup', 'menu'); btn.setAttribute('aria-expanded', 'false');
+    if (o.aria) btn.setAttribute('aria-label', o.aria);
+    if (o.dq) btn.setAttribute('data-qm', o.dq);
+    btn.onclick = function (e) {
+      e.stopPropagation();
+      var mine = openMenu && openMenu.btn === btn;
+      closeMenu();
+      if (mine) return;
+      var layer = el('div', 'qmp-menu'); layer.setAttribute('role', 'menu');
+      items.filter(Boolean).forEach(function (it) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'qmp-menuitem'; b.setAttribute('role', 'menuitem'); b.textContent = it.label;
+        if (it.dq) b.setAttribute('data-qm', it.dq);
+        b.onclick = function () { closeMenu(); it.run(); };
+        layer.appendChild(b);
+      });
+      document.body.appendChild(layer);
+      var r = btn.getBoundingClientRect(), w = layer.offsetWidth, h = layer.offsetHeight;
+      var left = Math.min(Math.max(8, o.alignEnd ? r.right - w : r.left), window.innerWidth - w - 8);
+      var top = (r.bottom + 6 + h > window.innerHeight - 8) ? Math.max(8, r.top - 6 - h) : r.bottom + 6;
+      layer.style.left = Math.round(left) + 'px'; layer.style.top = Math.round(top) + 'px';
+      openMenu = { btn: btn, layer: layer }; btn.setAttribute('aria-expanded', 'true');
+      document.addEventListener('pointerdown', onMenuDoc, true);
+      document.addEventListener('keydown', onMenuKey, true);
+      window.addEventListener('resize', closeMenu);
+      window.addEventListener('scroll', closeMenu, true);
+      var first = layer.querySelector('button'); if (first) first.focus();
+    };
+    return btn;
+  }
   function pill(text, kind) { return el('span', 'pill ' + (kind || 'info'), text); }
   function small(label, fn, cls) { var b = QM.button(label, fn, 'small ' + (cls || 'secondary')); return b; }
   function row(children, cls) { var d = el('div', 'qmp-row' + (cls ? ' ' + cls : '')); children.forEach(function (c) { if (c) d.appendChild(c); }); return d; }
@@ -186,29 +245,57 @@
     var card = el('div', 'qmp-ncard qmp-' + String(n.actionState || '').toLowerCase());
     card.setAttribute('data-qm', 'payout-notification');
     var head = el('div', 'qmp-nhead');
-    head.appendChild(el('strong', null, n.actionState === 'CONFIRMED' ? 'Trade-In Completed' : n.title));
-    head.appendChild(el('span', 'qmp-muted', n.date));
+    var ttl = el('div', 'qmp-ntitle');
+    ttl.appendChild(el('strong', null, n.actionState === 'CONFIRMED' ? 'Trade-In Completed' : n.title));
+    if (a.titleAr && n.actionState !== 'CONFIRMED') { var ar = el('div', 'qmp-ntitle-ar', a.titleAr); ar.setAttribute('dir', 'rtl'); ar.setAttribute('lang', 'ar'); ttl.appendChild(ar); }
+    head.appendChild(ttl);
+    head.appendChild(el('span', 'qmp-muted qmp-ndate', n.date));
     card.appendChild(head);
     var tbl = el('div', 'qmp-nkv');
     var kv = function (k, v) { if (v === '' || v == null) return; var r = el('div'); r.appendChild(el('span', null, k)); var s = el('span', null, String(v)); s.setAttribute('dir', 'auto'); r.appendChild(s); tbl.appendChild(r); };
-    kv('Trade-in reference', a.tradeInId);
-    kv('Approved amount', money(a.amount, a.currency));
-    kv('Payout method', a.methodLabel);
-    kv('Registered mobile', a.mobile);
-    kv('Issued', a.issuedDate);
-    if (a.method === 'QM_VOUCHER') { kv('Voucher number', a.voucherNumber); kv('Valid until', a.expiresDate || 'No expiry'); }
-    else if (a.method === 'CASH') kv('Receipt number', a.receiptNumber);
-    else { kv('Reference', a.reference); kv('Carrefour reference', a.externalReference); }
+    var partner = a.partnerPaid || a.method === 'CARREFOUR_CLUB_CREDIT' || a.method === 'EXTERNAL_VOUCHER';
+    if (partner) {
+      // Paid by Carrefour in its own systems: who paid, how much, to which number, Carrefour's reference.
+      kv('Paid by', [a.vendor || 'Carrefour', a.branch].filter(Boolean).join(', '));
+      kv('Amount', money(a.amount, a.currency));
+      kv('Method', a.methodLabel);
+      kv('Registered mobile', a.mobile);
+      kv('Carrefour reference', a.externalReference);
+      kv('Date', a.issuedDate);
+      kv('Trade-in reference', a.tradeInId);
+    } else {
+      kv('Trade-in reference', a.tradeInId);
+      kv('Approved amount', money(a.amount, a.currency));
+      kv('Payout method', a.methodLabel);
+      kv('Registered mobile', a.mobile);
+      kv('Issued', a.issuedDate);
+      if (a.method === 'QM_VOUCHER') { kv('Voucher number', a.voucherNumber); kv('Valid until', a.expiresDate || 'No expiry'); }
+      else if (a.method === 'CASH') kv('Receipt number', a.receiptNumber);
+      else { kv('Reference', a.reference); kv('Carrefour reference', a.externalReference); }
+    }
     card.appendChild(tbl);
     if (a.instructions) {
       var ins = el('div', 'qmp-ins'); ins.appendChild(el('div', null, a.instructions));
+      if (a.instructionsAr) { var insAr = el('div', 'qmp-ar-line', a.instructionsAr); insAr.setAttribute('dir', 'rtl'); insAr.setAttribute('lang', 'ar'); ins.appendChild(insAr); }
       card.appendChild(ins);
+    }
+    if (a.note) {
+      var nt = el('div', 'qmp-nnote'); nt.appendChild(el('div', null, a.note));
+      if (a.noteAr) { var ntAr = el('div', null, a.noteAr); ntAr.setAttribute('dir', 'rtl'); ntAr.setAttribute('lang', 'ar'); nt.appendChild(ntAr); }
+      card.appendChild(nt);
     }
     var actions = el('div', 'qmp-nact');
     if (a.method === 'QM_VOUCHER') {
       actions.appendChild(small('View Voucher', function () { openDoc('customer.document', { tradeInId: a.tradeInId }); }));
       actions.appendChild(small('Download PDF', function () { openDoc('customer.document', { tradeInId: a.tradeInId }, { autoPdf: true }); }));
       actions.appendChild(small('Print Voucher', function () { openDoc('customer.document', { tradeInId: a.tradeInId }, { autoPrint: true }); }));
+    } else {
+      // Every other payout (Carrefour CLUB credit, a Carrefour voucher, cash): the customer's receipt as a PDF
+      // (owner request 2026-12-14), from the same customer-safe document the staff print.
+      var rPdf = small('Download receipt (PDF)', function () { openDoc('customer.document', { tradeInId: a.tradeInId }, { autoPdf: true }); });
+      rPdf.setAttribute('data-qm', 'receipt-pdf'); actions.appendChild(rPdf);
+      var rView = small('View receipt', function () { openDoc('customer.document', { tradeInId: a.tradeInId }); });
+      rView.setAttribute('data-qm', 'receipt-view'); actions.appendChild(rView);
     }
     if (n.actionState === 'PENDING') {
       var confirmBox = el('div', 'qmp-confirm hidden');
@@ -243,9 +330,11 @@
       }, 'danger small');
       nrGo.setAttribute('data-qm', 'ack-nr-send');
       nrBox.appendChild(row([nrGo, small('Cancel', function () { nrBox.classList.add('hidden'); })]));
-      var bOk = QM.button('Confirm Receipt', function () { nrBox.classList.add('hidden'); confirmBox.classList.remove('hidden'); }, 'gold small');
+      // The step that opens is brought into view: on a phone it would otherwise sit below the fold.
+      var reveal = function (box) { try { box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { box.scrollIntoView(false); } };
+      var bOk = QM.button('Confirm Receipt', function () { nrBox.classList.add('hidden'); confirmBox.classList.remove('hidden'); reveal(confirmBox); }, 'gold small');
       bOk.setAttribute('data-qm', 'ack-open');
-      var bNo = QM.button('Not Received', function () { confirmBox.classList.add('hidden'); nrBox.classList.remove('hidden'); }, 'secondary small');
+      var bNo = QM.button('Not Received', function () { confirmBox.classList.add('hidden'); nrBox.classList.remove('hidden'); reveal(nrBox); }, 'secondary small');
       bNo.setAttribute('data-qm', 'ack-nr-open');
       actions.insertBefore(bNo, actions.firstChild); actions.insertBefore(bOk, actions.firstChild);
       card.appendChild(actions); card.appendChild(confirmBox); card.appendChild(nrBox);
@@ -257,6 +346,31 @@
       if (actions.childNodes.length) card.appendChild(actions);
     }
     return card;
+  }
+
+  // Customer home: a trade-in paid by Carrefour shows "Carrefour CLUB credit, paid by Carrefour" (never a
+  // Qatar Mobile voucher), and while the customer has not confirmed, the card's one action is to confirm.
+  if (typeof window.cxPrimaryAction === 'function') {
+    var basePrimary = window.cxPrimaryAction;
+    window.cxPrimaryAction = function (t) {
+      if (t && t.partnerPayout && t.customerAckStatus === 'PENDING') return { label: 'Confirm receipt', ghost: false, run: function () { window.cxNotifications(); } };
+      return basePrimary(t);
+    };
+  }
+  if (typeof window.cxTradeInCard === 'function') {
+    var baseTiCard = window.cxTradeInCard;
+    window.cxTradeInCard = function (t) {
+      var card = baseTiCard(t);
+      var pp = t && t.partnerPayout;
+      if (!pp) return card;
+      var box = el('div', 'cx-note ok qmp-paidby');
+      box.appendChild(el('strong', null, pp.label));
+      box.appendChild(el('div', null, money(pp.value, t.currency) + ', paid by ' + pp.paidBy + (pp.date ? ' on ' + pp.date : '') + '.'));
+      if (pp.reference) box.appendChild(el('div', 'small', 'Carrefour reference ' + pp.reference));
+      var btn = card.querySelector('.cx-cta');
+      if (btn && btn.parentNode === card) card.insertBefore(box, btn); else card.appendChild(box);
+      return card;
+    };
   }
 
   var baseCx = window.cxNotifications;
@@ -292,7 +406,7 @@
       var old = document.getElementById('qmp-banner'); if (old) old.remove();
       if (!res || !res.ok || !res.pendingActions) return;
       var b = el('div', 'qmp-banner'); b.id = 'qmp-banner';
-      b.appendChild(el('span', null, res.pendingActions === 1 ? 'Your trade-in value has been issued. Please confirm receipt.' : res.pendingActions + ' payouts are waiting for your confirmation.'));
+      b.appendChild(el('span', null, res.pendingActions === 1 ? 'Your trade-in value was sent to you. Please confirm that you received it.' : res.pendingActions + ' payouts are waiting for your confirmation.'));
       var btn = QM.button('Open', function () { window.cxNotifications(); }, 'gold small'); btn.setAttribute('data-qm', 'ack-banner');
       b.appendChild(btn);
       var host = document.querySelector('.cx-main, .cx-content, main') || document.body;
@@ -434,15 +548,38 @@
       if (ids.length > 100) { QM.toast('Print up to 100 orders at a time.', 'danger'); return; }
       QM.call('docs.orders', { ids: ids }).then(function (res) { if (QM.report(res)) window.QMDocs.open(res.documents, { title: 'Trade-in orders', fileName: 'trade-in-orders.pdf' }); });
     };
+    // One column set for every printed order list (selected or all filtered): what fits a landscape page.
+    // "Vendor" only when the list mixes partners; a partner's own list is all theirs.
+    var PRINT_COLS = [
+      { key: 'tradeInId', label: 'Order' }, { key: 'createdDate', label: 'Created' }, { key: 'vendorName', label: 'Vendor' },
+      { key: 'branchName', label: 'Branch' }, { key: 'customerName', label: 'Customer' }, { key: 'customerPhone', label: 'Mobile' },
+      { key: 'device', label: 'Device' }, { key: 'imei', label: 'IMEI / Serial' }, { key: 'approvedValue', label: 'Approved (QAR)', type: 'money', total: true },
+      { key: 'statusLabel', label: 'Status' }, { key: 'payoutMethodLabel', label: 'Payout' }, { key: 'externalReference', label: 'Partner ref.' },
+      { key: 'ackLabel', label: 'Confirmation' }
+    ];
+    function printColumns(available, rows) {
+      var have = available ? available.map(function (c) { return c.key; }) : null;
+      var vendors = {}; (rows || []).forEach(function (r) { if (r.vendorName) vendors[r.vendorName] = 1; });
+      var anyRef = (rows || []).some(function (r) { return r.externalReference; });
+      return PRINT_COLS.filter(function (c) {
+        if (have && have.indexOf(c.key) < 0) return false;
+        if (c.key === 'vendorName') return Object.keys(vendors).length > 1;
+        if (c.key === 'externalReference') return anyRef;
+        return true;
+      });
+    }
     var consolidated = function (all) {
       var p = all ? Object.assign({}, orderState.filters, { report: 'ALL_ORDERS', period: 'custom' }) : null;
-      if (all) return QM.call('reports.run', p).then(function (res) { if (QM.report(res)) window.QMDocs.open([Object.assign({ type: 'REPORT' }, res, { title: 'Consolidated order list' })], { title: 'Consolidated order list', fileName: 'consolidated-orders.pdf' }); });
+      if (all) return QM.call('reports.run', p).then(function (res) {
+        if (!QM.report(res)) return;
+        // The printed list carries the columns a person reads on paper; the Excel export keeps all of them.
+        var cols = printColumns(res.columns || [], res.rows || []);
+        window.QMDocs.open([Object.assign({ type: 'REPORT' }, res, { title: 'Consolidated order list', columns: cols })], { title: 'Consolidated order list', fileName: 'consolidated-orders.pdf' });
+      });
       var ids = need(); if (!ids) return;
       QM.call('docs.orders', { ids: ids.slice(0, 100) }).then(function (res) {
         if (!QM.report(res)) return;
-        var cols = [{ key: 'tradeInId', label: 'Order' }, { key: 'createdDate', label: 'Created' }, { key: 'branchName', label: 'Branch' }, { key: 'customerName', label: 'Customer' },
-          { key: 'customerPhone', label: 'Mobile' }, { key: 'device', label: 'Device' }, { key: 'imei', label: 'IMEI / Serial' }, { key: 'approvedValue', label: 'Approved (QAR)', type: 'money', total: true },
-          { key: 'payoutMethodLabel', label: 'Payout' }, { key: 'issuanceLabel', label: 'Issuance' }, { key: 'ackLabel', label: 'Acknowledgment' }];
+        var cols = printColumns(null, res.documents);
         var total = 0; res.documents.forEach(function (d) { total += Math.round((Number(d.approvedValue) || 0) * 100); });
         window.QMDocs.open([{ type: 'REPORT', title: 'Consolidated order list', subtitle: res.documents.length + ' selected order(s)', filters: [{ label: 'Selection', value: res.documents.length + ' order(s)' }], columns: cols, rows: res.documents, totals: { approvedValue: total / 100 } }], { title: 'Consolidated order list', fileName: 'consolidated-orders.pdf' });
       });
@@ -452,15 +589,26 @@
       if (!all) { var ids = need(); if (!ids) return; p.ids = ids; }
       QM.call('orders.export', p).then(download);
     };
-    var b = function (label, fn, dq) { var x = small(label, fn); x.setAttribute('data-qm', dq); return x; };
-    tools.appendChild(selInfo);
+    // Two menus instead of seven equal buttons: what to print, what to export.
+    var summary = el('div', 'qmp-summary');
+    var info = el('div', 'qmp-toolinfo'); info.appendChild(summary); info.appendChild(selInfo);
+    tools.appendChild(info);
     tools.appendChild(row([
-      b('Print selected (one per page)', printEach, 'orders-print-each'), b('Consolidated list', function () { consolidated(false); }, 'orders-consolidated'),
-      b('Export selected XLSX', function () { exp('xlsx', false); }, 'orders-export-sel-xlsx'), b('Export selected CSV', function () { exp('csv', false); }, 'orders-export-sel-csv'),
-      b('Export all filtered XLSX', function () { exp('xlsx', true); }, 'orders-export-all-xlsx'), b('Export all filtered CSV', function () { exp('csv', true); }, 'orders-export-all-csv'),
-      b('Print all filtered (list / PDF)', function () { consolidated(true); }, 'orders-print-all')
+      menuButton('Print', [
+        { label: 'Selected orders, one per page', run: printEach, dq: 'orders-print-each' },
+        { label: 'Selected orders as one list', run: function () { consolidated(false); }, dq: 'orders-consolidated' },
+        { label: 'All filtered orders as one list', run: function () { consolidated(true); }, dq: 'orders-print-all' }
+      ], { dq: 'orders-print-menu', alignEnd: true }),
+      menuButton('Export', [
+        { label: 'Selected orders (Excel)', run: function () { exp('xlsx', false); }, dq: 'orders-export-sel-xlsx' },
+        { label: 'Selected orders (CSV)', run: function () { exp('csv', false); }, dq: 'orders-export-sel-csv' },
+        { label: 'All filtered orders (Excel)', run: function () { exp('xlsx', true); }, dq: 'orders-export-all-xlsx' },
+        { label: 'All filtered orders (CSV)', run: function () { exp('csv', true); }, dq: 'orders-export-all-csv' }
+      ], { dq: 'orders-export-menu', alignEnd: true })
     ], 'qmp-actions'));
-    var listCard = QM.card('Orders', el('div')); listCard.appendChild(tools); listCard.appendChild(list); listCard.appendChild(pager);
+    // Inside the card body (not after it) so the toolbar and the list keep the card's padding on phones.
+    var listBody = el('div'); listBody.appendChild(tools); listBody.appendChild(list); listBody.appendChild(pager);
+    var listCard = QM.card('Orders', listBody);
     wrap.appendChild(listCard);
 
     var canIssue = function (r) {
@@ -482,29 +630,56 @@
         all.onchange = function () { res.orders.forEach(function (o) { if (all.checked) orderState.selected[o.tradeInId] = true; else delete orderState.selected[o.tradeInId]; }); load(); };
         var cols = [
           { key: 'x', label: '', render: function (r) { var c = document.createElement('input'); c.type = 'checkbox'; c.checked = !!orderState.selected[r.tradeInId]; c.setAttribute('data-qm', 'order-check'); c.onclick = function (e) { e.stopPropagation(); }; c.onchange = function () { if (c.checked) orderState.selected[r.tradeInId] = true; else delete orderState.selected[r.tradeInId]; updateSel(res.total, res.allIds); }; return c; } },
-          { key: 'tradeInId', label: 'Order', render: function (r) { var d = el('div'); d.appendChild(el('div', 'strong mono', r.tradeInId)); d.appendChild(el('div', 'small muted', r.createdDate)); return d; } },
-          { key: 'customerName', label: 'Customer', render: function (r) { var d = el('div'); var n = el('div', null, r.customerName); n.setAttribute('dir', 'auto'); d.appendChild(n); d.appendChild(el('div', 'small muted', r.customerPhone)); return d; } },
-          { key: 'device', label: 'Device', render: function (r) { var d = el('div'); d.appendChild(el('div', null, r.device)); d.appendChild(el('div', 'small muted mono', r.imei)); return d; } }
+          { key: 'tradeInId', label: 'Order', render: function (r) { var d = el('div'); d.appendChild(el('div', 'strong mono qmp-nowrap', r.tradeInId)); d.appendChild(el('div', 'small muted qmp-nowrap', r.createdDate)); return d; } },
+          { key: 'customerName', label: 'Customer', render: function (r) { var d = el('div'); var n = el('div', null, r.customerName); n.setAttribute('dir', 'auto'); d.appendChild(n); d.appendChild(el('div', 'small muted qmp-nowrap', r.customerPhone)); return d; } },
+          { key: 'device', label: 'Device', render: function (r) { var d = el('div'); d.appendChild(el('div', null, r.device)); d.appendChild(el('div', 'small muted mono qmp-nowrap', r.imei)); return d; } }
         ];
         if (isPlatform()) cols.push({ key: 'vendorName', label: 'Vendor / branch', render: function (r) { return r.vendorName + ' · ' + r.branchName; } });
         else cols.push({ key: 'branchName', label: 'Branch' });
         cols.push(
-          { key: 'approvedValue', label: 'Approved', numeric: true, render: function (r) { return QM.money(r.approvedValue); } },
+          // Nothing is approved before the owner decides: a dash, not "0.00".
+          { key: 'approvedValue', label: 'Approved', numeric: true, render: function (r) { return r.issuanceStatus === 'NOT_READY' && !Number(r.approvedValue) ? '—' : QM.money(r.approvedValue); } },
           { key: 'statusLabel', label: 'Status', render: function (r) { var d = el('div'); d.appendChild(el('div', null, r.statusLabel)); d.appendChild(el('div', 'small muted', r.approvalStatus)); return d; } },
-          { key: 'payoutMethodLabel', label: 'Payout', render: function (r) { var d = el('div'); d.appendChild(el('div', null, r.payoutMethodLabel || '—')); d.appendChild(pill(r.issuanceLabel, r.issuanceStatus === 'ISSUED' ? 'ok' : r.issuanceStatus === 'READY_TO_ISSUE' ? 'warn' : 'info')); return d; } },
-          { key: 'ackLabel', label: 'Customer', render: function (r) { var p = pill(r.ackLabel, ACK_KIND[r.ackStatus]); if (!r.openIssue) return p; var d = el('div'); d.appendChild(p); d.appendChild(el('div', 'small', 'Issue ' + r.openIssue)); return d; } },
-          { key: 'settlementLabel', label: 'Settlement' },
+          // Payout, customer acknowledgment and settlement in one column (they were three), so the whole row fits
+          // a laptop screen next to the pinned document buttons.
+          { key: 'payoutMethodLabel', label: 'Payout', render: function (r) {
+            if (r.issuanceStatus === 'NOT_READY' && !r.payoutMethodLabel) return el('span', 'muted', '—'); // Status already says "Not approved yet"
+            var d = el('div');
+            d.appendChild(el('div', null, r.payoutMethodLabel || '—'));
+            d.appendChild(pill(r.issuanceLabel, r.issuanceStatus === 'ISSUED' ? 'ok' : r.issuanceStatus === 'READY_TO_ISSUE' ? 'warn' : 'info'));
+            if (r.issuanceStatus === 'ISSUED') {
+              var ack = el('div', 'small qmp-sub'); ack.appendChild(txt('Customer: ')); ack.appendChild(pill(r.ackLabel, ACK_KIND[r.ackStatus])); d.appendChild(ack);
+            }
+            if (r.openIssue) d.appendChild(el('div', 'small', 'Issue ' + r.openIssue));
+            if (r.settlementLabel) d.appendChild(el('div', 'small muted', r.settlementLabel));
+            return d;
+          } },
           { key: 'a', label: '', render: function (r) {
             var d = el('div', 'qmp-rowact');
             if (canIssue(r)) { var bi = QM.button(r.payoutMethod === 'CARREFOUR_CLUB_CREDIT' || r.payoutMethod === 'EXTERNAL_VOUCHER' ? 'Confirm issued' : 'Issue payout', function () { window.issueVoucher({ tradeInId: r.tradeInId, currency: r.currency }); }, 'gold small'); bi.setAttribute('data-qm', 'order-issue'); d.appendChild(bi); }
             var bo = small('Order', function () { openDoc('docs.get', { type: 'ORDER', id: r.tradeInId }); }); bo.setAttribute('data-qm', 'order-doc'); d.appendChild(bo);
-            if (r.grade) d.appendChild(small('Evaluation', function () { openDoc('docs.get', { type: 'EVALUATION', id: r.tradeInId }); }));
-            if (r.issuanceStatus === 'ISSUED' && role() !== 'TECHNICIAN') { var bp = small(r.payoutMethod === 'QM_VOUCHER' ? 'Voucher' : r.payoutMethod === 'CASH' ? 'Receipt' : 'Confirmation', function () { openDoc('docs.get', { type: 'PAYOUT', id: r.tradeInId }); }); bp.setAttribute('data-qm', 'order-payout-doc'); d.appendChild(bp); }
+            // The other documents sit behind one "More" button, so every row keeps the same height.
+            var more = [];
+            if (r.grade) more.push({ label: 'Technical evaluation', run: function () { openDoc('docs.get', { type: 'EVALUATION', id: r.tradeInId }); }, dq: 'order-eval-doc' });
+            if (r.issuanceStatus === 'ISSUED' && role() !== 'TECHNICIAN') more.push({ label: r.payoutMethod === 'QM_VOUCHER' ? 'Voucher' : r.payoutMethod === 'CASH' ? 'Cash receipt' : 'Payout confirmation', run: function () { openDoc('docs.get', { type: 'PAYOUT', id: r.tradeInId }); }, dq: 'order-payout-doc' });
+            if (more.length) d.appendChild(menuButton('More', more, { aria: 'More documents for ' + r.tradeInId, alignEnd: true, cls: 'qmp-more' }));
             return d;
           } });
-        var head = el('div', 'qmp-pagehead'); head.appendChild(all); head.appendChild(txt(' Select this page · ' + res.total + ' order(s) · approved total ' + money(res.totals.approvedValue)));
+        QM.clear(summary);
+        summary.appendChild(el('strong', null, res.total + (res.total === 1 ? ' order' : ' orders')));
+        summary.appendChild(txt(', ' + money(res.totals.approvedValue) + ' approved'));
+        // Phones (stacked rows, no table header): a labelled "Select this page" line above the rows.
+        var head = el('label', 'qmp-pagehead'); head.appendChild(all); head.appendChild(txt('Select this page'));
         list.appendChild(head);
-        list.appendChild(QM.table(cols, res.orders));
+        var tbl = QM.table(cols, res.orders);
+        // Desktop: the same control as a checkbox in the header of the checkbox column.
+        var th0 = tbl.querySelector('thead th');
+        if (th0) {
+          var allTh = document.createElement('input'); allTh.type = 'checkbox'; allTh.checked = all.checked; allTh.setAttribute('aria-label', 'Select this page');
+          allTh.onchange = function () { all.checked = allTh.checked; all.onchange(); };
+          th0.appendChild(allTh); th0.className = 'qmp-checkcol';
+        }
+        list.appendChild(tbl);
         updateSel(res.total, res.allIds);
         QM.clear(pager);
         var prev = small('‹ Previous', function () { orderState.page = Math.max(1, res.page - 1); load(); }); prev.disabled = res.page <= 1;
@@ -881,24 +1056,44 @@
   css.textContent = [
     '.qmp-row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}.qmp-row.qmp-check{align-items:flex-start;flex-wrap:nowrap;margin:.6rem 0}.qmp-row.qmp-check input{margin-top:.25rem;flex:0 0 auto}',
     '.qmp-filters{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:.6rem .9rem;align-items:end}.qmp-filters .field{margin:0}.qmp-filter-actions{grid-column:1/-1}',
-    '.qmp-toolbar{display:flex;flex-direction:column;gap:.5rem;margin-bottom:.6rem}.qmp-actions{gap:.4rem}.qmp-selinfo{font-weight:600}.qmp-link{color:var(--accent-ink);cursor:pointer}',
-    '.qmp-pagehead{display:flex;align-items:center;gap:.4rem;font-size:.9rem;color:var(--ink-soft);margin:.3rem 0}.qmp-pager{margin-top:.7rem}',
+    '.qmp-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem 1rem;margin:0 0 1rem}.qmp-actions{gap:.5rem;flex-wrap:nowrap}.qmp-toolinfo{display:flex;flex-direction:column;gap:.15rem;min-width:0}.qmp-summary{font-size:.95rem;color:var(--ink)}.qmp-selinfo{font-size:.85rem;color:var(--ink-soft)}.qmp-link{color:var(--accent-ink);cursor:pointer}',
+    '.qmp-pagehead{display:none;align-items:center;gap:.5rem;font-size:.9rem;color:var(--ink-soft);margin:0 0 .75rem;cursor:pointer}@media (max-width:720px){.qmp-pagehead{display:flex}}' +
+    '.qmp-pager{margin-top:1rem;padding-top:.9rem;border-top:1px solid var(--line)}.qmp-pager .qmp-row{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}.qmp-pager select{min-height:36px;padding:.25rem .6rem;font-size:.84rem}',
     '.qmp-rowact{display:flex;gap:.3rem;flex-wrap:wrap;justify-content:flex-end}.qmp-filtersum,.qmp-totals{display:flex;flex-wrap:wrap;gap:.3rem 1.2rem;font-size:.88rem;color:var(--ink-soft);margin:.2rem 0 .7rem}.qmp-totals{color:var(--ink);margin-top:.7rem}',
     '.qmp-pick p{margin:.2rem 0}.qmp-choice{display:flex;gap:.7rem;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:.7rem .8rem;margin:.5rem 0;cursor:pointer}',
     '.qmp-choice:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}.qmp-choice input{margin-top:.3rem}.qmp-choice-t{display:flex;flex-direction:column;gap:.1rem}.qmp-choice-t small{color:var(--ink-soft)}',
     '.qmp-ar{color:var(--accent-ink);font-size:.92em;margin-inline-start:.45em}.qmp-pager select{width:auto;min-width:140px}.qmp-filters select,.qmp-filters input{width:100%}',
     '.qmp-nlist{display:flex;flex-direction:column;gap:.6rem}.qmp-ncard{border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem;background:#fff}',
     '.qmp-ncard.qmp-pending{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}.qmp-ncard.qmp-confirmed{border-color:#BFE3CE}.qmp-ncard.qmp-not_received{border-color:#F2C1BE}.qmp-ncard.qmp-superseded{opacity:.65}',
-    '.qmp-nhead{display:flex;justify-content:space-between;gap:.6rem;align-items:baseline;margin-bottom:.4rem}.qmp-muted{color:var(--ink-faint);font-size:.82rem}',
+    '.qmp-nhead{display:flex;justify-content:space-between;gap:.6rem;align-items:flex-start;margin-bottom:.55rem}.qmp-ntitle{display:flex;flex-direction:column;gap:.15rem;min-width:0}.qmp-ntitle strong{line-height:1.35}.qmp-ntitle-ar{color:var(--ink-soft);font-size:.92rem;line-height:1.5}.qmp-ndate{white-space:nowrap;font-size:.8rem}.qmp-ar-line{margin-top:.3rem;color:var(--ink-soft)}.qmp-nnote{font-size:.84rem;color:var(--ink-soft);margin:.2rem 0 .6rem;display:flex;flex-direction:column;gap:.2rem}.qmp-paidby{margin-top:.8rem;margin-bottom:0}.qmp-paidby strong{display:block}.qmp-muted{color:var(--ink-faint);font-size:.82rem}',
     '.qmp-nkv>div{display:flex;justify-content:space-between;gap:.8rem;padding:.25rem 0;border-bottom:1px dotted var(--line);font-size:.9rem}.qmp-nkv>div span:first-child{color:var(--ink-soft)}.qmp-nkv>div span:last-child{text-align:end;font-weight:500}',
     '.qmp-ins{background:var(--accent-soft);border-radius:8px;padding:.55rem .7rem;margin:.55rem 0;font-size:.9rem}.qmp-nact{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.6rem}',
     '.qmp-confirm{border-top:1px solid var(--line);margin-top:.6rem;padding-top:.6rem}.qmp-confirm textarea{width:100%;margin-bottom:.4rem}.hidden{display:none!important}',
-    '.qmp-banner{display:flex;align-items:center;justify-content:space-between;gap:.8rem;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:12px;padding:.7rem .9rem;margin:.6rem 0;font-weight:600}',
+    '.qmp-banner{display:flex;align-items:center;justify-content:space-between;gap:.8rem;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:12px;padding:.7rem .9rem;margin:.6rem 0;font-weight:600}.qmp-banner .btn{flex-shrink:0;white-space:nowrap}',
     '.qmp-issue .qmp-nkv{margin-bottom:.7rem}',
     '.qmp-methods{display:flex;flex-direction:column;gap:.5rem}.qmp-method{display:flex;gap:.7rem;align-items:flex-start;border-bottom:1px solid var(--line);padding:.5rem 0;flex-wrap:wrap}.qmp-method input[type=checkbox]{margin-top:.3rem;transform:scale(1.15)}.qmp-method-t{flex:1;min-width:220px}',
     '.qmp-vcard{border:1px solid var(--line);border-radius:14px;padding:1rem;background:#fff;margin-top:.8rem;max-width:560px}.qmp-vcard.qmp-valid{border-color:#BFE3CE}.qmp-vnum{font-size:1.2rem;font-weight:700;letter-spacing:.08em}.qmp-vamt{font-size:2rem;font-weight:800;margin:.3rem 0 .6rem}',
     '.qmp-video{width:100%;max-width:420px;border-radius:10px;margin-top:.6rem;background:#000}',
-    '@media (max-width:720px){.qmp-filters{grid-template-columns:1fr 1fr}.qmp-rowact{justify-content:flex-start}}'
+    '@media (max-width:720px){.qmp-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.qmp-rowact{justify-content:flex-start}}' +
+    // Phones: a plain 1fr column cannot shrink below its widest control (a select or date field), so the
+    // right-hand filters were cut off at the card edge. minmax(0,1fr) and full-width controls keep them inside.
+    '.qmp-filters input,.qmp-filters select{width:100%;min-width:0;max-width:100%;box-sizing:border-box}' +
+    // Orders table: references, dates, phones and IMEIs stay on one line; the row's buttons sit in one
+    // line in a column pinned to the right edge (same header colour as the other columns).
+    '.qmp-nowrap{white-space:nowrap}.qmp-rowact{flex-wrap:nowrap;align-items:center;justify-content:flex-start}.qmp-rowact .btn{white-space:nowrap}' +
+    '.qmp-sub{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;margin-top:.3rem}' +
+    'th.qmp-checkcol{width:1%;padding-right:0}th.qmp-checkcol input{vertical-align:middle}' +
+    '@media (min-width:721px){.table-wrap td:has(> .qmp-rowact),.table-wrap tr > th:last-child{position:sticky;right:0;z-index:1}' +
+      '.table-wrap td:has(> .qmp-rowact){background:var(--surface);box-shadow:-10px 0 10px -10px rgba(15,23,42,.22)}' +
+      '.table-wrap tbody tr:hover td:has(> .qmp-rowact){background:var(--canvas-warm)}' +
+      '.table-wrap tr > th:last-child{background:var(--canvas-warm)}}' +
+    // Menu button and its list (Print, Export, More).
+    '.qmp-menubtn{display:inline-flex;align-items:center;gap:.4rem}.qmp-menubtn::after{content:"";width:.42rem;height:.42rem;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:translateY(-2px) rotate(45deg);opacity:.7}' +
+    '.qmp-menubtn[aria-expanded="true"]{border-color:var(--ink-soft)}' +
+    '.qmp-menu{position:fixed;z-index:1000;min-width:220px;padding:.3rem;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.14)}' +
+    '.qmp-menuitem{display:block;width:100%;text-align:start;padding:.55rem .75rem;border:0;background:none;border-radius:7px;font:inherit;font-size:.88rem;color:var(--ink);cursor:pointer;white-space:nowrap}' +
+    '.qmp-menuitem:hover,.qmp-menuitem:focus-visible{background:var(--canvas-warm);outline:none}' +
+    '@media (max-width:720px){.qmp-toolbar{align-items:stretch}.qmp-actions{width:100%}.qmp-actions .qmp-menubtn{flex:1;justify-content:center}.qmp-rowact{justify-content:flex-start}}'
   ].join('\n');
   document.head.appendChild(css);
 })();
