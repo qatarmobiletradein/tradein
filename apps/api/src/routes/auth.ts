@@ -14,7 +14,7 @@ import { errorResult } from '../runner.js';
 import { requestMeta } from '../app.js';
 import { authLogout, authLogoutAll, authRefresh, authRegister, authStart, authVerify } from '../services/auth.js';
 import { staffLogin, staffResetFinish, staffResetStart } from '../services/staff-auth.js';
-import { customerLogin, customerResetFinish, customerResetStart } from '../services/customer-auth.js';
+import { customerLogin } from '../services/customer-auth.js';
 import { mfaEnroll, mfaStatus, mfaVerify } from '../services/mfa.js';
 
 type Handler = (req: FastifyRequest, params: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -41,8 +41,6 @@ export function publicAuthHandlers(deps: Deps): Record<string, Handler> {
     'auth.logout': async (req) => { const { p, token } = await principalOf(req); return authLogout(deps, requestMeta(req), p, token); },
     'auth.logoutAll': async (req) => { const { p, token } = await principalOf(req); return authLogoutAll(deps, requestMeta(req), p, token); },
     'auth.customerLogin': async (req, p) => customerLogin(deps, requestMeta(req), parse(S.customerLogin, p)),
-    'auth.customerResetStart': async (req, p) => customerResetStart(deps, requestMeta(req), parse(S.customerResetStart, p)),
-    'auth.customerResetFinish': async (req, p) => customerResetFinish(deps, requestMeta(req), parse(S.customerResetFinish, p)),
     'auth.staffLogin': async (req, p) => staffLogin(deps, requestMeta(req), parse(S.staffLogin, p)),
     'auth.staffResetStart': async (req, p) => staffResetStart(deps, requestMeta(req), parse(S.staffResetStart, p)),
     'auth.staffResetFinish': async (req, p) => staffResetFinish(deps, requestMeta(req), parse(S.staffResetFinish, p)),
@@ -70,7 +68,7 @@ export function authRoutes(deps: Deps) {
     const map: [string, string][] = [
       ['/start', 'auth.start'], ['/verify', 'auth.verify'], ['/register', 'auth.register'],
       ['/refresh', 'auth.refresh'], ['/logout', 'auth.logout'], ['/logout-all', 'auth.logoutAll'],
-      ['/customer/login', 'auth.customerLogin'], ['/customer/reset/start', 'auth.customerResetStart'], ['/customer/reset/finish', 'auth.customerResetFinish'],
+      ['/customer/login', 'auth.customerLogin'],
       ['/staff/login', 'auth.staffLogin'], ['/staff/reset/start', 'auth.staffResetStart'], ['/staff/reset/finish', 'auth.staffResetFinish'],
       ['/mfa/status', 'auth.mfaStatus'], ['/mfa/enroll', 'auth.mfaEnroll'], ['/mfa/verify', 'auth.mfaVerify'],
     ];

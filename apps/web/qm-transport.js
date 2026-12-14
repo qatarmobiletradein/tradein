@@ -29,8 +29,7 @@
     'auth.start': '/v1/auth/start', 'auth.verify': '/v1/auth/verify', 'auth.register': '/v1/auth/register',
     'auth.logout': '/v1/auth/logout', 'auth.logoutAll': '/v1/auth/logout-all',
     // Staff email + password (qm-staff-signin.js).
-    'auth.customerLogin': '/v1/auth/customer/login', 'auth.customerResetStart': '/v1/auth/customer/reset/start',
-    'auth.customerResetFinish': '/v1/auth/customer/reset/finish',
+    'auth.customerLogin': '/v1/auth/customer/login',
     'auth.staffLogin': '/v1/auth/staff/login', 'auth.staffResetStart': '/v1/auth/staff/reset/start',
     'auth.staffResetFinish': '/v1/auth/staff/reset/finish',
     // Authenticator-app step (SUPER_ADMIN): sent with the session the password step returned.

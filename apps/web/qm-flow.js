@@ -206,4 +206,55 @@
     });
   }
   if (window.MutationObserver) new MutationObserver(function () { fillProfileEmail(); }).observe(document.body, { childList: true, subtree: true });
+
+  /* Admin › Customers: "Set password" (owner decision 2026-12-14 — no codes for customers: a customer who forgot
+     the password, or registered before passwords existed, asks Qatar Mobile, which sets a new one here). */
+  if (typeof QM.route === 'function' && typeof QM.go === 'function') {
+    QM.route('a-customers', function (params) {
+      var filters = params.filters || {};
+      var wrap = QM.el('div');
+      if (typeof window.filterBar === 'function') {
+        wrap.appendChild(window.filterBar([{ key: 'search', type: 'search', label: 'Search', placeholder: 'Name, phone or email', value: filters.search }],
+          function (f) { QM.go('a-customers', { filters: f }); }));
+      }
+      var list = QM.el('div');
+      wrap.appendChild(list);
+      list.appendChild(QM.loadingBlock());
+      QM.call('admin.customers', filters).then(function (res) {
+        QM.clear(list);
+        if (!res.ok) { list.appendChild(QM.errorBlock(res.message)); return; }
+        list.appendChild(QM.el('div', 'hint mb', 'Customers sign in with their mobile number (or email) and a password — no code is sent. ' +
+          'A customer who forgot the password, or registered before passwords existed, gets a new one here.'));
+        list.appendChild(QM.table([
+          { key: 'name', label: 'Name' },
+          { key: 'phone', label: 'Phone' },
+          { key: 'email', label: 'Email' },
+          { key: 'tradeInCount', label: 'Trade-ins', numeric: true },
+          { key: 'totalPaid', label: 'Paid out', numeric: true, render: function (r) { return QM.money(r.totalPaid); } },
+          { key: 'lastLogin', label: 'Last seen' },
+          { key: 'status', label: 'Status', render: function (r) { return QM.el('span', 'pill ' + (r.active ? 'ok' : ''), r.status); } },
+          { key: 'pw', label: '', render: function (r) {
+            var b = QM.button('Set password', function () { setCustomerPassword(r); }, 'small secondary');
+            b.setAttribute('data-qm', 'cust-set-password');
+            return b;
+          } }
+        ], res.customers));
+      });
+      return wrap;
+    });
+  }
+  function setCustomerPassword(r) {
+    var box = document.createElement('div');
+    box.appendChild(QM.el('p', null, 'New password for ' + r.name + ' (' + r.phone + '). Tell the customer this password; every earlier sign-in of this customer ends.'));
+    var pw = QM.input('text', '', 'At least 8 characters, letters and a number');
+    pw.setAttribute('autocomplete', 'off');
+    pw.setAttribute('data-qm', 'cust-new-password');
+    box.appendChild(QM.field('New password', pw));
+    QM.modal({ title: 'Set customer password', body: box, confirmLabel: 'Set password',
+      collect: function () { var v = pw.value; if (v.length < 8 || !/[A-Za-z]/.test(v) || !/\d/.test(v)) { QM.toast('At least 8 characters, with letters and at least one number.', 'danger'); return false; } return v; }
+    }).then(function (v) {
+      if (!v) return;
+      QM.call('admin.setCustomerPassword', { customerId: r.customerId, password: v }).then(function (res) { QM.report(res); });
+    });
+  }
 })();

@@ -51,6 +51,10 @@ export interface AuthGateway {
   adminDeleteUser(id: string): Promise<{ ok: true } | GatewayError>;
   /** STAFF_SIGN_IN=both: put the profile's mobile number (confirmed) on its Auth user, so a phone code reaches the same user. */
   adminSetPhone(id: string, phoneE164: string): Promise<{ ok: true } | GatewayError>;
+  /** Customers (no SMS, owner decision 2026-12-14): an Auth user for a mobile number, confirmed, with a password. */
+  adminCreateCustomer(phoneE164: string, password: string, email: string | null): Promise<({ ok: true } & AuthUserInfo) | GatewayError>;
+  /** A Qatar Mobile administrator sets a customer's password (no codes for customers). */
+  adminSetPassword(id: string, password: string): Promise<{ ok: true } | GatewayError>;
 
   /* ---- authenticator app (TOTP) — all with the user's own access token ---- */
   mfaFactors(accessToken: string): Promise<({ ok: true; factors: MfaFactor[] }) | GatewayError>;
@@ -222,6 +226,18 @@ export class GoTrueGateway implements AuthGateway {
     return GoTrueGateway.okOrErr(await this.call(`/admin/users/${encodeURIComponent(id)}`, null, undefined, { method: 'DELETE', admin: true }));
   }
 
+  async adminCreateCustomer(phone: string, password: string, email: string | null) {
+    const body: Json = { phone: phone.replace(/^\+/, ''), password, phone_confirm: true, app_metadata: { qm_customer: true } };
+    if (email) { body.email = email; body.email_confirm = true; }
+    const r = await this.call('/admin/users', body, undefined, { admin: true });
+    const u = r.status >= 200 && r.status < 300 ? GoTrueGateway.user(r.json) : null;
+    return u ? { ok: true as const, ...u } : GoTrueGateway.err(r.status, r.json);
+  }
+
+  async adminSetPassword(id: string, password: string) {
+    return GoTrueGateway.okOrErr(await this.call(`/admin/users/${encodeURIComponent(id)}`, { password }, undefined, { method: 'PUT', admin: true }));
+  }
+
   async adminSetPhone(id: string, phone: string) {
     return GoTrueGateway.okOrErr(await this.call(`/admin/users/${encodeURIComponent(id)}`,
       { phone: phone.replace(/^\+/, ''), phone_confirm: true }, undefined, { method: 'PUT', admin: true }));
@@ -245,6 +261,8 @@ export class UnavailableGateway implements AuthGateway {
   async adminUpdateUser() { return UNAVAILABLE; }
   async adminDeleteUser() { return UNAVAILABLE; }
   async adminSetPhone() { return UNAVAILABLE; }
+  async adminCreateCustomer() { return UNAVAILABLE; }
+  async adminSetPassword() { return UNAVAILABLE; }
   async mfaFactors() { return UNAVAILABLE; }
   async mfaEnroll() { return UNAVAILABLE; }
   async mfaVerify() { return UNAVAILABLE; }

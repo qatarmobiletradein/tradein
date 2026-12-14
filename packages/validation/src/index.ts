@@ -78,8 +78,6 @@ export const S = {
   // Staff email + password (STAFF_SIGN_IN=password). Passwords are length-bounded here and checked by the service.
   // Customers: mobile number (or the optional email) + password (CUSTOMER_SIGN_IN=password).
   customerLogin: z.object({ identifier: text(254), password: z.string().min(1).max(256) }),
-  customerResetStart: z.object({ phone }),
-  customerResetFinish: z.object({ phone, code: text(12), password: z.string().min(1).max(256) }),
   staffLogin: z.object({ email: text(254), password: z.string().min(1).max(256) }),
   staffResetStart: z.object({ email: text(254) }),
   staffResetFinish: z.object({ email: text(254), code: text(12), password: z.string().min(1).max(256) }),

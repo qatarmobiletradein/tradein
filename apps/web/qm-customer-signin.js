@@ -1,16 +1,13 @@
 /*
- * qm-customer-signin.js — customers sign in with a password (owner decision 2026-12-14).
+ * qm-customer-signin.js — customers sign in with a password, and NO code is ever sent (owner decision 2026-12-14).
  *
- *   Sign in            mobile number (or the optional email saved on the account) + password.
- *   Create an account  mobile number (required), email (optional), password, and the terms and
- *                      conditions; ONE SMS code verifies the number, then the account is ready.
- *   First time, or     an SMS code to the registered number, then a new password. Customers who
- *   forgot password    registered before passwords existed use this once.
+ *   Sign in          mobile number + password, or (separate field) the optional email + password.
+ *   Create account   name, mobile number (required), email (optional), password, terms → the account is
+ *                    created at once and the customer is signed in. No SMS, no email code.
+ *   Forgot password  Qatar Mobile sets a new one (Admin › Customers › Set password).
  *
- * The SMS code is never asked for at an ordinary sign-in. The 3.1 Auth.html stays byte-for-byte
- * unchanged (LEGACY_SOURCES.sha256): this file is injected after qm-staff-signin.js and replaces
- * Auth.html's renderPhoneStep and renderRegister; the 3.1 code step (renderCodeStep) is reused for the
- * registration code, with the password and the acceptance carried in its registration data.
+ * The 3.1 Auth.html stays byte-for-byte unchanged (LEGACY_SOURCES.sha256): this file is injected after
+ * qm-staff-signin.js and replaces Auth.html's renderPhoneStep and renderRegister.
  *
  * Active only when the build says customers sign in by password (QM_CUSTOMER_SIGN_IN, default password).
  */
@@ -115,9 +112,9 @@
     submit.setAttribute('data-qm', 'cust-login');
     host.appendChild(submit);
 
-    host.appendChild(linkRow('First time, or forgot your password?', function () {
-      renderReset(host, phoneIn.value.trim());
-    }, 'cust-reset-open'));
+    var forgot = QM.el('div', 'center mt small muted', 'Forgot your password? Contact Qatar Mobile and we will set a new one for you.');
+    forgot.setAttribute('data-qm', 'cust-forgot');
+    host.appendChild(forgot);
 
     var alt = QM.el('div', 'center mt small');
     var link = QM.el('a', null, 'Create an account');
@@ -156,122 +153,6 @@
     (preset ? pw.input : who).focus();
   };
 
-  /* ------------------------------------- first password / forgot: number */
-  function renderReset(host, presetPhone) {
-    QM.clear(host);
-    staffFooter(false);
-    var msg = QM.el('div');
-    host.appendChild(msg);
-    host.appendChild(QM.el('p', 'soft', 'We send a one-time code to your registered mobile number. You then choose a password and use it to sign in from now on.'));
-    var phone = QM.input('tel', presetPhone || '', '3312 3456');
-    phone.setAttribute('inputmode', 'numeric');
-    phone.setAttribute('autocomplete', 'tel');
-    phone.setAttribute('data-qm', 'cust-reset-phone');
-    host.appendChild(QM.field('Mobile number', phone, 'Qatar numbers only.'));
-    var submit = QM.el('button', 'btn block', 'Send code');
-    submit.setAttribute('data-qm', 'cust-reset-send');
-    host.appendChild(submit);
-    host.appendChild(linkRow('Back to sign in', function () { window.renderPhoneStep(host); }));
-
-    function send() {
-      var v = phone.value.trim();
-      if (!v) { showMessage(msg, 'Enter your mobile number.', 'danger'); return; }
-      busy(submit, true, 'Send code', 'Sending…');
-      QM.call('auth.customerResetStart', { phone: v }).then(function (res) {
-        busy(submit, false, 'Send code');
-        if (!res.ok) {
-          if (res.needsRegistration) {
-            showMessage(msg, 'We do not have an account for this number yet.', 'warn');
-            setTimeout(function () { buildAuthScreen('register'); }, 900);
-            return;
-          }
-          showMessage(msg, res.message, 'danger');
-          return;
-        }
-        renderResetFinish(host, v, res);
-      });
-    }
-    submit.onclick = send;
-    phone.onkeydown = function (e) { if (e.key === 'Enter') send(); };
-    phone.focus();
-  }
-
-  /* ------------------------------------- first password / forgot: code + password */
-  function renderResetFinish(host, phone, sent) {
-    QM.clear(host);
-    var msg = QM.el('div');
-    host.appendChild(msg);
-    host.appendChild(QM.el('p', 'soft', 'We sent a 6-digit code to ' + phone + '.'));
-
-    var code = QM.input('tel', '', '••••••');
-    code.className = 'code-input';
-    code.maxLength = 6;
-    code.setAttribute('inputmode', 'numeric');
-    code.setAttribute('autocomplete', 'one-time-code');
-    code.setAttribute('data-qm', 'cust-reset-code');
-    host.appendChild(QM.field('Code from the text message', code));
-
-    if (sent.testMode && sent.testCode) {
-      var dev = QM.el('div', 'dev-code');
-      dev.appendChild(QM.el('div', 'label', 'Test environment'));
-      dev.appendChild(QM.el('div', 'code', String(sent.testCode)));
-      dev.appendChild(QM.el('div', 'why', 'This number is on the test allow-list of a non-production environment, so the code is shown here instead of being sent. This never happens in production.'));
-      host.appendChild(dev);
-    }
-
-    var pw1 = passwordField('new-password', 'cust-reset-password');
-    host.appendChild(QM.field('New password', pw1.el, PASSWORD_HINT));
-    var pw2 = passwordField('new-password', 'cust-reset-password2');
-    host.appendChild(QM.field('Repeat the new password', pw2.el));
-
-    var submit = QM.el('button', 'btn block', 'Set password and sign in');
-    submit.setAttribute('data-qm', 'cust-reset-finish');
-    host.appendChild(submit);
-
-    var resendRow = QM.el('div', 'center mt small');
-    var resend = QM.el('a', 'muted', '');
-    resend.href = '#';
-    resendRow.appendChild(resend);
-    host.appendChild(resendRow);
-    var seconds = sent.cooldownSeconds || 60;
-    var timer = setInterval(tick, 1000);
-    function tick() {
-      seconds--;
-      if (seconds <= 0) { clearInterval(timer); resend.textContent = 'Send a new code'; resend.style.pointerEvents = 'auto'; resend.classList.remove('muted'); }
-      else resend.textContent = 'Send a new code in ' + seconds + 's';
-    }
-    resend.textContent = 'Send a new code in ' + seconds + 's';
-    resend.style.pointerEvents = 'none';
-    resend.onclick = function (e) {
-      e.preventDefault();
-      clearInterval(timer);
-      QM.call('auth.customerResetStart', { phone: phone }).then(function (res) {
-        if (res.ok) renderResetFinish(host, phone, res);
-        else showMessage(msg, res.message, 'danger');
-      });
-    };
-    host.appendChild(linkRow('Back to sign in', function () { clearInterval(timer); window.renderPhoneStep(host, phone); }));
-
-    function finish() {
-      var c = code.value.replace(/\D/g, '');
-      if (c.length !== 6) { showMessage(msg, 'Enter the 6-digit code.', 'danger'); code.focus(); return; }
-      var problem = passwordProblem(pw1.input.value);
-      if (problem) { showMessage(msg, problem, 'danger'); pw1.input.focus(); return; }
-      if (pw1.input.value !== pw2.input.value) { showMessage(msg, 'The two passwords are not the same.', 'danger'); pw2.input.value = ''; pw2.input.focus(); return; }
-      busy(submit, true, 'Set password and sign in', 'Saving…');
-      QM.call('auth.customerResetFinish', { phone: phone, code: c, password: pw1.input.value }).then(function (res) {
-        busy(submit, false, 'Set password and sign in');
-        if (!res.ok) { showMessage(msg, res.message, 'danger'); return; }
-        clearInterval(timer);
-        pw1.input.value = ''; pw2.input.value = '';
-        enterPortal(res, msg);
-      });
-    }
-    submit.onclick = finish;
-    pw2.input.onkeydown = function (e) { if (e.key === 'Enter') finish(); };
-    code.focus();
-  }
-
   /* ---------------------------------------------------------- registration */
   window.renderRegister = function (host) {
     QM.clear(host);
@@ -287,7 +168,7 @@
     phone.setAttribute('inputmode', 'numeric');
     phone.setAttribute('autocomplete', 'tel');
     phone.setAttribute('data-qm', 'reg-phone');
-    host.appendChild(QM.field('Mobile number', phone, 'Required. Qatar numbers only — we send one code to verify it.'));
+    host.appendChild(QM.field('Mobile number', phone, 'Required. Qatar numbers only.'));
 
     var email = QM.input('email', '', 'you@example.com');
     email.setAttribute('autocomplete', 'email');
@@ -332,7 +213,7 @@
     if (terms) customerOnly.appendChild(terms.el);
     host.appendChild(customerOnly);
 
-    var submit = QM.el('button', 'btn block', 'Send code');
+    var submit = QM.el('button', 'btn block', 'Create account');
     submit.setAttribute('data-qm', 'reg-send');
     host.appendChild(submit);
     host.appendChild(linkRow('I already have an account', function () { buildAuthScreen(); }));
@@ -351,9 +232,10 @@
         data.acceptTerms = true;
         data.termsVersion = window.QM_TERMS ? QM_TERMS.version : '';
       }
-      busy(submit, true, 'Send code', 'Sending…');
+      if (accountType === 'EMPLOYEE' && !data.email) { showMessage(msg, 'Enter your work email — staff sign in with email and password.', 'danger'); return; }
+      busy(submit, true, 'Create account', 'Creating…');
       QM.call('auth.register', data).then(function (res) {
-        busy(submit, false, 'Send code');
+        busy(submit, false, 'Create account');
         if (!res.ok) {
           if (res.needsLogin) {
             showMessage(msg, 'That number already has an account. Sign in instead.', 'warn');
@@ -363,8 +245,9 @@
           showMessage(msg, res.message, 'danger');
           return;
         }
-        // The 3.1 code step: on the right code it sends the same data (with the password) and the code.
-        renderCodeStep(host, data.phone, res, 'register', data);
+        // No code: the account exists now. An employee request waits for approval; a customer is signed in.
+        if (res.pending) { renderPendingScreen(host, res.message); return; }
+        enterPortal(res, msg);
       });
     };
     name.focus();

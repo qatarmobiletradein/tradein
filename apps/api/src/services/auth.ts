@@ -83,6 +83,10 @@ export async function authStart(deps: Deps, meta: RequestMeta, p: { phone?: stri
   if (!phone) throw fail(INVALID_PHONE);
   const who = await profileFor(deps.pool, phone);
   if (!who) throw fail('We do not have an account for this number.', { needsRegistration: true });
+  if (who.kind === 'CUSTOMER' && deps.config.CUSTOMER_SIGN_IN === 'password') {
+    // No SMS to customers (owner decision 2026-12-14): mobile number + password, reset by e-mailed code.
+    throw fail('Customers sign in with their mobile number and password. Forgot it? Contact Qatar Mobile to set a new one.', { usePassword: true });
+  }
   if (who.kind === 'STAFF' && deps.config.STAFF_SIGN_IN === 'password') {
     // Says "staff" for this number — the same class of disclosure as 3.1's "no account for this number".
     throw fail(REFUSAL_MESSAGES.STAFF_METHOD!, { useStaffSignIn: true });
@@ -212,7 +216,7 @@ export async function authVerify(deps: Deps, meta: RequestMeta, p: { phone?: str
     if (pr.principalType === 'CUSTOMER' && deps.config.CUSTOMER_SIGN_IN === 'password') {
       // Customers sign in with a password now (owner decision 2026-12-14); a code alone is no sign-in.
       await deps.authGateway.logout(v.accessToken, 'local').catch(() => undefined);
-      throw fail('Customers now sign in with their mobile number and password. Choose “First time, or forgot your password?” to set one.', { usePassword: true });
+      throw fail('Customers now sign in with their mobile number and password. Forgot it? Contact Qatar Mobile to set a new one.', { usePassword: true });
     }
     if (r.linked) {
       await writeAudit(tx, pr, meta, ACTIONS.PROFILE_LINKED, pr.principalType, pr.principalId, { details: { phone: maskPhone(phone) } });
@@ -255,6 +259,10 @@ export async function authRegister(deps: Deps, meta: RequestMeta, p: {
     if (p.acceptTerms !== true) throw fail('Please read and accept the terms and conditions to create your account.');
   }
   if (trim(p.email) && !normalizeEmail(p.email)) throw fail('Enter a valid email address.');
+
+  // No SMS (owner decision 2026-12-14): with CUSTOMER_SIGN_IN=password an account is created at once —
+  // a customer with mobile number + password, an employee request with a work email — and no code is sent.
+  if (deps.config.CUSTOMER_SIGN_IN === 'password') return registerWithoutCode(deps, meta, { phone, name, wantsStaff, staffEmail, password, notes: trim(p.notes), email: p.email, acceptTerms: p.acceptTerms === true });
 
   if (!trim(p.code)) {
     await waitBeforeSend(deps, phone);
@@ -315,6 +323,64 @@ export async function authRegister(deps: Deps, meta: RequestMeta, p: {
     }
     return { ...sessionReply(pr, v), portal: 'customer' };
   });
+}
+
+async function registerWithoutCode(deps: Deps, meta: RequestMeta, d: {
+  phone: string; name: string; wantsStaff: boolean; staffEmail: string; password: string; notes: string; email?: string; acceptTerms: boolean;
+}) {
+  const { phone, name } = d;
+  if (d.wantsStaff) {
+    if (!d.staffEmail) throw fail('Enter your work email address — staff sign in with email and password.');
+    return withTransaction(deps.pool, async (tx) => {
+      await advisoryXactLock(tx, `qm.register:${phone}`);
+      if (await profileFor(tx, phone)) throw fail('An account already exists for this number.', { needsLogin: true });
+      if (await staffEmailTaken(tx, d.staffEmail)) throw fail('That email address is already used by a staff account.');
+      const userId = await nextId(tx, 'USR');
+      await tx.query(
+        `insert into public.app_users (id, auth_user_id, full_name, phone, email, role, vendor_id, branch_id, status, notes)
+         values ($1,null,$2,$3,$4,null,null,null,'PENDING_APPROVAL',$5)`, [userId, name, phone, d.staffEmail, d.notes || null]);
+      await writeAudit(tx, null, meta, ACTIONS.EMPLOYEE_REQUESTED, 'USER', userId, { details: { phone: maskPhone(phone) } });
+      await emit.staffPending(tx, userId, name, '');
+      return { ok: true, pending: true, message: 'Your access request has been submitted and is waiting for administrator approval. Once approved, choose “Staff sign-in”, then “Set or reset password” with your work email.' };
+    });
+  }
+  const email = normalizeEmail(d.email) || null;
+  if (email) {
+    const taken = (await deps.pool.query(
+      `select 1 from public.customers where email is not null and lower(btrim(email)) = $1
+       union all select 1 from public.app_users where email is not null and lower(btrim(email)) = $1`, [email])).rowCount;
+    if (taken) throw fail('That email address is already used by another account. Leave it empty or use another one.');
+  }
+  const made = await deps.authGateway.adminCreateCustomer(phone, d.password, email);
+  if (!made.ok) {
+    if (made.status >= 500) throw new AppError('UNAVAILABLE', 'Sign-up is temporarily unavailable. Please try again later.');
+    if (/phone/i.test(made.code)) throw fail('This mobile number cannot be registered online. Please contact Qatar Mobile.');
+    if (/email/i.test(made.code)) throw fail('That email address is already used by another account. Leave it empty or use another one.');
+    if (/weak_password/i.test(made.code)) throw fail(`That password is too weak or too common. ${customerPasswordProblem('', deps.config.CUSTOMER_PASSWORD_MIN_LENGTH)}`);
+    throw new AppError('UNAVAILABLE', 'Sign-up is temporarily unavailable. Please try again later.');
+  }
+  try {
+    await withTransaction(deps.pool, async (tx) => {
+      await advisoryXactLock(tx, `qm.register:${phone}`);
+      if (await profileFor(tx, phone)) throw fail('An account already exists for this number.', { needsLogin: true });
+      const custId = await nextId(tx, 'CUS');
+      await tx.query(
+        `insert into public.customers (id, auth_user_id, full_name, phone, email, status) values ($1,$2,$3,$4,$5,'ACTIVE')`,
+        [custId, made.id, name, phone, email]);
+      const pr: Principal = {
+        principalType: 'CUSTOMER', principalId: custId, authUserId: made.id, phone, name, role: 'CUSTOMER',
+        vendorId: '', branchId: '', isPlatform: false, isVendorScoped: false,
+      };
+      await writeAudit(tx, pr, meta, ACTIONS.CUSTOMER_REGISTERED, 'CUSTOMER', custId, { details: { phone: maskPhone(phone), method: 'password, no code' } });
+      if (d.acceptTerms) await writeAudit(tx, pr, meta, ACTIONS.TERMS_ACCEPTED, 'CUSTOMER', custId, { details: { version: TERMS_VERSION, at: 'registration' } });
+    });
+  } catch (e) {
+    await deps.authGateway.adminDeleteUser(made.id).catch(() => undefined);
+    throw e;
+  }
+  // Signed in straight away with the new password.
+  const { customerLogin } = await import('./customer-auth.js');
+  return { ...(await customerLogin(deps, meta, { identifier: phone, password: d.password })), portal: 'customer' };
 }
 
 export async function authRefresh(deps: Deps, meta: RequestMeta, p: { refreshToken?: string }) {

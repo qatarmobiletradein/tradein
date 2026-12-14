@@ -18,6 +18,7 @@ import * as reports from './services/reports.js';
 import * as workflow from './services/workflow.js';
 import * as payouts from './services/payouts.js';
 import * as orders from './services/orders.js';
+import * as customerAuth from './services/customer-auth.js';
 import { APP_VERSION, ROLES as R } from '../../../packages/domain/src/constants.js';
 
 const loose = (shape: z.ZodRawShape) => z.object(shape);
@@ -228,6 +229,8 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
 
   /* ---- people ---------------------------------------------------------- */
   'admin.customers': { roles: ADMIN_ONLY, schema: loose({ status: optText(20), search: optText(100), limit }), readOnly: true, run: (ctx, p) => people.listCustomers(ctx, p) },
+  // No codes for customers: an administrator sets a customer's password (forgotten, or registered before passwords).
+  'admin.setCustomerPassword': { roles: ADMIN_ONLY, schema: loose({ customerId: id, password: z.string().min(1).max(256) }), run: (ctx, p) => customerAuth.adminSetCustomerPassword(ctx, p) },
   'admin.customer': { roles: ADMIN_ONLY, schema: loose({ customerId: id, status: optText(20), reason: optText(500) }), run: (ctx, p) => people.adminCustomer(ctx, p) },
   'admin.staff': { roles: ADMIN_ONLY, schema: loose({ status: optText(30), role: optText(30), vendorId: optId, search: optText(100) }), readOnly: true, run: (ctx, p) => people.listStaff(ctx, p) },
   'admin.approveStaff': {
