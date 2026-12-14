@@ -7,7 +7,7 @@
  * its audit row in the same transaction.
  */
 import {
-  ACTIONS, ADMIN_ONLY, CORRECTABLE_STATUSES, CURRENCY, IMEI_FREE_STATUSES, ROLE_LABELS, STATUS, TRADEIN_CONFIG, VOUCHER_DONE_STATUSES,
+  ACTIONS, ADMIN_ONLY, CORRECTABLE_STATUSES, CURRENCY, IMEI_FREE_STATUSES, ROLE_LABELS, STATUS, TERMS_VERSION, TRADEIN_CONFIG, VOUCHER_DONE_STATUSES,
   type TradeInStatus,
 } from '../../../../packages/domain/src/constants.js';
 import { canTransition, inCustody } from '../../../../packages/domain/src/workflow.js';
@@ -229,7 +229,7 @@ export async function createTradeIn(ctx: Ctx, d: CreateTradeInParams) {
 
 /* ---------------------------------------------------- the customer's answer */
 
-export async function acceptOffer(ctx: Ctx, p: { tradeInId: string; payoutMethod?: string }) {
+export async function acceptOffer(ctx: Ctx, p: { tradeInId: string; payoutMethod?: string; termsAccepted?: boolean; termsVersion?: string }) {
   const t = await loadTradeInScoped<TradeInRow>(ctx, p.tradeInId, { lock: true });
   if (t.status !== STATUS.FINAL_OFFER_READY) throw fail('There is no offer waiting on this trade-in.');
   if (ctx.p.principalType === 'CUSTOMER' && t.customer_id !== ctx.p.principalId) {
@@ -241,6 +241,11 @@ export async function acceptOffer(ctx: Ctx, p: { tradeInId: string; payoutMethod
   await transition(ctx, t, 'CUSTOMER_ACCEPTED', { accepted_at: now(), payout_method: method, payout_selected_at: now() }, ACTIONS.CUSTOMER_ACCEPTED,
     { value: m(t.final_customer_value), payoutMethod: method });
   await audit(ctx, PAYOUT_ACTIONS.METHOD_SELECTED, 'TRADEIN', t.id, { vendorId: t.vendor_id, branchId: t.branch_id, newValue: method });
+  // The customer ticked "I accept the terms and conditions" in the accept step (owner request 2026-12-14).
+  if (p.termsAccepted === true) {
+    await audit(ctx, ACTIONS.TERMS_ACCEPTED, 'TRADEIN', t.id, { vendorId: t.vendor_id, branchId: t.branch_id,
+      details: { version: TERMS_VERSION, at: 'offer acceptance', customerId: t.customer_id } });
+  }
   const label = PAYOUT_INFO[method].label;
   const place = await placeOfTradeIn(ctx.db, t);
   return {

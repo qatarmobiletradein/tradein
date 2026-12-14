@@ -34,7 +34,7 @@ async function main() {
   const t: TestApp = await createTestApp({ CORS_ALLOWED_ORIGINS: webOrigin, STAFF_SIGN_IN: 'phone' });
   await t.app.listen({ host: '127.0.0.1', port: 0 });
   const apiBase = `http://127.0.0.1:${(t.app.server.address() as AddressInfo).port}`;
-  execFileSync('node', ['apps/web/build.mjs'], { env: { ...process.env, QM_API_BASE: apiBase, QM_TRANSPORT: 'railway', QM_ENVIRONMENT_LABEL: 'TEST', QM_STAFF_SIGN_IN: 'phone' }, stdio: 'pipe' });
+  execFileSync('node', ['apps/web/build.mjs'], { env: { ...process.env, QM_API_BASE: apiBase, QM_TRANSPORT: 'railway', QM_ENVIRONMENT_LABEL: 'TEST', QM_STAFF_SIGN_IN: 'phone', QM_CUSTOMER_SIGN_IN: 'code' }, stdio: 'pipe' });
   const html = readFileSync('dist/web/index.html');
   web.on('request', (req, res) => {
     const m = /^\/vendor\/([a-z0-9.-]+\.min\.js)$/.exec(req.url ?? '');
@@ -214,7 +214,7 @@ async function main() {
     await s.p.evaluate(`issueVoucher({ tradeInId: ${JSON.stringify(tCarReady)}, currency: 'QAR' })`);
     await s.p.locator('[data-qm="issue-extref"]').waitFor({ timeout: 10_000 });
     await s.p.locator('[data-qm="issue-extref"]').fill('CLUB-779004');
-    await s.p.locator('[data-qm="issue-remarks"]').fill('Credited via Carrefour CLUB back office');
+    await s.p.locator('[data-qm="issue-remarks"]').fill('Credited via Carrefour MY CLUB back office');
     await s.p.locator('[data-qm="issue-confirm"]').check();
     await shot(s.p, '18-carrefour-confirm-credit-issued');
     await s.p.locator('.modal button:has-text("Confirm Credit / Voucher Issued")').click();

@@ -72,7 +72,7 @@ export async function settleBackgroundWork(): Promise<void> {
 const RESET_COOLDOWN_S = 60;
 const RESET_PER_HOUR = 5;
 
-type Kind = 'LOGIN' | 'RESET_SEND' | 'RESET_VERIFY';
+export type Kind = 'LOGIN' | 'RESET_SEND' | 'RESET_VERIFY';
 const keyOf = (email: string) => sha256Hex(email.toLowerCase());
 const unavailable = () => new AppError('UNAVAILABLE', UNAVAILABLE);
 
@@ -95,7 +95,7 @@ export function passwordProblem(password: string, email: string, minLength: numb
  * Reserve one attempt of `kind` for this address, or refuse. `limit` sees
  * the attempts that count and returns a refusal sentence (or null).
  */
-async function reserve(pool: pg.Pool, key: string, kind: Kind,
+export async function reserve(pool: pg.Pool, key: string, kind: Kind,
   limit: (s: { failures: number; lastAt: Date | null; lastHour: number; sinceSend: number }) => AppError | null): Promise<number> {
   return withTransaction(pool, async (tx) => {
     await advisoryXactLock(tx, `qm.staffauth:${key}`);
@@ -122,9 +122,9 @@ async function reserve(pool: pg.Pool, key: string, kind: Kind,
     return Number(r.rows[0]!.id);
   });
 }
-const markSucceeded = (pool: pg.Pool, id: number) =>
+export const markSucceeded = (pool: pg.Pool, id: number) =>
   pool.query('update public.staff_auth_attempts set succeeded = true where id = $1', [id]);
-const giveBack = (pool: pg.Pool, id: number) =>
+export const giveBack = (pool: pg.Pool, id: number) =>
   pool.query('delete from public.staff_auth_attempts where id = $1', [id]).catch(() => undefined);
 const auditEmail = (pool: pg.Pool, meta: RequestMeta | null, action: string, email: string, details: Record<string, unknown> = {}) =>
   writeAudit(pool, null, meta, action, 'EMAIL', maskEmail(email), { details }).catch(() => undefined);

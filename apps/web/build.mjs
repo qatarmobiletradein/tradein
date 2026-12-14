@@ -27,6 +27,9 @@ const apiBase = process.env.QM_API_BASE ?? '';
 // Must match the API's STAFF_SIGN_IN (staging/production: password).
 const staffSignIn = (process.env.QM_STAFF_SIGN_IN ?? 'password').toLowerCase();
 if (!['password', 'phone', 'both'].includes(staffSignIn)) { console.error('QM_STAFF_SIGN_IN must be password, phone or both.'); process.exit(2); }
+// Must match the API's CUSTOMER_SIGN_IN (staging/production: password).
+const customerSignIn = (process.env.QM_CUSTOMER_SIGN_IN ?? 'password').toLowerCase();
+if (!['password', 'code'].includes(customerSignIn)) { console.error('QM_CUSTOMER_SIGN_IN must be password or code.'); process.exit(2); }
 if (mode === 'railway' && !/^https:\/\/[^\s"'<>]+$/.test(apiBase) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(apiBase)) {
   console.error('Set QM_API_BASE to the https:// origin of the Railway API (or http://localhost for development).');
   process.exit(2);
@@ -64,7 +67,7 @@ let html = readFileSync(join(legacy, 'Shell.html'), 'utf8');
 
 // The boot object, with the requested page checked against the same allow-list as safePage_.
 const bootScript = `<script>
-window.QM_TRANSPORT = ${jsonForScript({ mode, apiBase, staffSignIn })};
+window.QM_TRANSPORT = ${jsonForScript({ mode, apiBase, staffSignIn, customerSignIn })};
 window.__QM_BOOT__ = (function () {
   var b = ${jsonForScript(bootStatic)};
   var allow = ${jsonForScript(PAGE_ALLOWLIST)};
@@ -76,12 +79,15 @@ window.__QM_BOOT__ = (function () {
 </script>
 <script>
 ${readFileSync(join(here, 'qm-transport.js'), 'utf8')}
+</script>
+<script>
+${readFileSync(join(here, 'qm-terms.js'), 'utf8')}
 </script>`;
 // The transport must exist before Client.html runs.
 html = html.replace('<?!= partials.Client ?>', () => `${bootScript}\n<?!= partials.Client ?>`);
 // Staff email + password: added right AFTER the unchanged Auth.html (it wraps buildAuthScreen).
 if (mode === 'railway') {
-  html = html.replace('<?!= partials.Auth ?>', () => `<?!= partials.Auth ?>\n<script>\n${readFileSync(join(here, 'qm-staff-signin.js'), 'utf8')}\n</script>`);
+  html = html.replace('<?!= partials.Auth ?>', () => `<?!= partials.Auth ?>\n<script>\n${readFileSync(join(here, 'qm-staff-signin.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-customer-signin.js'), 'utf8')}\n</script>`);
 }
 for (const p of PARTIALS) html = html.replace(`<?!= partials.${p} ?>`, () => readFileSync(join(legacy, `${p}.html`), 'utf8'));
 html = html.replace('QM.boot(<?!= boot ?>);', 'QM.boot(window.__QM_BOOT__);');
@@ -93,4 +99,4 @@ if (/<\?!?=/.test(html)) { console.error('Unresolved template tag left in the ou
 const out = resolve('dist/web');
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'index.html'), html);
-console.log(JSON.stringify({ output: join(out, 'index.html'), mode, apiBase, staffSignIn, bytes: Buffer.byteLength(html) }));
+console.log(JSON.stringify({ output: join(out, 'index.html'), mode, apiBase, staffSignIn, customerSignIn, bytes: Buffer.byteLength(html) }));

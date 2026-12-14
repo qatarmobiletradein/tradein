@@ -65,7 +65,7 @@
 
   /* ================================================================ helpers */
 
-  var METHOD_LABEL = { QM_VOUCHER: 'Qatar Mobile digital voucher', CASH: 'Cash payment', CARREFOUR_CLUB_CREDIT: 'Carrefour CLUB credit', EXTERNAL_VOUCHER: 'Carrefour voucher', PARTNER_VOUCHER: 'Partner voucher' };
+  var METHOD_LABEL = { QM_VOUCHER: 'Qatar Mobile digital voucher', CASH: 'Cash payment', CARREFOUR_CLUB_CREDIT: 'Carrefour MY CLUB credit', EXTERNAL_VOUCHER: 'Carrefour voucher', PARTNER_VOUCHER: 'Partner voucher' };
   var ACK_KIND = { PENDING: 'warn', CONFIRMED: 'ok', NOT_RECEIVED: 'danger', NOT_REQUIRED: 'info' };
   function key() { var b = new Uint8Array(16); (window.crypto || window.msCrypto).getRandomValues(b); var h = ''; for (var i = 0; i < b.length; i++) h += ('0' + b[i].toString(16)).slice(-2); return 'qmp-' + h; }
   function el(t, c, x) { return QM.el(t, c, x); }
@@ -290,7 +290,7 @@
       actions.appendChild(small('Download PDF', function () { openDoc('customer.document', { tradeInId: a.tradeInId }, { autoPdf: true }); }));
       actions.appendChild(small('Print Voucher', function () { openDoc('customer.document', { tradeInId: a.tradeInId }, { autoPrint: true }); }));
     } else {
-      // Every other payout (Carrefour CLUB credit, a Carrefour voucher, cash): the customer's receipt as a PDF
+      // Every other payout (Carrefour MY CLUB credit, a Carrefour voucher, cash): the customer's receipt as a PDF
       // (owner request 2026-12-14), from the same customer-safe document the staff print.
       var rPdf = small('Download receipt (PDF)', function () { openDoc('customer.document', { tradeInId: a.tradeInId }, { autoPdf: true }); });
       rPdf.setAttribute('data-qm', 'receipt-pdf'); actions.appendChild(rPdf);
@@ -348,7 +348,7 @@
     return card;
   }
 
-  // Customer home: a trade-in paid by Carrefour shows "Carrefour CLUB credit, paid by Carrefour" (never a
+  // Customer home: a trade-in paid by Carrefour shows "Carrefour MY CLUB credit, paid by Carrefour" (never a
   // Qatar Mobile voucher), and while the customer has not confirmed, the card's one action is to confirm.
   if (typeof window.cxPrimaryAction === 'function') {
     var basePrimary = window.cxPrimaryAction;
@@ -450,7 +450,7 @@
           area.appendChild(row([chk, el('label', null, 'I confirm that ' + amount + ' has been physically handed to the customer.')], 'qmp-check'));
         }
         if (m === 'CARREFOUR_CLUB_CREDIT' || m === 'EXTERNAL_VOUCHER') {
-          area.appendChild(notice((m === 'CARREFOUR_CLUB_CREDIT' ? 'First add the credit in the Carrefour system to the CLUB account of mobile ' : 'First issue the Carrefour voucher against mobile ') + res.customerPhone + '. Then confirm here. Printing or exporting the order does not confirm anything.'));
+          area.appendChild(notice((m === 'CARREFOUR_CLUB_CREDIT' ? 'First add the credit in the Carrefour system to the MY CLUB account of mobile ' : 'First issue the Carrefour voucher against mobile ') + res.customerPhone + '. Then confirm here. Printing or exporting the order does not confirm anything.'));
           area.appendChild(QM.field('External reference', ext));
           area.appendChild(QM.field('Remarks (optional)', rem));
           area.appendChild(row([chk, el('label', null, 'I have issued ' + amount + ' to the customer (' + res.customerPhone + ').')], 'qmp-check'));

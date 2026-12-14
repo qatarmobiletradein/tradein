@@ -311,6 +311,17 @@
                   "code": {
                     "type": "string",
                     "maxLength": 12
+                  },
+                  "password": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "acceptTerms": {
+                    "type": "boolean"
+                  },
+                  "termsVersion": {
+                    "type": "string",
+                    "maxLength": 20
                   }
                 },
                 "required": [
@@ -7548,6 +7559,13 @@
                       "payoutMethod": {
                         "type": "string",
                         "maxLength": 30
+                      },
+                      "termsAccepted": {
+                        "type": "boolean"
+                      },
+                      "termsVersion": {
+                        "type": "string",
+                        "maxLength": 20
                       }
                     },
                     "required": [
@@ -10452,6 +10470,94 @@
                         "maxLength": 100
                       }
                     },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/staff.addOwnEmail": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_addOwnEmail",
+        "summary": "staff.addOwnEmail",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, TECHNICIAN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "TECHNICIAN",
+          "VENDOR_ADMIN",
+          "VENDOR_MANAGER",
+          "VENDOR_STAFF"
+        ],
+        "x-idempotent": false,
+        "x-read-only": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "email": {
+                        "type": "string",
+                        "maxLength": 254
+                      }
+                    },
+                    "required": [
+                      "email"
+                    ],
                     "additionalProperties": false
                   }
                 }
@@ -14386,6 +14492,13 @@
                   "payoutMethod": {
                     "type": "string",
                     "maxLength": 30
+                  },
+                  "termsAccepted": {
+                    "type": "boolean"
+                  },
+                  "termsVersion": {
+                    "type": "string",
+                    "maxLength": 20
                   }
                 },
                 "required": [

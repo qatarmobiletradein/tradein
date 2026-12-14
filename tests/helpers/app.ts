@@ -91,6 +91,12 @@ export class StubAuth implements AuthGateway {
     if (!u || !u.email_confirmed_at || this.passwords.get(u.id) !== password) return { ok: false, status: 400, code: 'invalid_credentials' };
     return this.session(u.id, u.phone, u.email, 'password');
   }
+  async passwordLoginPhone(phone: string, password: string): Promise<({ ok: true } & AuthSession) | GatewayError> {
+    const u = (await this.deps().pool.query<{ id: string; phone: string; email: string | null }>(
+      'select id, phone, email from auth.users where phone = $1', [phone.replace(/^\+/, '')])).rows[0];
+    if (!u || this.passwords.get(u.id) !== password) return { ok: false, status: 400, code: 'invalid_credentials' };
+    return this.session(u.id, phone, u.email ?? '', 'password');
+  }
   async sendRecovery(email: string): Promise<{ ok: true } | GatewayError> {
     const u = await this.userByEmail(email);
     if (u) {

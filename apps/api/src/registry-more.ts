@@ -103,6 +103,8 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
     roles: ORDER_READERS, schema: loose({ ...orderFilters, ids: z.array(z.string().trim().max(40)).max(5000).optional(), format: optText(8) }),
     run: (ctx, p) => orders.exportOrders(ctx, p),
   },
+  // A staff member with no work email registers it once from the portal (then sets a password by email code).
+  'staff.addOwnEmail': { roles: ANY_STAFF, schema: loose({ email: text(254) }), run: (ctx, p) => people.addOwnStaffEmail(ctx, p) },
   'docs.get': { roles: DOC_READERS, schema: loose({ type: text(20), id: optId, vendorId: optId, month: optText(7) }), run: (ctx, p) => orders.getDocument(ctx, p) },
   'docs.orders': { roles: ORDER_READERS, schema: loose({ ids: z.array(z.string().trim().max(40)).max(100) }), run: (ctx, p) => orders.getOrderDocuments(ctx, p) },
   'reports.run': { roles: REPORT_READERS, schema: loose({ ...orderFilters, report: optText(40), period: optText(10) }), readOnly: true, run: (ctx, p) => orders.reportRun(ctx, p) },

@@ -185,14 +185,14 @@ export async function customerTradeInView(db: Queryable, L: Lookups, t: TradeInR
       'select voucher_number, customer_value, issued_at, status, payout_method, external_reference, redemption_status, expires_at from public.vouchers where id = $1', [t.voucher_id]);
     const vc = r.rows[0];
     if (vc && vc.status === 'ISSUED' && PAYOUT_INFO[vc.payout_method]?.mobileIsAccount) {
-      // Paid by the partner in its own systems (Carrefour CLUB credit / Carrefour voucher, owner decision
+      // Paid by the partner in its own systems (Carrefour MY CLUB credit / Carrefour voucher, owner decision
       // 2026-12-09): the customer sees who paid and Carrefour's reference — no Qatar Mobile "voucher" number.
       const info = PAYOUT_INFO[vc.payout_method];
       view.payoutMethod = vc.payout_method; view.payoutMethodLabel = info.label;
       view.partnerPayout = { method: vc.payout_method, label: info.label, labelAr: info.labelAr, paidBy: view.vendor || 'Carrefour',
         value: m(vc.customer_value), date: fmtDate(vc.issued_at), reference: vc.external_reference ?? '' };
       view.externalReference = vc.external_reference ?? '';
-      const what = vc.payout_method === 'CARREFOUR_CLUB_CREDIT' ? 'added the value to the Carrefour CLUB account of your registered mobile number'
+      const what = vc.payout_method === 'CARREFOUR_CLUB_CREDIT' ? 'added the value to the Carrefour MY CLUB account of your registered mobile number'
         : 'issued you a Carrefour voucher';
       if (t.customer_ack_status === 'PENDING') view.statusDetail = `${view.vendor || 'Carrefour'} ${what}. Open the notification and confirm that you received it.`;
       else if (t.customer_ack_status === 'CONFIRMED') view.statusDetail = `${view.vendor || 'Carrefour'} ${what}, and you confirmed receipt.`;

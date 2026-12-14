@@ -6,7 +6,7 @@
  * earlier behaviour (PARTNER_VOUCHER: the partner issues a voucher and the
  * trade-in is complete at that point).
  *
- * Carrefour issues CLUB credit / external vouchers OFFLINE and confirms them
+ * Carrefour issues MY CLUB credit / external vouchers OFFLINE and confirms them
  * manually; the record says so (MANUAL_VENDOR_CONFIRMATION). A future direct
  * integration would record EXTERNAL_API_VERIFIED instead; none exists today.
  */
@@ -49,9 +49,9 @@ export const PAYOUT_INFO: Record<PayoutMethod, PayoutMethodInfo> = {
     verification: 'CASH_HANDOVER', numberPrefix: 'QMC', requiresAck: true, redeemable: false, vendorEmployeeOnly: false, mobileIsAccount: false,
   },
   CARREFOUR_CLUB_CREDIT: {
-    method: 'CARREFOUR_CLUB_CREDIT', label: 'Carrefour CLUB credit', labelAr: 'رصيد كارفور كلوب',
-    hint: 'Credited to the Carrefour CLUB account of your registered mobile number.',
-    hintAr: 'يُضاف إلى حساب كارفور كلوب المرتبط برقم جوالك المسجل.',
+    method: 'CARREFOUR_CLUB_CREDIT', label: 'Carrefour MY CLUB credit', labelAr: 'رصيد كارفور ماي كلوب',
+    hint: 'Credited to the Carrefour MY CLUB account of your registered mobile number.',
+    hintAr: 'يُضاف إلى حساب كارفور ماي كلوب المرتبط برقم جوالك المسجل.',
     verification: 'MANUAL_VENDOR_CONFIRMATION', numberPrefix: null, requiresAck: true, redeemable: false, vendorEmployeeOnly: true, mobileIsAccount: true,
   },
   EXTERNAL_VOUCHER: {
@@ -122,11 +122,11 @@ export function payoutWords(method: PayoutMethod, amount: string, amountAr: stri
   switch (method) {
     case 'CARREFOUR_CLUB_CREDIT':
       return {
-        title: `Carrefour added ${amount} to your Carrefour CLUB account`,
-        titleAr: `أضافت كارفور ${amountAr} إلى حساب كارفور كلوب الخاص بك`,
+        title: `Carrefour added ${amount} to your Carrefour MY CLUB account`,
+        titleAr: `أضافت كارفور ${amountAr} إلى حساب كارفور ماي كلوب الخاص بك`,
         note: 'Paid directly by Carrefour. For any question about the credit, please contact Carrefour.',
         noteAr: 'تم الصرف مباشرة من كارفور. لأي استفسار عن الرصيد يرجى التواصل مع كارفور.',
-        sms: sms(`أضافت كارفور ${amountAr} إلى حساب كارفور كلوب لرقمك.`, `Carrefour added ${amount} to your Carrefour CLUB account.`),
+        sms: sms(`أضافت كارفور ${amountAr} إلى حساب كارفور ماي كلوب لرقمك.`, `Carrefour added ${amount} to your Carrefour MY CLUB account.`),
       };
     case 'EXTERNAL_VOUCHER':
       return {

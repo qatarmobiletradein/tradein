@@ -277,10 +277,10 @@ function payloadFor(t: PayoutRow, v: VoucherRecord, vendorName: string, branchNa
   if (info.mobileIsAccount) {
     p.externalReference = v.external_reference ?? '';
     p.instructions = v.payout_method === 'CARREFOUR_CLUB_CREDIT'
-      ? `Check your Carrefour app: the credit was added to the Carrefour CLUB account of your registered mobile number ${formatPhone(v.customer_mobile ?? t.customer_phone)}.`
+      ? `Check your Carrefour app: the credit was added to the Carrefour MY CLUB account of your registered mobile number ${formatPhone(v.customer_mobile ?? t.customer_phone)}.`
       : `Your Carrefour voucher was issued against your registered mobile number ${formatPhone(v.customer_mobile ?? t.customer_phone)}.`;
     p.instructionsAr = v.payout_method === 'CARREFOUR_CLUB_CREDIT'
-      ? 'يرجى التحقق من تطبيق كارفور: تمت إضافة الرصيد إلى حساب كارفور كلوب المرتبط برقم جوالك المسجل.'
+      ? 'يرجى التحقق من تطبيق كارفور: تمت إضافة الرصيد إلى حساب كارفور ماي كلوب المرتبط برقم جوالك المسجل.'
       : 'تم إصدار قسيمة كارفور على رقم جوالك المسجل.';
   }
   return p;

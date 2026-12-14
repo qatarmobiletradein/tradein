@@ -195,7 +195,7 @@ describe.skipIf(!HAS_DB)('vendor payout methods and customer acknowledgment', ()
 
     // Customer: CLUB instructions mention the registered mobile; reports not received.
     const n = (await notes(id))[0];
-    expect(n.action_payload.instructions).toMatch(/Carrefour CLUB account of your registered mobile number/);
+    expect(n.action_payload.instructions).toMatch(/Carrefour MY CLUB account of your registered mobile number/);
     expect(n.action_payload.externalReference).toBe('CLUB-TRX-5521');
     const rep = await ok(t.call('customer.reportNotReceived', a.customer, { tradeInId: id, notificationId: n.id, details: 'Nothing in my app' }, idemKey()));
     expect(rep.issueId).toMatch(/^PIS-\d{5}$/);

@@ -145,6 +145,18 @@
       if (p && res && res.message) p.textContent = res.message;
     };
   }
+  // The trade-in whose offer the customer just accepted together with the terms: the accept call says so.
+  var termsAcceptedFor = null;
+  if (window.QM && typeof QM.call === 'function') {
+    var callBeforeTerms = QM.call;
+    QM.call = function (action, params) {
+      if (action === 'customer.acceptOffer' && params && termsAcceptedFor && params.tradeInId === termsAcceptedFor) {
+        params = Object.assign({}, params, { termsAccepted: true, termsVersion: window.QM_TERMS ? QM_TERMS.version : '' });
+        return callBeforeTerms.call(this, action, params);
+      }
+      return callBeforeTerms.apply(this, arguments);
+    };
+  }
   // "Accept this offer?": where to hand the device over, and "trade-in value" (not every partner pays a voucher).
   if (typeof window.cxAccept === 'function') {
     var baseAccept = window.cxAccept;
@@ -154,6 +166,19 @@
         QM.modal = realModal;
         if (o && typeof o.body === 'string') o.body = o.body.replace('Hand the device over at the shop to receive your voucher.',
           'Hand the device over at ' + (place || 'the branch you chose') + ' to receive your trade-in value.');
+        // The customer accepts the terms and conditions with the offer (owner request 2026-12-14).
+        if (o && typeof o.body === 'string' && window.QM_TERMS) {
+          var box = document.createElement('div');
+          var para = document.createElement('p'); para.textContent = o.body; box.appendChild(para);
+          var terms = QM_TERMS.checkbox();
+          box.appendChild(terms.el);
+          o.body = box;
+          o.collect = function () {
+            if (!terms.input.checked) { QM.toast('Please read and accept the terms and conditions.', 'danger'); return false; }
+            termsAcceptedFor = t && t.tradeInId;
+            return true;
+          };
+        }
         return realModal.apply(QM, arguments);
       };
       try { return baseAccept(t); } finally { QM.modal = realModal; }

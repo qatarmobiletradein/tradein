@@ -59,3 +59,7 @@ html, body { background: var(--surface, #fff); }
    charcoal --navy. Only the menu changes; buttons and figures keep --navy. */
 .sidebar { background: #0A1220; }
 .sidebar .sidebar-brand, .sidebar .sidebar-foot { border-color: rgba(255, 255, 255, .08); }
+
+/* Sign-in screen on white too (owner request 2026-12-14): the 3.1 card sat on a dark gradient. */
+.auth-wrap { background: var(--surface, #fff) !important; }
+.auth-wrap .auth-card { box-shadow: 0 10px 34px rgba(15, 23, 42, .10); border: 1px solid var(--line, #E2E8F0); }
