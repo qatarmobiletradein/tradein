@@ -311,6 +311,17 @@
                   "code": {
                     "type": "string",
                     "maxLength": 12
+                  },
+                  "password": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "acceptTerms": {
+                    "type": "boolean"
+                  },
+                  "termsVersion": {
+                    "type": "string",
+                    "maxLength": 20
                   }
                 },
                 "required": [
@@ -7548,6 +7559,13 @@
                       "payoutMethod": {
                         "type": "string",
                         "maxLength": 30
+                      },
+                      "termsAccepted": {
+                        "type": "boolean"
+                      },
+                      "termsVersion": {
+                        "type": "string",
+                        "maxLength": 20
                       }
                     },
                     "required": [
@@ -14386,6 +14404,13 @@
                   "payoutMethod": {
                     "type": "string",
                     "maxLength": 30
+                  },
+                  "termsAccepted": {
+                    "type": "boolean"
+                  },
+                  "termsVersion": {
+                    "type": "string",
+                    "maxLength": 20
                   }
                 },
                 "required": [

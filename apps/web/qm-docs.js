@@ -86,6 +86,19 @@
   }
   function ackKind(s) { return s === 'CONFIRMED' ? 'ok' : s === 'NOT_RECEIVED' ? 'bad' : s === 'PENDING' ? 'warn' : ''; }
 
+  /* ------------------------------------------------------------- terms and conditions (owner request 2026-12-14) */
+
+  // Its own A4 page right after every document the customer receives (order, evaluation, voucher, receipts), so
+  // printed double-sided the terms are on the BACK of each sheet (owner request 2026-12-14); the front keeps its layout.
+  function termsPage(ref, note) {
+    if (!window.QM_TERMS) return '';
+    var body = header('Terms and Conditions', 'الشروط والأحكام', ref) +
+      QM_TERMS.html({ cls: 'qd-terms', title: 'Trade-in terms and conditions',
+        accepted: note || ('The customer accepted these terms (version ' + QM_TERMS.version + ') in the Qatar Mobile Trade-In app when creating the account and when accepting the offer.') }) +
+      footer('Terms and conditions · version ' + QM_TERMS.version);
+    return page(body);
+  }
+
   /* ------------------------------------------------------------- A. trade-in order */
 
   function orderDoc(d) {
@@ -118,7 +131,7 @@
         return '<tr><td>' + bi(r[0], r[1]) + '</td><td class="num">' + esc(r[2]) + '</td></tr>';
       }).join('') + '</tbody></table>') : '') +
       footer('Trade-in order ' + d.tradeInId + ' · scan the QR code to verify this order');
-    return page(body);
+    return page(body) + termsPage(d.tradeInId);
   }
 
   /* ------------------------------------------------------------- B. Qatar Mobile digital voucher */
@@ -161,23 +174,28 @@
       '<div class="qv-fine">This voucher is unique to trade-in ' + esc(d.tradeInId) + '. Reprints carry the same number, value and QR code; a copy does not create a second voucher. ' +
       'Verify at ' + esc((window.QM_DOC_ORIGIN || location.origin).replace(/^https?:\/\//, '')) + ' by scanning the QR code.</div>' +
       footer('Qatar Mobile digital voucher ' + d.number);
-    return page(body, { voucher: true });
+    return page(body, { voucher: true }) + termsPage(d.number);
   }
 
   /* ------------------------------------------------------------- C. Carrefour credit / voucher confirmation */
 
+  function receiptQr(d) {
+    var qr = qrSvg(verifyUrl(d.verifyPath), 24);
+    return qr ? '<div class="qd-qrbox">' + qr + '<div class="qd-qrcap">Scan to verify this receipt<br><small>' + esc(d.tradeInId) + '</small></div></div>' : '';
+  }
+
   function externalDoc(d) {
-    // Carrefour CLUB credit is a credit, never a "voucher" (owner request 2026-12-14): its own title and banner.
+    // Carrefour MY CLUB credit is a credit, never a "voucher" (owner request 2026-12-14): its own title and banner.
     var club = d.method === 'CARREFOUR_CLUB_CREDIT';
     var body = (club
-      ? header('Carrefour CLUB Credit Receipt', 'إيصال رصيد كارفور كلوب', d.number, '<div class="qd-sub">' + esc(d.vendor) + '</div>') +
-        '<div class="qd-banner">' + bi(d.vendor + ' added this credit to the Carrefour CLUB account of the registered mobile number. Paid directly by ' + d.vendor + '.',
-          'أضافت ' + d.vendor + ' هذا الرصيد إلى حساب كارفور كلوب المرتبط برقم الجوال المسجل. تم الصرف مباشرة من ' + d.vendor + '.') + '</div>'
+      ? header('Carrefour MY CLUB Credit Receipt', 'إيصال رصيد كارفور ماي كلوب', d.number, '<div class="qd-sub">' + esc(d.vendor) + '</div>') +
+        '<div class="qd-banner">' + bi(d.vendor + ' added this credit to the Carrefour MY CLUB account of the registered mobile number. Paid directly by ' + d.vendor + '.',
+          'أضافت ' + d.vendor + ' هذا الرصيد إلى حساب كارفور ماي كلوب المرتبط برقم الجوال المسجل. تم الصرف مباشرة من ' + d.vendor + '.') + '</div>'
       : header('Credit / Voucher Issuance Confirmation', 'تأكيد إصدار الرصيد / القسيمة', d.number, '<div class="qd-sub">' + esc(d.vendor) + '</div>') +
         '<div class="qd-banner">' + bi('Proof of credit or voucher issued externally by ' + d.vendor + '. This is NOT a Qatar Mobile redeemable voucher.',
           'إثبات رصيد أو قسيمة صادرة خارجيًا من ' + d.vendor + '. هذه ليست قسيمة قطر موبايل قابلة للاستبدال.') + '</div>') +
       '<div class="qd-hero"><div><div class="qd-hero-label">' + bi('Confirmed amount', 'المبلغ المؤكد') + '</div><div class="qd-hero-value">' + esc(qar(d.amount, d.currency)) + '</div>' +
-      '<div class="qd-hero-meta">' + esc(d.methodLabel) + ' · ' + esc(d.issuedDate) + '</div></div></div>' +
+      '<div class="qd-hero-meta">' + esc(d.methodLabel) + ' · ' + esc(d.issuedDate) + '</div></div>' + receiptQr(d) + '</div>' +
       '<div class="qd-grid2">' +
       section('Account', 'الحساب', kv('Customer registered mobile (account identifier)', 'رقم الجوال المسجل (معرّف الحساب)', '<strong>' + esc(d.customerMobile) + '</strong>') + kv('Customer', 'العميل', esc(d.customerName))) +
       section('Issuance', 'الإصدار', kv('Issuance method', 'طريقة الإصدار', esc(d.methodLabel)) + kv('External reference', 'المرجع الخارجي', esc(d.externalReference) || 'Not provided') +
@@ -187,7 +205,7 @@
         kv('Customer acknowledgment', 'تأكيد العميل', stamp(d.ackLabel, ackKind(d.ackStatus))) + kv('Acknowledged', 'تاريخ التأكيد', esc(d.ackDate))) +
       '</div>' + (d.remarks ? section('Remarks', 'ملاحظات', '<p dir="auto">' + esc(d.remarks) + '</p>') : '') +
       '<p class="qd-note">' + esc(d.disclaimer || '') + '</p>' + footer((club ? 'Credit receipt ' : 'Issuance confirmation ') + d.number + ' · recorded through the Qatar Mobile Trade-In platform');
-    return page(body);
+    return page(body) + termsPage(d.number);
   }
 
   /* ------------------------------------------------------------- D. cash payment receipt */
@@ -195,7 +213,7 @@
   function cashDoc(d) {
     var body = header('Cash Payment Receipt', 'إيصال دفع نقدي', d.number, '<div class="qd-sub">' + esc(d.vendor) + ' · ' + esc(d.branch) + '</div>') +
       '<div class="qd-hero"><div><div class="qd-hero-label">' + bi('Cash paid to the customer', 'المبلغ المدفوع نقدًا للعميل') + '</div><div class="qd-hero-value">' + esc(qar(d.amount, d.currency)) + '</div>' +
-      '<div class="qd-hero-meta">' + esc(d.issuedDate) + '</div></div><div>' + stamp(d.ackLabel, ackKind(d.ackStatus)) + '</div></div>' +
+      '<div class="qd-hero-meta">' + esc(d.issuedDate) + '</div></div><div>' + stamp(d.ackLabel, ackKind(d.ackStatus)) + '</div>' + receiptQr(d) + '</div>' +
       '<div class="qd-grid2">' +
       section('Customer', 'العميل', kv('Name', 'الاسم', esc(d.customerName)) + kv('Registered mobile', 'الجوال المسجل', esc(d.customerMobile))) +
       section('Payment', 'الدفع', kv('Receipt number', 'رقم الإيصال', '<span class="qd-mono">' + esc(d.number) + '</span>') + kv('Payment date', 'تاريخ الدفع', esc(d.issuedDate)) +
@@ -205,7 +223,7 @@
       '</div>' +
       '<div class="qd-sign"><div><span></span>' + bi('Customer signature', 'توقيع العميل') + '</div><div><span></span>' + bi('Employee signature', 'توقيع الموظف') + '</div></div>' +
       footer('Cash payment receipt ' + d.number);
-    return page(body);
+    return page(body) + termsPage(d.number);
   }
 
   /* ------------------------------------------------------------- E. technical evaluation report */
@@ -243,7 +261,7 @@
       (ev.blockedReason ? '<div class="qd-banner bad">' + esc(ev.blockedReason) + '</div>' : '') +
       (ev.notes ? section('Technician notes', 'ملاحظات الفني', '<p dir="auto">' + esc(ev.notes) + '</p>') : '') +
       footer('Technical evaluation of ' + d.tradeInId);
-    return page(body, { flow: (ev.checks || []).length > 10 });
+    return page(body, { flow: (ev.checks || []).length > 10 }) + termsPage(d.tradeInId);
   }
 
   /* ------------------------------------------------------------- F. monthly settlement statement */
@@ -300,6 +318,73 @@
       '<table class="qd-table report' + (cols.length > 12 ? ' dense' : '') + '"><thead>' + head + '</thead><tbody>' + (rows || '<tr><td colspan="' + cols.length + '">No rows.</td></tr>') + '</tbody>' + totals + '</table>' +
       footer(r.title);
     return page(body, { landscape: cols.length > 7, flow: true });
+  }
+
+  /* ------------------------------------------------------------- H. 80 mm thermal receipts (owner request 2026-12-14) */
+
+  var THERMAL_TYPES = { QM_VOUCHER: 1, CASH_RECEIPT: 1, EXTERNAL_CONFIRMATION: 1, ORDER: 1 };
+  function tkv(en, ar, v) {
+    if (v === '' || v === null || v === undefined) return '';
+    return '<div class="tr-kv"><span>' + esc(en) + (ar ? '<small dir="rtl" lang="ar">' + esc(ar) + '</small>' : '') + '</span><span dir="auto">' + esc(v) + '</span></div>';
+  }
+  function thermalDoc(d) {
+    var club = d.method === 'CARREFOUR_CLUB_CREDIT';
+    var place = [d.vendor || d.vendorName, d.branch || d.branchName].filter(Boolean).join(' – ');
+    var title, titleAr, rows, amountLabel, amountLabelAr, amount, method, note = '', noteAr = '', sign = false;
+    if (d.type === 'QM_VOUCHER') {
+      title = 'Qatar Mobile Trade-In Voucher'; titleAr = 'قسيمة استبدال قطر موبايل';
+      rows = tkv('Voucher no.', 'رقم القسيمة', d.number) + tkv('Issued', 'تاريخ الإصدار', d.issuedDay || d.issuedDate) + tkv('Valid until', 'صالحة حتى', d.expiresDate || 'No expiry') +
+        tkv('Trade-in', 'رقم الاستبدال', d.tradeInId) + tkv('Branch', 'الفرع', place) + '<hr>' +
+        tkv('Customer', 'العميل', d.customerName) + tkv('Mobile', 'الجوال', d.customerMobile) + tkv('Device', 'الجهاز', d.device);
+      amountLabel = 'Voucher value'; amountLabelAr = 'قيمة القسيمة'; amount = d.amount; method = 'Qatar Mobile voucher · قسيمة قطر موبايل';
+      note = 'Redeemable at Qatar Mobile branches only. One use; no change given; not exchangeable for cash.';
+      noteAr = 'تُستبدل لدى فروع قطر موبايل فقط، لمرة واحدة، ولا يُرد الباقي، ولا تُستبدل نقدًا.';
+    } else if (d.type === 'CASH_RECEIPT') {
+      title = 'Cash Payment Receipt'; titleAr = 'إيصال دفع نقدي';
+      rows = tkv('Receipt no.', 'رقم الإيصال', d.number) + tkv('Date', 'التاريخ', d.issuedDate) + tkv('Trade-in', 'رقم الاستبدال', d.tradeInId) + tkv('Branch', 'الفرع', place) + '<hr>' +
+        tkv('Customer', 'العميل', d.customerName) + tkv('Mobile', 'الجوال', d.customerMobile) + tkv('Device', 'الجهاز', d.device) + tkv(d.identifierLabel || 'IMEI', '', d.imei);
+      amountLabel = 'Cash paid'; amountLabelAr = 'المبلغ المدفوع نقدًا'; amount = d.amount; method = 'Cash · نقدًا'; sign = true;
+    } else if (d.type === 'EXTERNAL_CONFIRMATION') {
+      var payer = d.vendor || 'the partner';
+      title = club ? 'Carrefour MY CLUB Credit Receipt' : 'Voucher Confirmation';
+      titleAr = club ? 'إيصال رصيد كارفور ماي كلوب' : 'تأكيد إصدار القسيمة';
+      rows = tkv(club ? 'Carrefour ref.' : 'Partner ref.', club ? 'مرجع كارفور' : 'مرجع الشريك', d.externalReference || d.number) + tkv('Date', 'التاريخ', d.issuedDate) + tkv('Trade-in', 'رقم الاستبدال', d.tradeInId) +
+        tkv('Paid by', 'الجهة الدافعة', place) + '<hr>' +
+        tkv('Customer', 'العميل', d.customerName) + tkv('Mobile', 'الجوال', d.customerMobile) + tkv('Device', 'الجهاز', d.device) + tkv(d.identifierLabel || 'IMEI', '', d.imei);
+      amountLabel = club ? 'Amount credited' : 'Voucher value'; amountLabelAr = club ? 'المبلغ المضاف' : 'قيمة القسيمة'; amount = d.amount;
+      method = club ? 'Carrefour MY CLUB credit · رصيد كارفور ماي كلوب' : (d.methodLabel || 'Partner voucher') + (d.methodLabelAr ? ' · ' + d.methodLabelAr : '');
+      note = club ? 'Carrefour added this credit to the Carrefour MY CLUB account of the registered mobile number. For any question about the credit, please contact Carrefour.'
+        : payer + ' issued this voucher in its own systems. It is not a Qatar Mobile voucher. For any question about it, please contact ' + payer + '.';
+      noteAr = club ? 'أضافت كارفور هذا الرصيد إلى حساب كارفور ماي كلوب المرتبط برقم الجوال المسجل. لأي استفسار عن الرصيد يرجى التواصل مع كارفور.'
+        : 'أصدر ' + payer + ' هذه القسيمة في أنظمته، وهي ليست قسيمة قطر موبايل. لأي استفسار يرجى التواصل مع ' + payer + '.';
+    } else {
+      title = 'Trade-In Order'; titleAr = 'طلب استبدال';
+      rows = tkv('Order', 'رقم الطلب', d.tradeInId) + tkv('Status', 'الحالة', d.statusLabel) + tkv('Branch', 'الفرع', place) + '<hr>' +
+        tkv('Customer', 'العميل', d.customerName) + tkv('Mobile', 'الجوال', d.customerPhone) + tkv('Device', 'الجهاز', d.device) + tkv(d.identifierLabel || 'IMEI', '', d.imei) +
+        tkv('Grade', 'التصنيف', (d.evaluation && d.evaluation.grade) || d.grade) + tkv('Payout', 'طريقة الاستلام', d.payoutMethodLabel);
+      amountLabel = 'Approved trade-in value'; amountLabelAr = 'القيمة المعتمدة'; amount = d.approvedValue;
+      method = d.approvalStatus || '';
+    }
+    var url = verifyUrl(d.verifyPath);
+    var qr = qrSvg(url, 30);
+    var terms = window.QM_TERMS ? '<div class="tr-terms"><b>Terms and conditions · الشروط والأحكام</b><ol>' + QM_TERMS.en.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
+      '<ol dir="rtl" lang="ar">' + QM_TERMS.ar.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
+      '<div>Accepted by the customer in the app (v' + esc(QM_TERMS.version) + ').</div></div>' : '';
+    var body = '<div class="tr-brand">' + logoMark(9) + wordmark(5.6) + '</div>' +
+      '<div class="tr-title">' + esc(title) + '</div><div class="tr-title" dir="rtl" lang="ar">' + esc(titleAr) + '</div>' +
+      (d.status === 'VOIDED' ? '<div class="tr-box">CANCELLED · ملغاة</div>' : '') +
+      rows + '<hr>' +
+      '<div class="tr-sub">' + esc(amountLabel) + ' · <span dir="rtl" lang="ar">' + esc(amountLabelAr) + '</span></div>' +
+      '<div class="tr-amt">' + esc(qar(amount, d.currency)) + '</div>' + (method ? '<div class="tr-sub">' + esc(method) + '</div>' : '') +
+      (note ? '<hr><div class="tr-note">' + esc(note) + '</div><div class="tr-note" dir="rtl" lang="ar">' + esc(noteAr) + '</div>' : '') +
+      (sign ? '<div class="tr-sign"><div><span></span>Customer · العميل</div><div><span></span>Employee · الموظف</div></div>' : '') +
+      (qr ? '<hr><div class="tr-qr">' + qr + '<div class="tr-cap">Scan to verify · <span dir="rtl" lang="ar">امسح للتحقق</span></div><div class="tr-url">' + esc(url.replace(/^https?:\/\//, '')) + '</div></div>' : '') +
+      (terms ? '<hr>' + terms : '') +
+      '<hr><div class="tr-foot">Recorded through the Qatar Mobile Trade-In platform<br>Printed ' + esc(now()) + ' (Qatar time)</div>';
+    return '<div class="qmdoc-page thermal"><div class="qd-inner">' + body + '</div></div>';
+  }
+  function thermalHtml(docs) {
+    return docs.filter(function (d) { return THERMAL_TYPES[d.type]; }).map(thermalDoc).join('');
   }
 
   /* ------------------------------------------------------------- styles */
@@ -360,6 +445,20 @@
     '.qv-redeemed{background:#E4F7FC;color:#0E7C93;font-weight:700;text-align:center;padding:2mm}',
     '[dir=rtl],[lang=ar],[dir=rtl] *,[lang=ar] *{letter-spacing:0!important;text-transform:none!important}.qv-terms{display:grid;grid-template-columns:1fr;gap:8mm;margin-top:7mm;font-size:8.5pt}.qv-terms h4{margin:0 0 2mm;color:#0E7C93;font-size:9pt;text-transform:uppercase;letter-spacing:.6px}.qv-terms ol{margin:0;padding-inline-start:5mm}.qv-terms li{margin-bottom:1mm}',
     '.qv-fine{margin-top:6mm;font-size:7.8pt;color:#8A94A6}',
+    /* terms page */
+    '.qd-terms{font-size:8.6pt;line-height:1.5}.qd-terms-t{font-size:11pt;font-weight:700;color:#0E7C93;margin:2mm 0 3mm}.qd-terms ol{margin:0 0 5mm;padding-inline-start:6mm}.qd-terms li{margin-bottom:1.6mm}' +
+    '.qd-terms-a{border:1px solid #B7E9F5;background:#E4F7FC;color:#0E5566;border-radius:2.5mm;padding:3mm 4mm;font-weight:600}',
+    /* 80 mm thermal */
+    '.qmdoc-page.thermal{width:80mm;min-height:0;font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:#000;font-size:8.5pt;line-height:1.45}' +
+    '.qmdoc-page.thermal .qd-inner{padding:4mm 4mm 6mm}.qmdoc-page.thermal hr{border:0;border-top:1px dashed #000;margin:2.5mm 0}' +
+    '.tr-brand{display:flex;align-items:center;justify-content:center;gap:2mm;margin-bottom:2mm}.tr-brand img{filter:brightness(0)}' +
+    '.tr-title{text-align:center;font-weight:800;font-size:11pt;line-height:1.25}.tr-box{border:1.5px solid #000;text-align:center;font-weight:800;margin:2mm 0;padding:1mm}' +
+    '.tr-kv{display:flex;justify-content:space-between;gap:2mm}.tr-kv span:first-child{white-space:nowrap}.tr-kv span:first-child small{display:block;font-size:7.5pt;text-align:left}.tr-kv span:last-child{text-align:end;font-weight:700;word-break:break-word}' +
+    '.tr-sub{text-align:center}.tr-amt{text-align:center;font-size:19pt;font-weight:900;margin:1.5mm 0 .5mm}.tr-note{font-size:8pt;margin:1mm 0}' +
+    '.tr-qr{display:flex;flex-direction:column;align-items:center}.tr-qr .qd-qr{border:0;padding:0}.tr-cap{font-weight:700;margin-top:1.2mm}.tr-url{font-size:7pt;word-break:break-all;text-align:center}' +
+    '.tr-terms{font-size:6.6pt;line-height:1.35}.tr-terms ol{margin:.8mm 0 1.5mm;padding-inline-start:4mm}.tr-terms li{margin-bottom:.4mm}' +
+    '.tr-sign{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin-top:6mm;font-size:7.5pt}.tr-sign span{display:block;border-bottom:1px solid #000;height:9mm;margin-bottom:1mm}' +
+    '.tr-foot{text-align:center;font-size:7pt}',
     /* print: only the document pages, never the app behind them */
     '@page{size:A4;margin:0}',
     '@media print{html,body.qmdoc-printing{margin:0!important;padding:0!important;background:#fff!important;height:auto!important;min-height:0!important;overflow:visible!important}' +
@@ -367,6 +466,7 @@
       'body.qmdoc-printing #qmdoc-overlay .qmdoc-bar{display:none!important}body.qmdoc-printing #qmdoc-overlay .qmdoc-scroll{overflow:visible!important;padding:0!important;flex:none}body.qmdoc-printing #qmdoc-overlay .qmdoc-root{display:block!important;gap:0}' +
       'body.qmdoc-printing .qmdoc-page{box-shadow:none;margin:0;break-after:page;min-height:0;height:296.5mm;overflow:hidden}body.qmdoc-printing .qmdoc-page.landscape{height:209.5mm}' +
       'body.qmdoc-printing .qmdoc-page.flow{height:auto;overflow:visible}' +
+      'body.qmdoc-printing .qmdoc-page.thermal{width:80mm;height:auto;overflow:visible}' +
       'body.qmdoc-printing .qmdoc-page:last-child{break-after:auto}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}',
     '@media print and (orientation:landscape){}'
   ].join('\n');
@@ -397,7 +497,8 @@
     if (!pg) { pg = document.createElement('style'); pg.id = 'qmdoc-pagecss'; document.head.appendChild(pg); }
     // A document that runs over several pages gets page margins, so every continued page has its own white border.
     var flow = root.getAttribute('data-flow') === '1';
-    pg.textContent = '@page{size:A4 ' + (land ? 'landscape' : 'portrait') + ';margin:' + (flow ? '12mm 0 14mm' : '0') + '}';
+    pg.textContent = root.getAttribute('data-thermal') === '1' ? '@page{size:80mm auto;margin:0}'
+      : '@page{size:A4 ' + (land ? 'landscape' : 'portrait') + ';margin:' + (flow ? '12mm 0 14mm' : '0') + '}';
     document.body.classList.add('qmdoc-printing');
     var done = function () { document.body.classList.remove('qmdoc-printing'); window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
@@ -534,7 +635,21 @@
       var bPrint = document.createElement('button'); bPrint.className = 'pri'; bPrint.textContent = 'Print'; bPrint.onclick = print; bPrint.setAttribute('data-qm', 'doc-print');
       var bPdf = document.createElement('button'); bPdf.textContent = 'Download PDF'; bPdf.onclick = function () { pdf(opts.fileName); }; bPdf.setAttribute('data-qm', 'doc-pdf');
       var bClose = document.createElement('button'); bClose.textContent = 'Close'; bClose.onclick = close; bClose.setAttribute('data-qm', 'doc-close');
-      bar.appendChild(ttl); bar.appendChild(bPrint); bar.appendChild(bPdf); bar.appendChild(bClose);
+      // Receipts print on the 80 mm thermal printer too (owner request 2026-12-14): one toggle, the same Print button.
+      var canThermal = docs.some(function (d) { return THERMAL_TYPES[d.type]; });
+      var bThermal = null;
+      if (canThermal) {
+        bThermal = document.createElement('button'); bThermal.textContent = 'Thermal 80 mm'; bThermal.setAttribute('data-qm', 'doc-thermal');
+        bThermal.onclick = function () {
+          var on = root.getAttribute('data-thermal') !== '1';
+          root.setAttribute('data-thermal', on ? '1' : '0');
+          root.innerHTML = on ? thermalHtml(docs) : html(docs);
+          bThermal.textContent = on ? 'A4 layout' : 'Thermal 80 mm';
+          bPdf.style.display = on ? 'none' : '';
+          if (!on) fitTables(root);
+        };
+      }
+      bar.appendChild(ttl); if (bThermal) bar.appendChild(bThermal); bar.appendChild(bPrint); bar.appendChild(bPdf); bar.appendChild(bClose);
       var sc = document.createElement('div'); sc.className = 'qmdoc-scroll';
       var root = document.createElement('div'); root.className = 'qmdoc-root';
       root.setAttribute('data-landscape', landscapeOnly(docs) ? '1' : '0');
@@ -544,11 +659,12 @@
       document.body.appendChild(o);
       fitTables(root);
       document.addEventListener('keydown', function onKey(e) { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onKey); } });
+      if (opts.thermal && bThermal) bThermal.onclick();
       if (opts.autoPrint) print();
-      if (opts.autoPdf) pdf(opts.fileName);
+      if (opts.autoPdf && !opts.thermal) pdf(opts.fileName);
       return o;
     });
   }
 
-  window.QMDocs = { open: open, close: close, print: print, pdf: pdf, html: html, ensureCss: ensureCss, loadQr: function () { return loadScript(VENDOR.qr); } };
+  window.QMDocs = { open: open, close: close, print: print, pdf: pdf, html: html, thermalHtml: thermalHtml, ensureCss: ensureCss, loadQr: function () { return loadScript(VENDOR.qr); } };
 })();

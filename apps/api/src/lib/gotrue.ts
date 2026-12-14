@@ -38,6 +38,8 @@ export interface AuthGateway {
 
   /* ---- staff email + password (STAFF_SIGN_IN=password) ---- */
   passwordLogin(email: string, password: string, clientIp?: string): Promise<({ ok: true } & AuthSession) | GatewayError>;
+  /** Customers (CUSTOMER_SIGN_IN=password): mobile number + password on the customer's own (phone) Auth user. */
+  passwordLoginPhone(phoneE164: string, password: string, clientIp?: string): Promise<({ ok: true } & AuthSession) | GatewayError>;
   /** Supabase Auth e-mails a reset code (the "Reset password" template must contain {{ .Token }}). */
   sendRecovery(email: string, clientIp?: string): Promise<{ ok: true } | GatewayError>;
   verifyRecovery(email: string, code: string, clientIp?: string): Promise<({ ok: true } & AuthSession) | GatewayError>;
@@ -181,6 +183,10 @@ export class GoTrueGateway implements AuthGateway {
     return GoTrueGateway.sessionOrErr(await this.call('/token?grant_type=password', { email, password }, undefined, { clientIp }));
   }
 
+  async passwordLoginPhone(phone: string, password: string, clientIp?: string) {
+    return GoTrueGateway.sessionOrErr(await this.call('/token?grant_type=password', { phone: phone.replace(/^\+/, ''), password }, undefined, { clientIp }));
+  }
+
   async sendRecovery(email: string, clientIp?: string) {
     return GoTrueGateway.okOrErr(await this.call('/recover', { email }, undefined, { clientIp }));
   }
@@ -230,6 +236,7 @@ export class UnavailableGateway implements AuthGateway {
   async refresh() { return UNAVAILABLE; }
   async logout() { return { ok: false }; }
   async passwordLogin() { return UNAVAILABLE; }
+  async passwordLoginPhone() { return UNAVAILABLE; }
   async sendRecovery() { return UNAVAILABLE; }
   async verifyRecovery() { return UNAVAILABLE; }
   async setPassword() { return UNAVAILABLE; }

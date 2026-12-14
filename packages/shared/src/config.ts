@@ -118,6 +118,14 @@ const EnvSchema = z.object({
    * STAFF_MFA_ROLES (SUPER_ADMIN) still need the authenticator app after EITHER method.
    */
   STAFF_SIGN_IN: z.enum(['password', 'phone', 'both']).optional(),
+  /**
+   * How CUSTOMERS sign in (owner decision 2026-12-14): "password" — mobile number (or the optional email)
+   * and a password; the SMS code is sent only to verify the number when the account is created and to set
+   * or reset the password. "code" — the 3.1 SMS code at every sign-in. Unset = password in
+   * staging/production, code in development/test.
+   */
+  CUSTOMER_SIGN_IN: z.enum(['password', 'code']).optional(),
+  CUSTOMER_PASSWORD_MIN_LENGTH: boundedInt(8, 6, 64),
   STAFF_PASSWORD_MIN_LENGTH: boundedInt(12, 8, 64),
   /** Wrong passwords per staff email in 15 minutes before sign-in is paused for that email. */
   STAFF_LOGIN_MAX_FAILURES: boundedInt(5, 3, 20),
@@ -151,7 +159,7 @@ const EnvSchema = z.object({
 
 export type Env = z.infer<typeof EnvSchema>;
 
-export interface AppConfig extends Omit<Env, 'IDEMPOTENCY_KEY_REQUIRED' | 'STAFF_SIGN_IN' | 'SUPABASE_AUTH_FORWARD_CLIENT_IP' | 'AUTH_SESSION_CHECK' | 'STAFF_MFA_ROLES'> {
+export interface AppConfig extends Omit<Env, 'IDEMPOTENCY_KEY_REQUIRED' | 'STAFF_SIGN_IN' | 'CUSTOMER_SIGN_IN' | 'SUPABASE_AUTH_FORWARD_CLIENT_IP' | 'AUTH_SESSION_CHECK' | 'STAFF_MFA_ROLES'> {
   AUTH_SESSION_CHECK: boolean;
   STAFF_MFA_ROLES: string[];
   /** Graph credentials + hook secret present: staff reset codes can be e-mailed. */
@@ -160,6 +168,7 @@ export interface AppConfig extends Omit<Env, 'IDEMPOTENCY_KEY_REQUIRED' | 'STAFF
   SUPABASE_AUTH_FORWARD_CLIENT_IP: boolean;
   IDEMPOTENCY_KEY_REQUIRED: boolean;
   STAFF_SIGN_IN: 'password' | 'phone' | 'both';
+  CUSTOMER_SIGN_IN: 'password' | 'code';
   /** production OR staging: the strict, production-style rules apply. */
   isProductionLike: boolean;
   isProduction: boolean;
@@ -281,6 +290,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ...e,
     IDEMPOTENCY_KEY_REQUIRED: idempotencyRequired,
     STAFF_SIGN_IN: staffSignIn,
+    CUSTOMER_SIGN_IN: e.CUSTOMER_SIGN_IN ?? (isProductionLike ? 'password' : 'code'),
     SUPABASE_AUTH_FORWARD_CLIENT_IP: e.SUPABASE_AUTH_FORWARD_CLIENT_IP ?? false,
     AUTH_SESSION_CHECK: sessionCheck,
     STAFF_MFA_ROLES: mfaRoles,

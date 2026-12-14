@@ -35,7 +35,7 @@ describe.skipIf(!HAS_DB)('partner-paid payout: customer notice and SMS', () => {
   }
   const phoneOf = async (id: string) => String((await t.deps.pool.query('select customer_phone from public.trade_ins where id = $1', [id])).rows[0].customer_phone);
 
-  it('Carrefour CLUB credit: the notification says Carrefour paid, carries no internal number, and one SMS goes out after commit', async () => {
+  it('Carrefour MY CLUB credit: the notification says Carrefour paid, carries no internal number, and one SMS goes out after commit', async () => {
     const id = await handedOver('CARREFOUR_CLUB_CREDIT');
     const before = t.sms.texts.length;
     await ok(t.call('vendor.issuePayout', crfStaff, { tradeInId: id, externalReference: 'CLUB-779004' }, idemKey()));
@@ -43,11 +43,11 @@ describe.skipIf(!HAS_DB)('partner-paid payout: customer notice and SMS', () => {
 
     const n = (await t.deps.pool.query(`select title, message, action_payload from public.notifications where action_type = 'PAYOUT_ACK' and entity_id = $1`, [id])).rows[0];
     const voucherNo = String((await t.deps.pool.query('select voucher_number from public.vouchers where trade_in_id = $1', [id])).rows[0].voucher_number);
-    expect(n.title).toMatch(/^Carrefour added .+ to your Carrefour CLUB account$/);
+    expect(n.title).toMatch(/^Carrefour added .+ to your Carrefour MY CLUB account$/);
     expect(n.message).toContain('CLUB-779004');
     expect(n.message).not.toContain(voucherNo);
     expect(n.action_payload).toMatchObject({ partnerPaid: true });
-    expect(String(n.action_payload.titleAr)).toContain('كارفور كلوب');
+    expect(String(n.action_payload.titleAr)).toContain('كارفور ماي كلوب');
     expect(String(n.action_payload.note)).toContain('contact Carrefour');
 
     const sent = t.sms.texts.slice(before);

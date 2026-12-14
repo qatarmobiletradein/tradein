@@ -37,7 +37,7 @@ async function main() {
   const t = await createTestApp({ CORS_ALLOWED_ORIGINS: webOrigin, STAFF_SIGN_IN: 'phone' });
   await t.app.listen({ host: '127.0.0.1', port: 0 });
   const apiBase = `http://127.0.0.1:${(t.app.server.address() as AddressInfo).port}`;
-  execFileSync('node', ['apps/web/build.mjs'], { env: { ...process.env, QM_API_BASE: apiBase, QM_TRANSPORT: 'railway', QM_ENVIRONMENT_LABEL: 'TEST', QM_STAFF_SIGN_IN: 'phone' }, stdio: 'pipe' });
+  execFileSync('node', ['apps/web/build.mjs'], { env: { ...process.env, QM_API_BASE: apiBase, QM_TRANSPORT: 'railway', QM_ENVIRONMENT_LABEL: 'TEST', QM_STAFF_SIGN_IN: 'phone', QM_CUSTOMER_SIGN_IN: 'code' }, stdio: 'pipe' });
   const page = readFileSync('dist/web/index.html');
   web.on('request', (req, res) => {
     const m = /^\/vendor\/([a-z0-9.-]+\.min\.js)$/.exec(req.url ?? '');

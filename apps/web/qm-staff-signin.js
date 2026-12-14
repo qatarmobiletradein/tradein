@@ -225,7 +225,7 @@
     var submit = QM.el('button', 'btn block', 'Sign in');
     host.appendChild(submit);
     host.appendChild(linkRow('Set or reset password', function () { renderResetRequest(host, footer, email.value.trim()); }));
-    host.appendChild(linkRow('Back to mobile number sign-in', function () { window.buildAuthScreen(); }));
+    host.appendChild(linkRow(cfg.customerSignIn === 'password' ? 'Back to customer sign-in' : 'Back to mobile number sign-in', function () { window.buildAuthScreen(); }));
 
     function go() {
       var e = email.value.trim();

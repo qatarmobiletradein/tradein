@@ -18,7 +18,7 @@ import { authOptions } from '../lib/auth-options.js';
 import type pg from 'pg';
 import { createHash } from 'node:crypto';
 import { advisoryXactLock, withTransaction } from '../../../../packages/database/src/db.js';
-import { ACTIONS, CURRENCY, PLATFORM_NAME, APP_VERSION, ROLE_HOME, ROLE_LABELS } from '../../../../packages/domain/src/constants.js';
+import { ACTIONS, CURRENCY, PLATFORM_NAME, APP_VERSION, ROLE_HOME, ROLE_LABELS, TERMS_VERSION } from '../../../../packages/domain/src/constants.js';
 import { REFUSAL_MESSAGES, resolvePrincipal, type Principal } from '../../../../packages/auth/src/principal.js';
 import { AppError, fail } from '../../../../packages/shared/src/errors.js';
 import { formatPhone, maskPhone, normalizeEmail, normalizePhone, trim } from '../../../../packages/shared/src/text.js';
@@ -29,6 +29,7 @@ import { nextId } from '../lib/ids.js';
 import { emit } from '../lib/notify.js';
 import { purposeFor, takeTestCode } from '../lib/otp.js';
 import { mfaPendingReply } from './mfa.js';
+import { customerPasswordProblem } from './customer-auth.js';
 
 const INVALID_PHONE = 'Enter a valid Qatar mobile number.';
 
@@ -172,7 +173,7 @@ async function reserveAttempt(deps: Deps, phone: string): Promise<{ id: number; 
 }
 
 /** Verify through Supabase Auth with the attempt limit applied; throws the 3.1 sentences on failure. */
-async function verifyWithLimit(deps: Deps, meta: RequestMeta, phone: string, code: string, purpose: 'LOGIN' | 'REGISTER') {
+export async function verifyWithLimit(deps: Deps, meta: RequestMeta, phone: string, code: string, purpose: 'LOGIN' | 'REGISTER') {
   const slot = await reserveAttempt(deps, phone);
   const v = await deps.authGateway.verifyOtp(phone, code, meta.ip);
   if (v.ok) {
@@ -208,6 +209,11 @@ export async function authVerify(deps: Deps, meta: RequestMeta, p: { phone?: str
       throw fail(REFUSAL_MESSAGES[r.reason] ?? 'This account is not active.');
     }
     const pr = r.principal;
+    if (pr.principalType === 'CUSTOMER' && deps.config.CUSTOMER_SIGN_IN === 'password') {
+      // Customers sign in with a password now (owner decision 2026-12-14); a code alone is no sign-in.
+      await deps.authGateway.logout(v.accessToken, 'local').catch(() => undefined);
+      throw fail('Customers now sign in with their mobile number and password. Choose “First time, or forgot your password?” to set one.', { usePassword: true });
+    }
     if (r.linked) {
       await writeAudit(tx, pr, meta, ACTIONS.PROFILE_LINKED, pr.principalType, pr.principalId, { details: { phone: maskPhone(phone) } });
     }
@@ -225,6 +231,7 @@ export async function authVerify(deps: Deps, meta: RequestMeta, p: { phone?: str
 /** apiAuthRegister_: stage 1 (no code) sends; stage 2 (code) creates. */
 export async function authRegister(deps: Deps, meta: RequestMeta, p: {
   phone?: string; fullName?: string; accountType?: string; email?: string; notes?: string; code?: string;
+  password?: string; acceptTerms?: boolean; termsVersion?: string;
 }) {
   const phone = normalizePhone(p.phone);
   if (!phone) throw fail(INVALID_PHONE);
@@ -239,6 +246,16 @@ export async function authRegister(deps: Deps, meta: RequestMeta, p: {
     if (staffEmail && await staffEmailTaken(deps.pool, staffEmail)) throw fail('That email address is already used by a staff account.');
   }
 
+  // Customers (CUSTOMER_SIGN_IN=password): a password and the terms and conditions, checked BEFORE a code is sent.
+  const customerPassword = !wantsStaff && deps.config.CUSTOMER_SIGN_IN === 'password';
+  const password = typeof p.password === 'string' ? p.password : '';
+  if (customerPassword) {
+    const problem = customerPasswordProblem(password, deps.config.CUSTOMER_PASSWORD_MIN_LENGTH);
+    if (problem) throw fail(problem);
+    if (p.acceptTerms !== true) throw fail('Please read and accept the terms and conditions to create your account.');
+  }
+  if (trim(p.email) && !normalizeEmail(p.email)) throw fail('Enter a valid email address.');
+
   if (!trim(p.code)) {
     await waitBeforeSend(deps, phone);
     const sent = await deps.authGateway.sendOtp(phone, true, meta.ip);
@@ -252,7 +269,17 @@ export async function authRegister(deps: Deps, meta: RequestMeta, p: {
   const claims = await deps.verifyToken(v.accessToken);
   if (!claims) throw new AppError('UNAVAILABLE', 'Sign-in is temporarily unavailable. Please try again later.');
 
-  const email = (wantsStaff ? staffEmail : '') || trim(p.email) || null;
+  const email = (wantsStaff ? staffEmail : '') || normalizeEmail(p.email) || null;
+  if (customerPassword) {
+    // The number is proved: the customer's Auth user gets the chosen password before the profile exists,
+    // so a failure leaves nothing half-made (the person simply registers again).
+    const set = await deps.authGateway.setPassword(v.accessToken, password);
+    if (!set.ok && !(set.status === 422 && /same_password/i.test(set.code))) {
+      await deps.authGateway.logout(v.accessToken, 'local').catch(() => undefined);
+      if (set.status === 422 && /weak_password/i.test(set.code)) throw fail(`That password is too weak or too common. ${customerPasswordProblem('', deps.config.CUSTOMER_PASSWORD_MIN_LENGTH)}`);
+      throw new AppError('UNAVAILABLE', 'Sign-in is temporarily unavailable. Please try again later.');
+    }
+  }
   return withTransaction(deps.pool, async (tx) => {
     // Two tabs racing to here: one lock per number, then re-check.
     await advisoryXactLock(tx, `qm.register:${phone}`);
@@ -283,6 +310,9 @@ export async function authRegister(deps: Deps, meta: RequestMeta, p: {
       vendorId: '', branchId: '', isPlatform: false, isVendorScoped: false,
     };
     await writeAudit(tx, pr, meta, ACTIONS.CUSTOMER_REGISTERED, 'CUSTOMER', custId, { details: { phone: maskPhone(phone) } });
+    if (p.acceptTerms === true) {
+      await writeAudit(tx, pr, meta, ACTIONS.TERMS_ACCEPTED, 'CUSTOMER', custId, { details: { version: TERMS_VERSION, at: 'registration' } });
+    }
     return { ...sessionReply(pr, v), portal: 'customer' };
   });
 }

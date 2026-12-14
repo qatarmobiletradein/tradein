@@ -21,7 +21,7 @@ export const empty = z.object({}).passthrough().transform(() => ({}));
 
 export const S = {
   tradeInId: z.object({ tradeInId: id }),
-  acceptOffer: z.object({ tradeInId: id, payoutMethod: optText(30) }),
+  acceptOffer: z.object({ tradeInId: id, payoutMethod: optText(30), termsAccepted: z.boolean().optional(), termsVersion: optText(20) }),
   estimate: z.object({ variantId: id, vendorId: optId, conditionAnswers: answersRecord }),
   submitTradeIn: z.object({
     // colorId: null when the model has no colours (laptops, earbuds, consoles) or the customer is not sure.
@@ -72,9 +72,14 @@ export const S = {
   authVerify: z.object({ phone, code: text(12) }),
   authRegister: z.object({
     phone, fullName: optText(120), accountType: optText(20), email: optText(200), notes: optText(500), code: optText(12),
+    password: z.string().max(256).optional(), acceptTerms: z.boolean().optional(), termsVersion: optText(20),
   }),
   authRefresh: z.object({ refreshToken: text(4096) }),
   // Staff email + password (STAFF_SIGN_IN=password). Passwords are length-bounded here and checked by the service.
+  // Customers: mobile number (or the optional email) + password (CUSTOMER_SIGN_IN=password).
+  customerLogin: z.object({ identifier: text(254), password: z.string().min(1).max(256) }),
+  customerResetStart: z.object({ phone }),
+  customerResetFinish: z.object({ phone, code: text(12), password: z.string().min(1).max(256) }),
   staffLogin: z.object({ email: text(254), password: z.string().min(1).max(256) }),
   staffResetStart: z.object({ email: text(254) }),
   staffResetFinish: z.object({ email: text(254), code: text(12), password: z.string().min(1).max(256) }),
