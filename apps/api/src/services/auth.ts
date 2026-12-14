@@ -333,6 +333,11 @@ export async function meContext(pool: pg.Pool | pg.PoolClient, p: Principal) {
     phone: formatPhone(p.phone), portal: ROLE_HOME[p.role] ?? 'customer', platform: PLATFORM_NAME, currency: CURRENCY,
     isPlatform: p.isPlatform, version: APP_VERSION, versionLabel: APP_VERSION, principalId: p.principalId,
   };
+  // The person's saved email (optional for customers), so the profile form shows what was saved.
+  const em = p.principalType === 'CUSTOMER'
+    ? (await pool.query<{ email: string | null }>('select email from public.customers where id = $1', [p.principalId])).rows[0]
+    : (await pool.query<{ email: string | null }>('select email from public.app_users where id = $1', [p.principalId])).rows[0];
+  out.email = em?.email ?? '';
   if (p.vendorId) {
     const v = (await pool.query<{ id: string; name: string; code: string }>('select id, name, code from public.vendors where id = $1', [p.vendorId])).rows[0];
     out.vendor = v ? { vendorId: v.id, name: v.name, code: v.code } : null;

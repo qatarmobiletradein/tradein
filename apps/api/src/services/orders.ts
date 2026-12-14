@@ -407,8 +407,16 @@ async function payoutDocument(ctx: Ctx, t: Joined, forCustomer: boolean) {
       redeemedBranch: (await L.branch(v.redeemed_branch_id))?.name ?? '', terms: QM_VOUCHER_TERMS, termsAr: QM_VOUCHER_TERMS_AR,
     });
   }
+  if (forCustomer) {
+    // The customer's receipt: no staff id; for a partner-paid payout (Carrefour) the reference the
+    // customer can quote to Carrefour, not Qatar Mobile's internal number.
+    doc.employeeId = '';
+    if (info.mobileIsAccount) doc.number = v.external_reference || t.id;
+  }
   if (info.mobileIsAccount) {
-    doc.disclaimer = `This is a confirmation that ${vendor?.name ?? 'the vendor'} issued ${info.label.toLowerCase()} outside the Qatar Mobile system against the customer's registered mobile number. It is not a Qatar Mobile voucher and cannot be redeemed at Qatar Mobile.`;
+    doc.disclaimer = v.payout_method === 'CARREFOUR_CLUB_CREDIT'
+      ? `${vendor?.name ?? 'Carrefour'} added this credit to the Carrefour CLUB account of the customer's registered mobile number, in its own systems. For any question about the credit, please contact ${vendor?.name ?? 'Carrefour'}.`
+      : `This is a confirmation that ${vendor?.name ?? 'the vendor'} issued ${info.label} outside the Qatar Mobile system against the customer's registered mobile number. It is not a Qatar Mobile voucher and cannot be redeemed at Qatar Mobile.`;
   }
   return doc;
 }

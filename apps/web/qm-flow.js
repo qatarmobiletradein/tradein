@@ -131,4 +131,54 @@
       });
     });
   }
+
+  /* Customer words name the partner and branch, never "the shop" (owner request 2026-12-09). */
+  function placeOf(t) { return [t && t.vendor, t && t.branch].filter(Boolean).join(' \u2013 '); }
+
+  // After sending the request: the server's sentence ("Our inspection team will contact you. You can bring
+  // your device to Carrefour – Villaggio. …") replaces the generic one.
+  if (typeof window.renderSubmitted === 'function') {
+    var baseSubmitted = window.renderSubmitted;
+    window.renderSubmitted = function (host, res) {
+      baseSubmitted(host, res);
+      var p = host.querySelector('.cx-success .cx-soft');
+      if (p && res && res.message) p.textContent = res.message;
+    };
+  }
+  // "Accept this offer?": where to hand the device over, and "trade-in value" (not every partner pays a voucher).
+  if (typeof window.cxAccept === 'function') {
+    var baseAccept = window.cxAccept;
+    window.cxAccept = function (t) {
+      var place = placeOf(t), realModal = QM.modal;
+      QM.modal = function (o) {
+        QM.modal = realModal;
+        if (o && typeof o.body === 'string') o.body = o.body.replace('Hand the device over at the shop to receive your voucher.',
+          'Hand the device over at ' + (place || 'the branch you chose') + ' to receive your trade-in value.');
+        return realModal.apply(QM, arguments);
+      };
+      try { return baseAccept(t); } finally { QM.modal = realModal; }
+    };
+  }
+
+  // Profile: the email field shows the saved email (it used to open empty, so a saved email looked lost),
+  // and a save keeps the session's copy current.
+  if (QM && typeof QM.call === 'function') {
+    var callBefore = QM.call;
+    QM.call = function (action, params) {
+      var pr = callBefore.apply(QM, arguments);
+      if (action === 'customer.updateProfile' && pr && typeof pr.then === 'function') {
+        pr.then(function (res) { if (res && res.ok && res.customer && QM.state.me) QM.state.me.email = res.customer.email || ''; });
+      }
+      return pr;
+    };
+  }
+  function fillProfileEmail(root) {
+    var me = QM.state && QM.state.me; if (!me || !me.email) return;
+    [].forEach.call((root || document).querySelectorAll('.cx-field input[type="email"]'), function (inp) {
+      if (inp.getAttribute('data-qm-filled') || inp.value) return;
+      var lab = inp.parentNode && inp.parentNode.querySelector('label');
+      if (lab && /^Email/i.test(lab.textContent || '')) { inp.value = me.email; inp.setAttribute('data-qm-filled', '1'); }
+    });
+  }
+  if (window.MutationObserver) new MutationObserver(function () { fillProfileEmail(); }).observe(document.body, { childList: true, subtree: true });
 })();

@@ -81,6 +81,8 @@ const EnvSchema = z.object({
   CUSTOM_SMS_URL: z.string().optional(),
   CUSTOM_SMS_KEY: z.string().optional(),
   SMS_SENDER_ID: z.string().optional(),
+  /** The customer portal address put in customer SMS ("confirm receipt at …"). */
+  CUSTOMER_PORTAL_URL: z.string().url().default('https://qmtradein.com'),
 
   OTP_TTL_MINUTES: boundedInt(OTP_DEFAULTS.TTL_MINUTES, 1, 15),
   OTP_MAX_ATTEMPTS: boundedInt(OTP_DEFAULTS.MAX_ATTEMPTS, 1, 10),

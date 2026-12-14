@@ -32,3 +32,30 @@
 /* Colour step: each colour's photo (1200x800 frame) at 3:2, large enough to tell the colours apart. */
 .cx-choice img.qm-colour-img { width: 108px; height: 72px; object-fit: contain; flex: 0 0 auto; }
 @media (max-width: 380px) { .cx-choice img.qm-colour-img { width: 84px; height: 56px; } }
+
+/* Staff sidebar on phones: "Sign out" sat behind the browser's bottom toolbar. Styles.html sizes the
+   drawer with height: 100vh, which mobile browsers measure as if their toolbars were hidden, so the
+   foot of the drawer ran below the visible area. 100dvh follows the area actually visible (100vh stays
+   as the fallback for older browsers), and the foot keeps clear of the home indicator/notch inset
+   (the page sets viewport-fit=cover). (Was PR #1.) */
+.sidebar { height: 100vh; height: 100dvh; }
+.sidebar-foot {
+  padding-bottom: calc(.8rem + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(1rem + env(safe-area-inset-left, 0px));
+}
+
+/* The Qatar Mobile mark and wordmark stand alone (owner request 2026-12-09): the partner's short code
+   ("CAR") is no longer printed under them; the partner's name is already in the sidebar foot. */
+.sidebar-brand .account-code { display: none; }
+
+/* White background across the system (owner request 2026-12-09): staff dashboards and the customer
+   portal. Only the page background changes; --canvas stays as the soft grey used by hover states,
+   pills and disabled fields, and cards keep their border and shadow so they still read on white. */
+html, body { background: var(--surface, #fff); }
+.cx { background: var(--cx-surface, #fff); }
+.cx-foot { background: linear-gradient(to top, #fff 70%, rgba(255, 255, 255, 0)); }
+
+/* Side menu in the new Qatar Mobile identity (owner request 2026-12-09): deep blue #0A1220 instead of the
+   charcoal --navy. Only the menu changes; buttons and figures keep --navy. */
+.sidebar { background: #0A1220; }
+.sidebar .sidebar-brand, .sidebar .sidebar-foot { border-color: rgba(255, 255, 255, .08); }

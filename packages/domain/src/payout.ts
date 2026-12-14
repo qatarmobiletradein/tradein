@@ -106,3 +106,51 @@ export const PAYOUT_ACTIONS = {
   USER_DELETED: 'STAFF_DELETED',
   USER_DELETE_REFUSED: 'STAFF_DELETE_REFUSED',
 } as const;
+
+/**
+ * What the customer is told when a payout is issued (owner decision 2026-12-09, at Carrefour's request:
+ * Carrefour pays the customer in its own systems and Qatar Mobile has no part in handing over the value).
+ * For the partner-paid methods the words say who paid and where to ask, and carry no internal number.
+ * `amount` / `amountAr` are already formatted ("2,000.00 QAR" / "2,000.00 ر.ق").
+ */
+export interface PayoutWords { title: string; titleAr: string; note: string; noteAr: string; sms: string }
+export function payoutWords(method: PayoutMethod, amount: string, amountAr: string, portalUrl: string, reminder = false): PayoutWords {
+  const url = portalUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const pre = reminder ? 'Reminder: ' : '';
+  const preAr = reminder ? 'تذكير: ' : '';
+  const sms = (ar: string, en: string) => `${preAr}${ar} أكّد الاستلام: ${url}\n${pre}${en} Confirm receipt: ${url}`;
+  switch (method) {
+    case 'CARREFOUR_CLUB_CREDIT':
+      return {
+        title: `Carrefour added ${amount} to your Carrefour CLUB account`,
+        titleAr: `أضافت كارفور ${amountAr} إلى حساب كارفور كلوب الخاص بك`,
+        note: 'Paid directly by Carrefour. For any question about the credit, please contact Carrefour.',
+        noteAr: 'تم الصرف مباشرة من كارفور. لأي استفسار عن الرصيد يرجى التواصل مع كارفور.',
+        sms: sms(`أضافت كارفور ${amountAr} إلى حساب كارفور كلوب لرقمك.`, `Carrefour added ${amount} to your Carrefour CLUB account.`),
+      };
+    case 'EXTERNAL_VOUCHER':
+      return {
+        title: `Carrefour issued you a voucher of ${amount}`,
+        titleAr: `أصدرت لك كارفور قسيمة بقيمة ${amountAr}`,
+        note: 'Issued directly by Carrefour. For any question about the voucher, please contact Carrefour.',
+        noteAr: 'صدرت القسيمة مباشرة من كارفور. لأي استفسار عنها يرجى التواصل مع كارفور.',
+        sms: sms(`أصدرت لك كارفور قسيمة بقيمة ${amountAr}.`, `Carrefour issued you a voucher of ${amount}.`),
+      };
+    case 'CASH':
+      return {
+        title: `Cash payment of ${amount}`, titleAr: `دفع نقدي بقيمة ${amountAr}`, note: '', noteAr: '',
+        sms: sms(`تم دفع ${amountAr} نقداً لعملية الاستبدال.`, `Cash payment of ${amount} for your trade-in.`),
+      };
+    case 'QM_VOUCHER':
+      return {
+        title: `Your Qatar Mobile voucher for ${amount} is ready`, titleAr: `قسيمة قطر موبايل بقيمة ${amountAr} جاهزة`, note: '', noteAr: '',
+        sms: sms(`قسيمة قطر موبايل بقيمة ${amountAr} جاهزة.`, `Your Qatar Mobile voucher for ${amount} is ready.`),
+      };
+    default:
+      return {
+        title: `${PAYOUT_INFO[method]?.label ?? 'Payout'} of ${amount} issued`, titleAr: `تم إصدار ${PAYOUT_INFO[method]?.labelAr ?? 'القيمة'} بقيمة ${amountAr}`,
+        note: '', noteAr: '',
+        sms: sms(`تم إصدار قيمة الاستبدال ${amountAr}.`, `Your trade-in value of ${amount} was issued.`),
+      };
+  }
+}

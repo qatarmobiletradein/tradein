@@ -14,7 +14,7 @@
 import { randomBytes } from 'node:crypto';
 import { ACTIONS, CURRENCY, NOTIFY, STATUS } from '../../../../packages/domain/src/constants.js';
 import {
-  ACK_LABEL, PAYOUT_ACTIONS, PAYOUT_INFO, PAYOUT_METHODS, VERIFICATION_LABEL, ackText, isPayoutMethod,
+  ACK_LABEL, PAYOUT_ACTIONS, PAYOUT_INFO, PAYOUT_METHODS, VERIFICATION_LABEL, ackText, isPayoutMethod, payoutWords,
   type AckStatus, type PayoutMethod,
 } from '../../../../packages/domain/src/payout.js';
 import { deny, loadTradeInScoped, isPlatformAdmin } from '../../../../packages/auth/src/authz.js';
@@ -25,10 +25,11 @@ import { formatPhone, isBlank, maskPhone, statusLabel, trim, truthy } from '../.
 import { addDays, fmtDate, fmtDateTime } from '../../../../packages/shared/src/time.js';
 import type { Ctx } from '../context.js';
 import { audit } from '../lib/audit.js';
+import { isTestNumber } from '../lib/otp.js';
 import { nextId } from '../lib/ids.js';
 import { emit, notify } from '../lib/notify.js';
 import { updateById } from './sql.js';
-import { Lookups, deviceLabel, m, type TradeInRow } from './views.js';
+import { Lookups, atPlace, deviceLabel, m, placeOfTradeIn, type TradeInRow } from './views.js';
 import { transition } from './tradeins.js';
 
 const now = (): Date => new Date();
@@ -293,11 +294,18 @@ export async function sendAckNotification(ctx: Ctx, t: PayoutRow, v: VoucherReco
   const L = new Lookups(ctx.db);
   const payload = payloadFor(t, v, (await L.vendor(t.vendor_id))?.name ?? '', (await L.branch(t.branch_id))?.name ?? '');
   const info = PAYOUT_INFO[v.payout_method];
-  const amount = `${formatMoney(toCentsOrNull(v.customer_value) ?? 0)} ${v.currency?.trim() || CURRENCY}`;
-  const title = reminder ? `Please confirm your trade-in value: ${amount}` :
-    v.payout_method === 'CASH' ? `Cash payment of ${amount}` :
-      v.payout_method === 'QM_VOUCHER' ? `Your Qatar Mobile voucher for ${amount} is ready` : `${info.label} of ${amount} issued`;
-  const message = `${t.id} · ${info.label} · ${v.voucher_number}. Please confirm that you received it.`;
+  const ccy = v.currency?.trim() || CURRENCY;
+  const figure = formatMoney(toCentsOrNull(v.customer_value) ?? 0);
+  const amount = `${figure} ${ccy}`;
+  const words = payoutWords(v.payout_method, amount, `${figure} ${ccy === 'QAR' ? 'ر.ق' : ccy}`, ctx.deps.config.CUSTOMER_PORTAL_URL, reminder);
+  const title = reminder ? `Please confirm your trade-in value: ${amount}` : words.title;
+  // Partner-paid (Carrefour): no internal number in the customer's words — Carrefour's own reference, if any.
+  const message = info.mobileIsAccount
+    ? `${t.id} · ${info.label}${v.external_reference ? ' · ' + v.external_reference : ''}. Please confirm that you received it.`
+    : `${t.id} · ${info.label} · ${v.voucher_number}. Please confirm that you received it.`;
+  payload.titleAr = words.titleAr; payload.note = words.note; payload.noteAr = words.noteAr;
+  payload.partnerPaid = !!info.mobileIsAccount;
+  queueCustomerSms(ctx, v.customer_mobile ?? t.customer_phone, words.sms);
   const id = await nextId(ctx.db, 'NTF');
   await ctx.db.query(
     `insert into public.notifications (id, audience_type, audience_id, kind, title, message, entity_type, entity_id, created_by,
@@ -305,6 +313,23 @@ export async function sendAckNotification(ctx: Ctx, t: PayoutRow, v: VoucherReco
      values ($1,'CUSTOMER',$2,$3,$4,$5,'TRADEIN',$6,$7,'PAYOUT_ACK','PENDING',$8, now())`,
     [id, t.customer_id, NOTIFY.VOUCHER_READY, title, message, t.id, ctx.p.principalId || 'system', JSON.stringify(payload)]);
   return id;
+}
+
+/**
+ * Text the customer, after commit, that the payout was issued and needs their confirmation. Only when a
+ * real SMS provider is configured, and never to a test number (non-production numbers whose codes are
+ * shown on screen — no real message goes to them). A failure is logged, never shown: the in-app
+ * notification is the record; the SMS only brings the customer to it.
+ */
+function queueCustomerSms(ctx: Ctx, phone: string | null | undefined, text: string): void {
+  const to = trim(phone);
+  const sms = ctx.deps.sms;
+  if (!ctx.afterCommit || !to || sms.name === 'none' || !sms.configured() || isTestNumber(ctx.deps.config, to)) return;
+  const tradeIn = ctx.rawParams?.tradeInId;
+  ctx.afterCommit.push(async () => {
+    const r = await sms.sendText(to, text);
+    ctx.deps.log.info({ action: ctx.action, tradeInId: tradeIn, to: maskPhone(to), ok: r.ok, status: r.status }, 'customer payout sms');
+  });
 }
 
 /* ===================================================================== customer acknowledgment */
@@ -413,7 +438,7 @@ export async function reportNotReceived(ctx: Ctx, p: { tradeInId: string; notifi
     title: `Payout reported not received: ${t.id}`, message: msg, entityType: 'TRADEIN', entityId: t.id });
   await notify(ctx.db, { audienceType: 'PLATFORM', kind: NOTIFY.COLLECTION_EXCEPTION, title: `Payout issue ${issueId}`, message: msg,
     entityType: 'TRADEIN', entityId: t.id });
-  return { ok: true, tradeInId: t.id, issueId, message: 'Thank you. We have told the shop and Qatar Mobile, and will contact you.' };
+  return { ok: true, tradeInId: t.id, issueId, message: atPlace('Thank you. We have told the shop and Qatar Mobile, and will contact you.', await placeOfTradeIn(ctx.db, t)) };
 }
 
 /* ===================================================================== issues */

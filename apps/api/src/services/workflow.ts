@@ -28,7 +28,7 @@ import { nextId } from '../lib/ids.js';
 import { emit, notify } from '../lib/notify.js';
 import { objectName, validateReceipt } from '../lib/storage.js';
 import { clampLimit, updateById } from './sql.js';
-import { Lookups, adminTradeInView, deviceLabel, m, type TradeInRow } from './views.js';
+import { Lookups, adminTradeInView, atPlace, deviceLabel, m, placeOfTradeIn, type TradeInRow } from './views.js';
 import { transition } from './tradeins.js';
 
 const now = (): Date => new Date();
@@ -125,7 +125,7 @@ export async function decideTradeIn(ctx: Ctx, p: { tradeInId: string; decision?:
   }
   await transition(ctx, t, 'CANCELLED', { owner_decision_note: reason }, ACTIONS.OWNER_REJECTED, { reason, outcome: 'rejected by the owner' });
   await notify(ctx.db, { audienceType: 'CUSTOMER', audienceId: t.customer_id, kind: NOTIFY.OFFER_READY,
-    title: 'We could not confirm an offer', message: 'Please speak to the shop. Your device stays with you.',
+    title: 'We could not confirm an offer', message: atPlace('Please speak to the shop. Your device stays with you.', await placeOfTradeIn(ctx.db, t)),
     entityType: 'TRADEIN', entityId: t.id });
   await notify(ctx.db, { audienceType: 'VENDOR', audienceId: t.vendor_id, branchId: t.branch_id, kind: NOTIFY.OWNER_APPROVED,
     title: `Trade-in ${t.id} rejected`, message: `Rejected by Qatar Mobile: ${reason}`, entityType: 'TRADEIN', entityId: t.id });

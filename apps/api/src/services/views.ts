@@ -133,12 +133,27 @@ export function customerTimelineFor(t: TradeInRow) {
   };
 }
 
+/** "Carrefour – Villaggio" (or whichever part is known). */
+export function placeName(vendor?: string | null, branch?: string | null): string {
+  return [vendor, branch].map((x) => (x ?? '').trim()).filter(Boolean).join(' – ');
+}
+/** The partner and branch of a trade-in, for customer sentences. */
+export async function placeOfTradeIn(db: Queryable, t: { vendor_id: string; branch_id: string | null }): Promise<string> {
+  const r = await db.query<{ vendor: string | null; branch: string | null }>(
+    'select v.name as vendor, b.name as branch from public.vendors v left join public.branches b on b.id = $2 where v.id = $1', [t.vendor_id, t.branch_id]);
+  return placeName(r.rows[0]?.vendor, r.rows[0]?.branch);
+}
+/** Replace "the shop" in a customer sentence with the partner and branch; unchanged when unknown. */
+export function atPlace(text: string, place: string): string {
+  return place ? text.replace(/\bthe shop\b/g, place) : text;
+}
+
 export async function customerTradeInView(db: Queryable, L: Lookups, t: TradeInRow) {
   let text = CUSTOMER_STATUS_TEXT[t.status] ?? { label: statusLabel(t.status), detail: '' };
   if (t.customer_ack_status === 'PENDING' && VOUCHER_DONE.includes(t.status)) {
     text = { label: 'Please confirm receipt', detail: 'Your trade-in value has been issued. Open the notification and confirm that you received it.' };
   } else if (t.customer_ack_status === 'NOT_RECEIVED' && VOUCHER_DONE.includes(t.status)) {
-    text = { label: 'Reported not received', detail: 'You told us you did not receive it. The shop and Qatar Mobile are looking into it.' };
+    text = { label: 'Reported not received', detail: 'You told us you did not receive it. Qatar Mobile and the shop are looking into it.' };
   }
   const view: Record<string, unknown> = {
     tradeInId: t.id, status: t.status, statusLabel: text.label, statusDetail: text.detail,
@@ -153,6 +168,9 @@ export async function customerTradeInView(db: Queryable, L: Lookups, t: TradeInR
   if (b) { view.branch = b.name; view.branchAddress = b.address ?? ''; view.branchPhone = formatPhone(b.contact_phone); }
   const v = await L.vendor(t.vendor_id);
   if (v) view.vendor = v.name;
+  // Customer words never say "the shop": the partner and the branch the customer chose
+  // (owner request 2026-12-09), e.g. "You can bring your device to Carrefour – Villaggio."
+  view.statusDetail = atPlace(String(view.statusDetail ?? ''), placeName(view.vendor as string, view.branch as string));
   // The final figure is shown only once the owner released it (never while it waits for approval).
   if ((m(t.final_customer_value) || t.grade_code) && OFFER_RELEASED_STATUSES.includes(t.status)) {
     view.grade = t.grade_code ?? '';
@@ -166,11 +184,22 @@ export async function customerTradeInView(db: Queryable, L: Lookups, t: TradeInR
     const r = await db.query<{ voucher_number: string; customer_value: string; issued_at: Date; status: string; payout_method: PayoutMethod; external_reference: string | null; redemption_status: string; expires_at: Date | null }>(
       'select voucher_number, customer_value, issued_at, status, payout_method, external_reference, redemption_status, expires_at from public.vouchers where id = $1', [t.voucher_id]);
     const vc = r.rows[0];
-    if (vc && vc.status === 'ISSUED') {
+    if (vc && vc.status === 'ISSUED' && PAYOUT_INFO[vc.payout_method]?.mobileIsAccount) {
+      // Paid by the partner in its own systems (Carrefour CLUB credit / Carrefour voucher, owner decision
+      // 2026-12-09): the customer sees who paid and Carrefour's reference — no Qatar Mobile "voucher" number.
+      const info = PAYOUT_INFO[vc.payout_method];
+      view.payoutMethod = vc.payout_method; view.payoutMethodLabel = info.label;
+      view.partnerPayout = { method: vc.payout_method, label: info.label, labelAr: info.labelAr, paidBy: view.vendor || 'Carrefour',
+        value: m(vc.customer_value), date: fmtDate(vc.issued_at), reference: vc.external_reference ?? '' };
+      view.externalReference = vc.external_reference ?? '';
+      const what = vc.payout_method === 'CARREFOUR_CLUB_CREDIT' ? 'added the value to the Carrefour CLUB account of your registered mobile number'
+        : 'issued you a Carrefour voucher';
+      if (t.customer_ack_status === 'PENDING') view.statusDetail = `${view.vendor || 'Carrefour'} ${what}. Open the notification and confirm that you received it.`;
+      else if (t.customer_ack_status === 'CONFIRMED') view.statusDetail = `${view.vendor || 'Carrefour'} ${what}, and you confirmed receipt.`;
+    } else if (vc && vc.status === 'ISSUED') {
       view.voucherNumber = vc.voucher_number; view.voucherValue = m(vc.customer_value); view.voucherDate = fmtDate(vc.issued_at);
       view.payoutMethod = vc.payout_method; view.payoutMethodLabel = PAYOUT_INFO[vc.payout_method]?.label ?? '';
       if (vc.payout_method === 'QM_VOUCHER') { view.voucherExpires = fmtDate(vc.expires_at); view.voucherRedeemed = vc.redemption_status === 'REDEEMED'; }
-      if (PAYOUT_INFO[vc.payout_method]?.mobileIsAccount) view.externalReference = vc.external_reference ?? '';
     }
   }
   if (t.payout_method && !view.payoutMethod) {
