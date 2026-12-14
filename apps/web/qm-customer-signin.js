@@ -76,12 +76,37 @@
     var msg = QM.el('div');
     host.appendChild(msg);
 
-    var who = QM.input('text', preset || '', '33123456 or name@email.com');
-    who.setAttribute('autocomplete', 'username');
-    who.setAttribute('autocapitalize', 'none');
-    who.setAttribute('spellcheck', 'false');
-    who.setAttribute('data-qm', 'cust-login-id');
-    host.appendChild(QM.field('Mobile number or email', who, 'Qatar mobile number (8 digits), or the email saved on your account.'));
+    // Mobile number and email are two separate fields (owner request 2026-12-14): the mobile field keeps the
+    // +974 prefix and digit-only entry of the sign-in screen; the email field is shown on request.
+    var useEmail = !!(preset && /@/.test(preset));
+    var phoneIn = QM.input('tel', useEmail ? '' : (preset || ''), '3312 3456');
+    phoneIn.setAttribute('inputmode', 'numeric');
+    phoneIn.setAttribute('autocomplete', 'tel');
+    phoneIn.setAttribute('data-qm', 'cust-login-phone');
+    var phoneField = QM.field('Mobile number', phoneIn, 'Qatar numbers only.');
+    var emailIn = QM.input('email', useEmail ? preset : '', 'name@email.com');
+    emailIn.setAttribute('autocomplete', 'email');
+    emailIn.setAttribute('autocapitalize', 'none');
+    emailIn.setAttribute('spellcheck', 'false');
+    emailIn.setAttribute('data-qm', 'cust-login-email');
+    var emailField = QM.field('Email', emailIn, 'The email saved on your account.');
+    host.appendChild(phoneField);
+    host.appendChild(emailField);
+    var switchRow = QM.el('div', 'small');
+    switchRow.style.margin = '-.35rem 0 1rem';
+    var switchLink = QM.el('a', null, '');
+    switchLink.href = '#';
+    switchLink.setAttribute('data-qm', 'cust-login-switch');
+    switchRow.appendChild(switchLink);
+    host.appendChild(switchRow);
+    function showMode() {
+      phoneField.style.display = useEmail ? 'none' : '';
+      emailField.style.display = useEmail ? '' : 'none';
+      switchLink.textContent = useEmail ? 'Sign in with your mobile number instead' : 'Sign in with your email instead';
+    }
+    switchLink.onclick = function (e) { e.preventDefault(); useEmail = !useEmail; showMode(); (useEmail ? emailIn : phoneIn).focus(); };
+    showMode();
+    var who = { get value() { return useEmail ? emailIn.value : phoneIn.value; }, focus: function () { (useEmail ? emailIn : phoneIn).focus(); } };
 
     var pw = passwordField('current-password', 'cust-login-password');
     host.appendChild(QM.field('Password', pw.el));
@@ -91,8 +116,7 @@
     host.appendChild(submit);
 
     host.appendChild(linkRow('First time, or forgot your password?', function () {
-      var v = who.value.trim();
-      renderReset(host, /@/.test(v) ? '' : v);
+      renderReset(host, phoneIn.value.trim());
     }, 'cust-reset-open'));
 
     var alt = QM.el('div', 'center mt small');
@@ -106,7 +130,7 @@
 
     function go() {
       var id = who.value.trim();
-      if (!id) { showMessage(msg, 'Enter your mobile number or email.', 'danger'); who.focus(); return; }
+      if (!id) { showMessage(msg, useEmail ? 'Enter your email.' : 'Enter your mobile number.', 'danger'); who.focus(); return; }
       if (!pw.input.value) { showMessage(msg, 'Enter your password.', 'danger'); pw.input.focus(); return; }
       busy(submit, true, 'Sign in', 'Signing in…');
       QM.call('auth.customerLogin', { identifier: id, password: pw.input.value }).then(function (res) {
@@ -128,7 +152,7 @@
     }
     submit.onclick = go;
     pw.input.onkeydown = function (e) { if (e.key === 'Enter') go(); };
-    who.onkeydown = function (e) { if (e.key === 'Enter') pw.input.focus(); };
+    phoneIn.onkeydown = emailIn.onkeydown = function (e) { if (e.key === 'Enter') pw.input.focus(); };
     (preset ? pw.input : who).focus();
   };
 
