@@ -420,7 +420,8 @@ async function payoutDocument(ctx: Ctx, t: Joined, forCustomer: boolean) {
   }
   if (info.mobileIsAccount) {
     doc.disclaimer = v.payout_method === 'CARREFOUR_CLUB_CREDIT'
-      ? `${vendor?.name ?? 'Carrefour'} added this credit to the Carrefour MY CLUB account of the customer's registered mobile number, in its own systems. For any question about the credit, please contact ${vendor?.name ?? 'Carrefour'}.`
+      // Qatar Mobile's device receipt (owner request 2026-12-15): never says the points were added.
+      ? `Qatar Mobile received this device. MY CLUB points are added by ${vendor?.name ?? 'Carrefour'} only, at ${vendor?.name ?? 'Carrefour'} Customer Service, on presentation of this receipt. This receipt is not cash.`
       : `This is a confirmation that ${vendor?.name ?? 'the vendor'} issued ${info.label} outside the Qatar Mobile system against the customer's registered mobile number. It is not a Qatar Mobile voucher and cannot be redeemed at Qatar Mobile.`;
   }
   return doc;

@@ -63,3 +63,13 @@ html, body { background: var(--surface, #fff); }
 /* Sign-in screen on white too (owner request 2026-12-14): the 3.1 card sat on a dark gradient. */
 .auth-wrap { background: var(--surface, #fff) !important; }
 .auth-wrap .auth-card { box-shadow: 0 10px 34px rgba(15, 23, 42, .10); border: 1px solid var(--line, #E2E8F0); }
+
+/* Bigger Qatar Mobile logo across the site (owner request 2026-12-15). Sizes only; the asset is unchanged. */
+.sidebar-brand { height: 72px; }
+.sidebar-brand .mark { width: 46px; height: 46px; }
+.sidebar-brand .wordmark { height: 30px; max-width: 180px; }
+@media (max-width: 1080px) and (min-width: 721px) { .sidebar-brand .mark { width: 44px; height: 44px; } }
+.auth-card .brand .mark { width: 88px; height: 88px; }
+.cx-top .mark { width: 48px; height: 48px; }
+.cx-brand { width: 88px; height: 88px; }
+.qmv-box .qmv-logo { height: 84px; }
