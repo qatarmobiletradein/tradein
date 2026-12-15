@@ -74,8 +74,16 @@ html, body { background: var(--surface, #fff); }
 .cx-brand { width: 88px; height: 88px; }
 .qmv-box .qmv-logo { height: 84px; }
 /* Bigger partner logos (Carrefour, Qatar Mobile) on the shop and branch choices (owner request 2026-12-15). */
-.cx-choice img { width: 96px; height: 60px; }
-@media (max-width: 380px) { .cx-choice img { width: 76px; height: 50px; } }
+/* Both logos sit in the same white tile and fill it alike (owner request 2026-12-15): the round Qatar Mobile mark
+   no longer looks bigger than the wide Carrefour logo. */
+.cx-choice img {
+  width: 96px; height: 60px; flex: 0 0 auto; box-sizing: border-box;
+  padding: 10px 12px; object-fit: contain; background: #fff;
+  border: 1px solid var(--cx-line, #E2E8F0); border-radius: 10px;
+}
+@media (max-width: 380px) { .cx-choice img { width: 80px; height: 52px; padding: 8px 10px; } }
+.cx-choice img.qm-logo-square { padding: 13px 30px; }
+@media (max-width: 380px) { .cx-choice img.qm-logo-square { padding: 11px 24px; } }
 
 /* Buttons (owner request 2026-12-15): three standard sizes, one hierarchy, a quiet hover.
    Sizes   large 52px (customer main step) · regular 42px · small 34px (tables, toolbars, cards).
