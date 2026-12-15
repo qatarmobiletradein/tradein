@@ -73,7 +73,7 @@
     return d.toISOString().slice(0, 16).replace('T', ' ');
   }
   function header(title, titleAr, ref, extra) {
-    return '<header class="qd-head"><div class="qd-head-l">' + brand(13) + '</div>' +
+    return '<header class="qd-head"><div class="qd-head-l">' + brand(17) + '</div>' +
       '<div class="qd-head-r"><div class="qd-title">' + esc(title) + '</div>' + 
       (ref ? '<div class="qd-ref">' + esc(ref) + '</div>' : '') + (extra || '') + '</div></header>';
   }
@@ -187,26 +187,44 @@
   function externalDoc(d) {
     // Carrefour MY CLUB credit is a credit, never a "voucher" (owner request 2026-12-14): its own title and banner.
     var club = d.method === 'CARREFOUR_CLUB_CREDIT';
+    // Carrefour MY CLUB (owner request 2026-12-15): Qatar Mobile's receipt for the device, not a Carrefour
+    // receipt. It says the device was received and that Carrefour Customer Service adds the points; it
+    // never says the points were added, and carries no MY CLUB account details.
     var body = (club
-      ? header('Carrefour MY CLUB Credit Receipt', 'إيصال رصيد كارفور ماي كلوب', d.number, '<div class="qd-sub">' + esc(d.vendor) + '</div>') +
-        '<div class="qd-banner">' + bi(d.vendor + ' added this credit to the Carrefour MY CLUB account of the registered mobile number. Paid directly by ' + d.vendor + '.',
-          'أضافت ' + d.vendor + ' هذا الرصيد إلى حساب كارفور ماي كلوب المرتبط برقم الجوال المسجل. تم الصرف مباشرة من ' + d.vendor + '.') + '</div>'
+      ? header('Trade-In Device Receipt', 'إيصال استلام جهاز للاستبدال', d.tradeInId, '<div class="qd-sub">Qatar Mobile · ' + esc([d.vendor, d.branch].filter(Boolean).join(' – ')) + '</div>') +
+        '<div class="qd-banner">' + bi('Device received by Qatar Mobile. Take this slip to Carrefour Customer Service to receive your MY CLUB points.',
+          'تم استلام الجهاز من قطر موبايل. يرجى تقديم هذا الإيصال لدى خدمة العملاء في كارفور لاستلام نقاط ماي كلوب.') + '</div>'
       : header('Credit / Voucher Issuance Confirmation', 'تأكيد إصدار الرصيد / القسيمة', d.number, '<div class="qd-sub">' + esc(d.vendor) + '</div>') +
         '<div class="qd-banner">' + bi('Proof of credit or voucher issued externally by ' + d.vendor + '. This is NOT a Qatar Mobile redeemable voucher.',
           'إثبات رصيد أو قسيمة صادرة خارجيًا من ' + d.vendor + '. هذه ليست قسيمة قطر موبايل قابلة للاستبدال.') + '</div>') +
-      '<div class="qd-hero"><div><div class="qd-hero-label">' + bi('Confirmed amount', 'المبلغ المؤكد') + '</div><div class="qd-hero-value">' + esc(qar(d.amount, d.currency)) + '</div>' +
-      '<div class="qd-hero-meta">' + esc(d.methodLabel) + ' · ' + esc(d.issuedDate) + '</div></div>' + receiptQr(d) + '</div>' +
-      '<div class="qd-grid2">' +
+      '<div class="qd-hero"><div><div class="qd-hero-label">' + (club ? bi('Agreed trade-in value', 'قيمة الاستبدال المتفق عليها') : bi('Confirmed amount', 'المبلغ المؤكد')) + '</div><div class="qd-hero-value">' + esc(qar(d.amount, d.currency)) + '</div>' +
+      '<div class="qd-hero-meta">' + (club ? 'Not cash · MY CLUB points are added by Carrefour only · ليست قيمة نقدية، تُضاف نقاط ماي كلوب من كارفور فقط' : esc(d.methodLabel)) + ' · ' + esc(d.issuedDate) + '</div></div>' + receiptQr(d) + '</div>' +
+      (club ? clubA4(d) : '<div class="qd-grid2">' +
       section('Account', 'الحساب', kv('Customer registered mobile (account identifier)', 'رقم الجوال المسجل (معرّف الحساب)', '<strong>' + esc(d.customerMobile) + '</strong>') + kv('Customer', 'العميل', esc(d.customerName))) +
       section('Issuance', 'الإصدار', kv('Issuance method', 'طريقة الإصدار', esc(d.methodLabel)) + kv('External reference', 'المرجع الخارجي', esc(d.externalReference) || 'Not provided') +
         kv('Issued on', 'تاريخ الإصدار', esc(d.issuedDate)) + kv('Confirmed by employee', 'أكده الموظف', esc(d.issuedBy + (d.employeeId ? ' (' + d.employeeId + ')' : '')))) +
       section('Trade-in', 'الاستبدال', kv('Trade-in reference', 'مرجع الاستبدال', '<span class="qd-mono">' + esc(d.tradeInId) + '</span>') + kv('Branch', 'الفرع', esc(d.branch)) + kv('Device', 'الجهاز', esc(d.device))) +
       section('Verification and acknowledgment', 'التحقق والتأكيد', kv('Verification', 'التحقق', esc(d.verificationLabel)) +
         kv('Customer acknowledgment', 'تأكيد العميل', stamp(d.ackLabel, ackKind(d.ackStatus))) + kv('Acknowledged', 'تاريخ التأكيد', esc(d.ackDate))) +
-      '</div>' + (d.remarks ? section('Remarks', 'ملاحظات', '<p dir="auto">' + esc(d.remarks) + '</p>') : '') +
-      '<p class="qd-note">' + esc(d.disclaimer || '') + '</p>' + footer((club ? 'Credit receipt ' : 'Issuance confirmation ') + d.number + ' · recorded through the Qatar Mobile Trade-In platform');
-    return page(body) + termsPage(d.number);
+      '</div>') + (d.remarks ? section('Remarks', 'ملاحظات', '<p dir="auto">' + esc(d.remarks) + '</p>') : '') +
+      '<p class="qd-note">' + esc(d.disclaimer || '') + '</p>' + footer((club ? 'Qatar Mobile device receipt ' + d.tradeInId : 'Issuance confirmation ' + d.number) + ' · recorded through the Qatar Mobile Trade-In platform');
+    return page(body) + termsPage(club ? d.tradeInId : d.number);
   }
+  // A mobile number on the Carrefour slip shows only its last four digits.
+  function maskMobile(m) {
+    var s = String(m || ''); var digits = s.replace(/\D/g, '');
+    if (digits.length < 6) return s;
+    return (s.trim().charAt(0) === '+' ? '+' + digits.slice(0, 3) + ' ' : '') + '•••• ' + digits.slice(-4);
+  }
+  function clubA4(d) {
+    return '<div class="qd-grid2">' +
+      section('Trade-in', 'الاستبدال', kv('Trade-in reference', 'مرجع الاستبدال', '<span class="qd-mono">' + esc(d.tradeInId) + '</span>') + kv('Date', 'التاريخ', esc(d.issuedDate)) +
+        kv('Location', 'الموقع', esc([d.vendor, d.branch].filter(Boolean).join(' – '))) + kv('Received by', 'استلمه', 'Qatar Mobile · قطر موبايل')) +
+      section('Customer and device', 'العميل والجهاز', kv('Customer', 'العميل', esc(d.customerName)) + kv('Mobile', 'الجوال', esc(maskMobile(d.customerMobile))) +
+        kv('Device', 'الجهاز', esc(d.device)) + kv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', esc(maskImei(d.imei)))) +
+      '</div>';
+  }
+  function maskImei(v) { var s = String(v || ''); return s.length > 8 ? s.slice(0, 4) + '••••••••'.slice(0, Math.max(0, s.length - 7)) + s.slice(-3) : s; }
 
   /* ------------------------------------------------------------- D. cash payment receipt */
 
@@ -330,7 +348,7 @@
   function thermalDoc(d) {
     var club = d.method === 'CARREFOUR_CLUB_CREDIT';
     var place = [d.vendor || d.vendorName, d.branch || d.branchName].filter(Boolean).join(' – ');
-    var title, titleAr, rows, amountLabel, amountLabelAr, amount, method, note = '', noteAr = '', sign = false;
+    var title, titleAr, rows, amountLabel, amountLabelAr, amount, method, note = '', noteAr = '', sign = false, box = '';
     if (d.type === 'QM_VOUCHER') {
       title = 'Qatar Mobile Trade-In Voucher'; titleAr = 'قسيمة استبدال قطر موبايل';
       rows = tkv('Voucher no.', 'رقم القسيمة', d.number) + tkv('Issued', 'تاريخ الإصدار', d.issuedDay || d.issuedDate) + tkv('Valid until', 'صالحة حتى', d.expiresDate || 'No expiry') +
@@ -344,6 +362,16 @@
       rows = tkv('Receipt no.', 'رقم الإيصال', d.number) + tkv('Date', 'التاريخ', d.issuedDate) + tkv('Trade-in', 'رقم الاستبدال', d.tradeInId) + tkv('Branch', 'الفرع', place) + '<hr>' +
         tkv('Customer', 'العميل', d.customerName) + tkv('Mobile', 'الجوال', d.customerMobile) + tkv('Device', 'الجهاز', d.device) + tkv(d.identifierLabel || 'IMEI', '', d.imei);
       amountLabel = 'Cash paid'; amountLabelAr = 'المبلغ المدفوع نقدًا'; amount = d.amount; method = 'Cash · نقدًا'; sign = true;
+    } else if (d.type === 'EXTERNAL_CONFIRMATION' && club) {
+      // Qatar Mobile's device receipt for a Carrefour MY CLUB trade-in (owner request 2026-12-15).
+      title = 'Trade-In Device Receipt'; titleAr = 'إيصال استلام جهاز للاستبدال';
+      rows = tkv('Trade-in ref.', 'المرجع', d.tradeInId) + tkv('Date', 'التاريخ', d.issuedDate) + tkv('Location', 'الموقع', place) + '<hr>' +
+        tkv('Customer', 'العميل', d.customerName) + tkv('Mobile', 'الجوال', maskMobile(d.customerMobile)) + tkv('Device', 'الجهاز', d.device) + tkv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', maskImei(d.imei));
+      amountLabel = 'Agreed trade-in value'; amountLabelAr = 'قيمة الاستبدال'; amount = d.amount;
+      method = '';
+      box = '<div class="tr-box">Device received by Qatar Mobile. Take this slip to Carrefour Customer Service to receive your MY CLUB points.' +
+        '<div dir="rtl" lang="ar">تم استلام الجهاز من قطر موبايل. يرجى تقديم هذا الإيصال لدى خدمة العملاء في كارفور لاستلام نقاط ماي كلوب.</div></div>' +
+        '<div class="tr-note" style="text-align:center">Not cash · MY CLUB points are added by Carrefour only</div><div class="tr-note" dir="rtl" lang="ar" style="text-align:center">ليست قيمة نقدية · تُضاف نقاط ماي كلوب من كارفور فقط</div>';
     } else if (d.type === 'EXTERNAL_CONFIRMATION') {
       var payer = d.vendor || 'the partner';
       title = club ? 'Carrefour MY CLUB Credit Receipt' : 'Voucher Confirmation';
@@ -370,12 +398,12 @@
     var terms = window.QM_TERMS ? '<div class="tr-terms"><b>Terms and conditions · الشروط والأحكام</b><ol>' + QM_TERMS.en.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
       '<ol dir="rtl" lang="ar">' + QM_TERMS.ar.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
       '<div>Accepted by the customer in the app (v' + esc(QM_TERMS.version) + ').</div></div>' : '';
-    var body = '<div class="tr-brand">' + logoMark(9) + wordmark(5.6) + '</div>' +
+    var body = '<div class="tr-brand">' + logoMark(13) + wordmark(8) + '</div>' +
       '<div class="tr-title">' + esc(title) + '</div><div class="tr-title" dir="rtl" lang="ar">' + esc(titleAr) + '</div>' +
       (d.status === 'VOIDED' ? '<div class="tr-box">CANCELLED · ملغاة</div>' : '') +
       rows + '<hr>' +
       '<div class="tr-sub">' + esc(amountLabel) + ' · <span dir="rtl" lang="ar">' + esc(amountLabelAr) + '</span></div>' +
-      '<div class="tr-amt">' + esc(qar(amount, d.currency)) + '</div>' + (method ? '<div class="tr-sub">' + esc(method) + '</div>' : '') +
+      '<div class="tr-amt">' + esc(qar(amount, d.currency)) + '</div>' + (method ? '<div class="tr-sub">' + esc(method) + '</div>' : '') + box +
       (note ? '<hr><div class="tr-note">' + esc(note) + '</div><div class="tr-note" dir="rtl" lang="ar">' + esc(noteAr) + '</div>' : '') +
       (sign ? '<div class="tr-sign"><div><span></span>Customer · العميل</div><div><span></span>Employee · الموظف</div></div>' : '') +
       (qr ? '<hr><div class="tr-qr">' + qr + '<div class="tr-cap">Scan to verify · <span dir="rtl" lang="ar">امسح للتحقق</span></div><div class="tr-url">' + esc(url.replace(/^https?:\/\//, '')) + '</div></div>' : '') +
