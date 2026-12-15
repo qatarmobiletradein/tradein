@@ -696,7 +696,9 @@
     load();
     return wrap;
   }
-  ['a-orders', 'v-orders', 'f-orders', 'v-queue'].forEach(function (p) { QM.route(p, function () { return ordersPage(); }); });
+  ['a-orders', 'f-orders', 'v-queue'].forEach(function (p) { QM.route(p, function () { return ordersPage(); }); });
+  // Partners have one list now ("Trade-in orders", page v-queue): old links to v-orders land there, with its title.
+  QM.route('v-orders', function (params) { setTimeout(function () { QM.go('v-queue', params); }, 0); return null; });
 
   /* ================================================================ reports */
 
