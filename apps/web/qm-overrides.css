@@ -74,21 +74,42 @@ html, body { background: var(--surface, #fff); }
 .cx-brand { width: 88px; height: 88px; }
 .qmv-box .qmv-logo { height: 84px; }
 /* Bigger partner logos (Carrefour, Qatar Mobile) on the shop and branch choices (owner request 2026-12-15). */
-.cx-choice img { width: 96px; height: 60px; }
-@media (max-width: 380px) { .cx-choice img { width: 76px; height: 50px; } }
+/* Both logos sit in the same white tile and fill it alike (owner request 2026-12-15): the round Qatar Mobile mark
+   no longer looks bigger than the wide Carrefour logo. */
+.cx-choice img {
+  width: 96px; height: 60px; flex: 0 0 auto; box-sizing: border-box;
+  padding: 10px 12px; object-fit: contain; background: #fff;
+  border: 1px solid var(--cx-line, #E2E8F0); border-radius: 10px;
+}
+@media (max-width: 380px) { .cx-choice img { width: 80px; height: 52px; padding: 8px 10px; } }
+.cx-choice img.qm-logo-square { padding: 13px 30px; }
+@media (max-width: 380px) { .cx-choice img.qm-logo-square { padding: 11px 24px; } }
 
-/* Every button in Qatar Mobile cyan, hover a slightly darker cyan of the same hue (owner request 2026-12-15).
-   Staff (.btn and its variants) and customer (.cx-cta and its variants). Red stays only on "danger" buttons,
-   which cancel or delete something. */
-.btn, .btn.gold, .btn.secondary, .btn.ghost,
-.cx-cta, .cx-cta.secondary, .cx-cta.ghost {
-  background: #16BCDC; color: #fff; border-color: #16BCDC;
+/* Buttons (owner request 2026-12-15): three standard sizes, one hierarchy, a quiet hover.
+   Sizes   large 52px (customer main step) · regular 42px · small 34px (tables, toolbars, cards).
+   Colours .btn = cyan (the next step) · .gold = dark (the decisive action) · .secondary = white with a hairline
+           border · .ghost = text · .danger = red. Hover is the same colour a shade darker: no lift, no glow. */
+.btn, .cx-cta {
+  min-height: 42px; padding: .5rem 1.1rem; border-radius: 10px;
+  font-size: .9rem; font-weight: 600; line-height: 1.2; letter-spacing: .005em;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
 }
-.btn:hover:not(:disabled), .btn.gold:hover:not(:disabled), .btn.secondary:hover:not(:disabled), .btn.ghost:hover:not(:disabled),
-.cx-cta:hover:not(:disabled), .cx-cta.secondary:hover:not(:disabled), .cx-cta.ghost:hover:not(:disabled),
-.cx-cta:active:not(:disabled), .cx-cta.secondary:active:not(:disabled), .cx-cta.ghost:active:not(:disabled) {
-  background: #109FBC; color: #fff; border-color: #109FBC; box-shadow: 0 6px 18px rgba(22, 188, 220, .22);
-}
-.btn.danger, .cx-cta.danger { border-color: transparent; }
-.qmv-box .qmv-btn { background: #16BCDC; }
-.qmv-box .qmv-btn:hover { background: #109FBC; }
+.btn.small { min-height: 34px; padding: .35rem .8rem; border-radius: 8px; font-size: .82rem; }
+.cx-cta, .wizard-foot .btn { min-height: 52px; padding: .75rem 1.25rem; border-radius: 12px; font-size: 1rem; font-weight: 700; }
+.cx-cta.ghost { min-height: 42px; padding: .5rem 1rem; font-size: .9rem; font-weight: 600; }
+.qmv-box .qmv-btn { min-height: 42px; padding: .6rem 1.1rem; border-radius: 10px; font-size: .9rem; font-weight: 600; }
+#qmdoc-overlay .qmdoc-bar button { min-height: 34px; padding: .35rem .8rem; border-radius: 8px; font-size: .82rem; font-weight: 600; }
+
+.btn:hover:not(:disabled), .btn:active:not(:disabled),
+.cx-cta:hover:not(:disabled), .cx-cta:active:not(:disabled) { transform: none; box-shadow: none; }
+.btn:hover:not(:disabled), .cx-cta:hover:not(:disabled) { background: #14AFCB; }
+.btn:active:not(:disabled), .cx-cta:active:not(:disabled) { background: #129DB7; }
+.btn.gold:hover:not(:disabled) { background: var(--navy-dark, #141518); }
+.btn.secondary:hover:not(:disabled), .cx-cta.secondary:hover:not(:disabled) { background: #F6FBFD; border-color: var(--qm-cyan-line, #B7E9F5); }
+.btn.ghost:hover:not(:disabled), .cx-cta.ghost:hover:not(:disabled) { background: var(--qm-cyan-soft, #E4F7FC); }
+.btn.danger:hover:not(:disabled), .cx-cta.danger:hover:not(:disabled) { background: #A8231F; }
+.btn:focus-visible, .cx-cta:focus-visible { outline: 2px solid var(--qm-cyan-line, #B7E9F5); outline-offset: 2px; }
+
+/* Room between buttons that sit next to or under each other. */
+.qmp-rowact, .qmp-nact { gap: .5rem; }
+.qmp-nact { margin-bottom: .75rem; }

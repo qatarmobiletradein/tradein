@@ -258,3 +258,19 @@
     });
   }
 })();
+
+/* Partner logos on the shop and branch choices look the same size (owner request 2026-12-15): a square logo
+   (the round Qatar Mobile mark) is drawn smaller inside its tile than a wide one (the Carrefour wordmark),
+   so both carry the same visual weight. */
+(function () {
+  'use strict';
+  if (!window.document) return;
+  function balance(img) {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    img.classList.toggle('qm-logo-square', img.naturalWidth / img.naturalHeight < 1.6);
+  }
+  document.addEventListener('load', function (e) {
+    var t = e.target;
+    if (t && t.tagName === 'IMG' && t.closest && t.closest('.cx-choice')) balance(t);
+  }, true);
+})();

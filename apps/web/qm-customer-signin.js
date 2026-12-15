@@ -180,7 +180,7 @@
     var typeWrap = QM.el('div', 'choice-grid');
     [
       { value: 'CUSTOMER', label: 'I want to sell a device', sub: 'Customer account' },
-      { value: 'EMPLOYEE', label: 'I work here', sub: 'Needs approval' }
+      { value: 'EMPLOYEE', label: 'Staff account', sub: 'Qatar Mobile or partner employee · needs approval' }
     ].forEach(function (opt) {
       var choice = QM.el('button', 'choice' + (opt.value === accountType ? ' selected' : ''));
       choice.type = 'button';

@@ -406,3 +406,101 @@
     });
   }
 })();
+
+/* ================================================================ technician photographs: the camera */
+// Kept out of qm-imei.js on purpose: that file guarantees the IMEI scanner never captures an image.
+(function () {
+  'use strict';
+  if (!window.document || !window.QM) return;
+  var root = window;
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
+  function btn(cls, html, label, qm) { var b = el('button', cls); b.type = 'button'; if (html) b.innerHTML = html; b.appendChild(document.createTextNode(label)); if (qm) b.setAttribute('data-qm', qm); return b; }
+  var style = document.createElement('style');
+  style.textContent = [
+    '.qm-cam{position:fixed;inset:0;z-index:2000;background:#0B0E12;color:#fff}',
+    '.qm-cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}',
+    '.qm-cam-tip{position:absolute;left:0;right:0;top:1.2rem;text-align:center;font-weight:600;padding:0 1rem;text-shadow:0 1px 3px #000}',
+    '.qm-cam-strip{position:absolute;left:0;right:0;bottom:calc(84px + env(safe-area-inset-bottom));display:flex;gap:.4rem;justify-content:center;padding:0 1rem;flex-wrap:wrap}',
+    '.qm-cam-strip img{width:54px;height:54px;object-fit:cover;border-radius:8px;border:2px solid #fff}',
+    '.qm-cam-bar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:.75rem;justify-content:center;padding:1rem 1rem calc(1rem + env(safe-area-inset-bottom))}',
+    '.qm-cam-bar button{font:inherit;font-weight:600;min-height:42px;padding:.5rem 1.2rem;border-radius:10px;border:0;cursor:pointer}',
+    '.qm-cam-bar .cancel,.qm-cam-bar .upload{background:#fff;color:#1F2329}.qm-cam-bar .shutter{background:#16BCDC;color:#fff;min-width:120px}',
+    '.qm-cam-bar .upload:disabled,.qm-cam-bar .shutter:disabled{opacity:.45;cursor:not-allowed}',
+    '.qm-photo-cam{display:inline-flex;align-items:center;gap:.45rem;margin:.1rem 0 .9rem}.qm-photo-cam svg{width:18px;height:18px}'
+  ].join('');
+  document.head.appendChild(style);
+
+  // Owner request 2026-12-15: the technician photographs the device with the camera, in the page. The shots go
+  // through the screen's own photo picker (same category, same upload, same limit of eight), so nothing about
+  // how photographs are stored changes. No frame leaves the device until "Upload" is pressed.
+  var ICON_CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+  function photoCamera(picker) {
+    var md = window.navigator && window.navigator.mediaDevices;
+    if (!md || typeof md.getUserMedia !== 'function') { picker.click(); return; }   // no live camera: the phone's own picker
+    var overlay = el('div', 'qm-cam'); overlay.setAttribute('data-qm', 'photo-camera');
+    overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-label', 'Take photographs');
+    var video = el('video'); video.setAttribute('playsinline', ''); video.muted = true; video.autoplay = true;
+    var tip = el('div', 'qm-cam-tip', 'Frame the device and press Take photo');
+    var strip = el('div', 'qm-cam-strip');
+    var bar = el('div', 'qm-cam-bar');
+    var cancel = btn('cancel', '', 'Cancel', 'photo-cam-cancel');
+    var shutter = btn('shutter', '', 'Take photo', 'photo-cam-shutter');
+    var upload = btn('upload', '', 'Upload', 'photo-cam-upload'); upload.disabled = true;
+    bar.appendChild(cancel); bar.appendChild(shutter); bar.appendChild(upload);
+    overlay.appendChild(video); overlay.appendChild(tip); overlay.appendChild(strip); overlay.appendChild(bar);
+    var stream = null; var shots = [];
+    function stop() {
+      if (stream) stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { /* already stopped */ } });
+      try { video.srcObject = null; } catch (e) { /* ignore */ }
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    }
+    cancel.onclick = stop;
+    shutter.onclick = function () {
+      if (!video.videoWidth || shots.length >= 8) return;
+      var c = document.createElement('canvas');
+      var scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
+      c.width = Math.round(video.videoWidth * scale); c.height = Math.round(video.videoHeight * scale);
+      c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+      c.toBlob(function (blob) {
+        if (!blob) return;
+        var file = new File([blob], 'photo-' + Date.now() + '.jpg', { type: 'image/jpeg' });
+        shots.push(file);
+        var img = el('img'); img.alt = ''; img.src = URL.createObjectURL(blob); strip.appendChild(img);
+        upload.disabled = false; upload.textContent = 'Upload ' + shots.length;
+        if (shots.length >= 8) { shutter.disabled = true; tip.textContent = 'Eight photographs: upload them.'; }
+      }, 'image/jpeg', 0.85);
+    };
+    upload.onclick = function () {
+      if (!shots.length) return;
+      try {
+        var dt = new DataTransfer(); shots.forEach(function (f) { dt.items.add(f); });
+        picker.files = dt.files;
+      } catch (e) { stop(); picker.click(); return; }   // very old browser: the phone's own picker instead
+      stop();
+      picker.dispatchEvent(new Event('change'));
+    };
+    document.body.appendChild(overlay);
+    md.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } })
+      .then(function (s) {
+        if (!overlay.parentNode) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+        stream = s; video.srcObject = s;
+        var pl = video.play(); if (pl && pl.catch) pl.catch(function () { /* muted autoplay */ });
+      }, function () { stop(); picker.click(); });   // camera refused or missing: the phone's own picker
+  }
+  if (typeof window.photosCard === 'function') {
+    var legacyPhotos = window.photosCard;
+    window.photosCard = function () {
+      var card = legacyPhotos.apply(this, arguments);
+      var picker = card && card.querySelector('input[type="file"]');
+      if (picker) {
+        picker.removeAttribute('capture');   // the picker is now for the gallery; the camera has its own button
+        var cam = btn('btn qm-photo-cam', ICON_CAM, 'Open camera', 'photo-camera-open');
+        cam.onclick = function () { photoCamera(picker); };
+        var field = picker.closest('.field') || picker.parentNode;
+        field.parentNode.insertBefore(cam, field);
+        var lab = field.querySelector('label'); if (lab) lab.textContent = 'Or choose photographs from the gallery';
+      }
+      return card;
+    };
+  }
+})();
