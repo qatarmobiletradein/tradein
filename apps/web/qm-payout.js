@@ -178,8 +178,12 @@
       if (r === 'SUPER_ADMIN') add('a-staff', { page: 'a-users', label: 'User management', icon: '◉' });
     }
     if (at('v-home') > -1) {
-      add('v-queue', { page: 'v-orders', label: 'Orders', icon: '▤' });
-      add('v-orders', { page: 'v-issues', label: 'Payout issues', icon: '!', badge: '0' });
+      // One list for partners (owner request 2026-12-15): "Trade-ins" and "Orders" were two lists of the same
+      // trade-ins. The menu keeps one item, "Trade-in orders", which opens the Orders list (issue, documents,
+      // print, export); the old queue page now shows that list too.
+      var qi = at('v-queue');
+      if (qi > -1) nav[qi] = { page: 'v-queue', label: 'Trade-in orders', icon: '▤', badge: nav[qi].badge || '0' };
+      add('v-queue', { page: 'v-issues', label: 'Payout issues', icon: '!', badge: '0' });
       if (m.redeemsVouchers) add('v-issues', { page: 'v-redeem', label: 'Redeem voucher', icon: '⌁' });
       if (r === 'VENDOR_ADMIN' || r === 'VENDOR_MANAGER') add('v-reports', { page: 'v-rpt', label: 'Reports & exports', icon: '▥' });
     }
@@ -692,7 +696,7 @@
     load();
     return wrap;
   }
-  ['a-orders', 'v-orders', 'f-orders'].forEach(function (p) { QM.route(p, function () { return ordersPage(); }); });
+  ['a-orders', 'v-orders', 'f-orders', 'v-queue'].forEach(function (p) { QM.route(p, function () { return ordersPage(); }); });
 
   /* ================================================================ reports */
 

@@ -73,7 +73,7 @@
     return d.toISOString().slice(0, 16).replace('T', ' ');
   }
   function header(title, titleAr, ref, extra) {
-    return '<header class="qd-head"><div class="qd-head-l">' + brand(13) + '</div>' +
+    return '<header class="qd-head"><div class="qd-head-l">' + brand(17) + '</div>' +
       '<div class="qd-head-r"><div class="qd-title">' + esc(title) + '</div>' + 
       (ref ? '<div class="qd-ref">' + esc(ref) + '</div>' : '') + (extra || '') + '</div></header>';
   }
@@ -398,7 +398,7 @@
     var terms = window.QM_TERMS ? '<div class="tr-terms"><b>Terms and conditions · الشروط والأحكام</b><ol>' + QM_TERMS.en.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
       '<ol dir="rtl" lang="ar">' + QM_TERMS.ar.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
       '<div>Accepted by the customer in the app (v' + esc(QM_TERMS.version) + ').</div></div>' : '';
-    var body = '<div class="tr-brand">' + logoMark(9) + wordmark(5.6) + '</div>' +
+    var body = '<div class="tr-brand">' + logoMark(13) + wordmark(8) + '</div>' +
       '<div class="tr-title">' + esc(title) + '</div><div class="tr-title" dir="rtl" lang="ar">' + esc(titleAr) + '</div>' +
       (d.status === 'VOIDED' ? '<div class="tr-box">CANCELLED · ملغاة</div>' : '') +
       rows + '<hr>' +

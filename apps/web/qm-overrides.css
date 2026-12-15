@@ -76,3 +76,19 @@ html, body { background: var(--surface, #fff); }
 /* Bigger partner logos (Carrefour, Qatar Mobile) on the shop and branch choices (owner request 2026-12-15). */
 .cx-choice img { width: 96px; height: 60px; }
 @media (max-width: 380px) { .cx-choice img { width: 76px; height: 50px; } }
+
+/* Every button in Qatar Mobile cyan, hover a slightly darker cyan of the same hue (owner request 2026-12-15).
+   Staff (.btn and its variants) and customer (.cx-cta and its variants). Red stays only on "danger" buttons,
+   which cancel or delete something. */
+.btn, .btn.gold, .btn.secondary, .btn.ghost,
+.cx-cta, .cx-cta.secondary, .cx-cta.ghost {
+  background: #16BCDC; color: #fff; border-color: #16BCDC;
+}
+.btn:hover:not(:disabled), .btn.gold:hover:not(:disabled), .btn.secondary:hover:not(:disabled), .btn.ghost:hover:not(:disabled),
+.cx-cta:hover:not(:disabled), .cx-cta.secondary:hover:not(:disabled), .cx-cta.ghost:hover:not(:disabled),
+.cx-cta:active:not(:disabled), .cx-cta.secondary:active:not(:disabled), .cx-cta.ghost:active:not(:disabled) {
+  background: #109FBC; color: #fff; border-color: #109FBC; box-shadow: 0 6px 18px rgba(22, 188, 220, .22);
+}
+.btn.danger, .cx-cta.danger { border-color: transparent; }
+.qmv-box .qmv-btn { background: #16BCDC; }
+.qmv-box .qmv-btn:hover { background: #109FBC; }
