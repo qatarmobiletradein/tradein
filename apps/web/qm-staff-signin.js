@@ -397,6 +397,20 @@
     var submit = QM.el('button', 'btn block', 'Set password and sign in');
     host.appendChild(submit);
 
+    // Added only when the server says this account has an authenticator app (needsMfa).
+    var mfa = null;
+    function addMfaField() {
+      if (mfa) return;
+      mfa = QM.input('tel', '', '6 digits');
+      mfa.className = 'code-input';
+      mfa.maxLength = 6;
+      mfa.setAttribute('inputmode', 'numeric');
+      mfa.setAttribute('autocomplete', 'one-time-code');
+      mfa.setAttribute('data-qm', 'reset-mfa');
+      mfa.onkeydown = function (ev) { if (ev.key === 'Enter') finish(); };
+      host.insertBefore(QM.field('Code from your authenticator app', mfa), submit);
+    }
+
     var resendRow = QM.el('div', 'center mt small');
     var resend = QM.el('a', 'muted', '');
     resend.href = '#';
@@ -427,9 +441,16 @@
       if (!pw1.value) { showMessage(msg, 'Choose a new password.', 'danger'); pw1.focus(); return; }
       if (pw1.value !== pw2.value) { showMessage(msg, 'The two passwords are not the same.', 'danger'); pw2.value = ''; pw2.focus(); return; }
       busyButton(submit, true, 'Set password and sign in', 'Saving…');
-      QM.call('auth.staffResetFinish', { email: email, code: c, password: pw1.value }).then(function (res) {
+      var params = { email: email, code: c, password: pw1.value };
+      if (mfa) {
+        var m = mfa.value.replace(/\D/g, '');
+        if (m.length !== 6) { showMessage(msg, 'Enter the 6-digit code from your authenticator app.', 'danger'); mfa.focus(); busyButton(submit, false, 'Set password and sign in'); return; }
+        params.mfaCode = m;
+      }
+      QM.call('auth.staffResetFinish', params).then(function (res) {
         busyButton(submit, false, 'Set password and sign in');
         if (!res.ok) { showMessage(msg, res.message, 'danger'); return; }
+        if (res.needsMfa) { addMfaField(); showMessage(msg, res.message, 'warn'); mfa.focus(); return; }
         clearInterval(timer);
         pw1.value = ''; pw2.value = '';
         if (res.mfaRequired) { renderMfa(host, footer, res); return; }

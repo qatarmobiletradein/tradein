@@ -19,6 +19,7 @@ import * as workflow from './services/workflow.js';
 import * as payouts from './services/payouts.js';
 import * as orders from './services/orders.js';
 import * as customerAuth from './services/customer-auth.js';
+import * as staffAuth from './services/staff-auth.js';
 import { APP_VERSION, ROLES as R } from '../../../packages/domain/src/constants.js';
 
 const loose = (shape: z.ZodRawShape) => z.object(shape);
@@ -119,6 +120,8 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
     roles: [R.SUPER_ADMIN], schema: loose({ userId: id, op: text(20), reason: optText(500), confirm: optText(40) }), idem: ['userId', 'op'],
     run: (ctx, p) => people.userLifecycle(ctx, p),
   },
+  // The owner sets a staff member's password (typed by the owner in the portal; never stored or logged).
+  'admin.setStaffPassword': { roles: [R.SUPER_ADMIN], schema: loose({ userId: id, password: z.string().min(1).max(256) }), run: (ctx, p) => staffAuth.adminSetStaffPassword(ctx, p) },
 
   /* ---- owner approval and partner payment (owner decision 2026-10-10) ---- */
   'admin.approvalQueue': { roles: OWNER_APPROVERS, schema: empty, readOnly: true, run: (ctx) => workflow.approvalQueue(ctx) },

@@ -13,6 +13,7 @@ import { createTestApp, idemKey, signToken, type TestApp } from '../helpers/app.
 import { loadConfig } from '../../packages/shared/src/config.js';
 import { passwordProblem, settleBackgroundWork } from '../../apps/api/src/services/staff-auth.js';
 import { normalizeEmail } from '../../packages/shared/src/text.js';
+import { totp } from '../helpers/totp.js';
 
 const GOOD = 'Staging-Demo-2026x';
 const NEW_GOOD = 'Another-Demo-2026y';
@@ -164,6 +165,54 @@ describe.skipIf(!HAS_DB)('staff sign-in with email and password', () => {
     expect(audits).toBeGreaterThan(0);
     const fresh = await setUp(email, NEW_GOOD);
     expect((await t.call('me.context', fresh)).status).toBe(200);
+  });
+
+  it('reset with an authenticator app: the app code is asked for first (the email code is kept), then the password changes from an aal2 session', async () => {
+    const email = 'usr-00003@staff.example.test';
+    await setUp(email, 'Third-Demo-2026z');
+    const authId = String((await t.deps.pool.query(`select auth_user_id from public.app_users where id = 'USR-00003'`)).rows[0].auth_user_id);
+    const secret = 'JBSWY3DPEHPK3PXP';
+    t.auth.factors.set(authId, [{ id: randomUUID(), secret, verified: true }]);
+    await skipCooldown(email);
+    await resetStart(email);
+    const code = lastMail(email)!;
+    const first = await resetFinish(email, code, 'Fourth-Demo-2026w');
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body.needsMfa).toBe(true);
+    expect(first.body.token).toBeUndefined();
+    const wrong = await post('/v1/auth/staff/reset/finish', { email, code, password: 'Fourth-Demo-2026w', mfaCode: '000000' });
+    expect(wrong.status).toBe(422);
+    expect(String(wrong.body.message)).toMatch(/authenticator app code is not right/);
+    expect((await login(email, 'Fourth-Demo-2026w')).status).toBe(422);
+    await skipCooldown(email);
+    await resetStart(email);
+    const ok = await post('/v1/auth/staff/reset/finish', { email, code: lastMail(email)!, password: 'Fourth-Demo-2026w', mfaCode: totp(secret) });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body.needsMfa).toBeUndefined();
+    expect((await login(email, 'Fourth-Demo-2026w')).status).toBe(200);
+    t.auth.factors.delete(authId);
+  });
+
+  it('the owner sets a staff password from User management: the person signs in with it; earlier sessions end; not for oneself or other roles', async () => {
+    const email = 'usr-00004@staff.example.test';
+    const pw = 'Owner-Set-2026q';
+    expect((await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: 'short1' })).body.message).toMatch(/12/);
+    const set = await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: pw });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect(String(set.body.message)).toContain(email);
+    const first = await login(email, pw);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    const token = String(first.body.token);
+    expect((await t.call('me.context', token)).status).toBe(200);
+    expect((await t.call('admin.setStaffPassword', token, { userId: 'USR-00005', password: pw })).status).toBeGreaterThanOrEqual(400);
+    expect((await t.call('admin.setStaffPassword', admin, { userId: 'USR-00001', password: pw })).body.message).toMatch(/your own password/);
+    await new Promise((r) => setTimeout(r, 1100));
+    expect((await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: 'Owner-Set-2026r' })).status).toBe(200);
+    expect((await t.call('me.context', token)).status).toBe(401);
+    expect((await login(email, pw)).status).toBe(422);
+    expect((await login(email, 'Owner-Set-2026r')).status).toBe(200);
+    const dump = JSON.stringify((await t.deps.pool.query('select * from public.audit_logs')).rows);
+    expect(dump).not.toContain(pw);
   });
 
   it('setting a password ends every earlier session of that person', async () => {

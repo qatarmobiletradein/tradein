@@ -115,6 +115,8 @@ export class StubAuth implements AuthGateway {
   async setPassword(accessToken: string, password: string): Promise<{ ok: true } | GatewayError> {
     const { payload } = await jwtVerify(accessToken, new TextEncoder().encode(JWT_SECRET));
     const id = String(payload.sub);
+    // Like Supabase Auth: with a verified authenticator factor the password changes only from an aal2 session.
+    if ((this.factors.get(id) ?? []).some((f) => f.verified) && payload.aal !== 'aal2') return { ok: false, status: 401, code: 'insufficient_aal' };
     if (this.passwords.get(id) === password) return { ok: false, status: 422, code: 'same_password' };
     this.passwords.set(id, password);
     return { ok: true };
