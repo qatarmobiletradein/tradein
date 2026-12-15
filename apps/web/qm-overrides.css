@@ -73,3 +73,6 @@ html, body { background: var(--surface, #fff); }
 .cx-top .mark { width: 48px; height: 48px; }
 .cx-brand { width: 88px; height: 88px; }
 .qmv-box .qmv-logo { height: 84px; }
+/* Bigger partner logos (Carrefour, Qatar Mobile) on the shop and branch choices (owner request 2026-12-15). */
+.cx-choice img { width: 96px; height: 60px; }
+@media (max-width: 380px) { .cx-choice img { width: 76px; height: 50px; } }
