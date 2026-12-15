@@ -100,8 +100,14 @@ html, body { background: var(--surface, #fff); }
 .qmv-box .qmv-btn { min-height: 42px; padding: .6rem 1.1rem; border-radius: 10px; font-size: .9rem; font-weight: 600; }
 #qmdoc-overlay .qmdoc-bar button { min-height: 34px; padding: .35rem .8rem; border-radius: 8px; font-size: .82rem; font-weight: 600; }
 
-.btn:hover:not(:disabled), .btn:active:not(:disabled),
-.cx-cta:hover:not(:disabled), .cx-cta:active:not(:disabled) { transform: none; box-shadow: none; }
+/* Nothing moves under the pointer or the finger (owner request 2026-12-15): buttons, choices, tiles and cards
+   change colour only. */
+.btn:hover, .btn:active, .btn.secondary:hover, .btn.gold:hover,
+.cx-cta:hover, .cx-cta:active, .cx-cta.secondary:hover:not(:disabled), .cx-cta.secondary:active:not(:disabled),
+.cx-cta.ghost:hover:not(:disabled), .cx-cta.danger:hover:not(:disabled),
+.cx-tradein:hover, .cx-tradein:active, .cx-tile:hover, .cx-tile:active,
+.cx-choice:active, .cx-pills button:active, .pick:active { transform: none !important; }
+.btn:hover, .btn:active, .cx-cta:hover, .cx-cta:active { box-shadow: none; }
 .btn:hover:not(:disabled), .cx-cta:hover:not(:disabled) { background: #14AFCB; }
 .btn:active:not(:disabled), .cx-cta:active:not(:disabled) { background: #129DB7; }
 .btn.gold:hover:not(:disabled) { background: var(--navy-dark, #141518); }
