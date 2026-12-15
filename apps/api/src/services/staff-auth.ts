@@ -40,8 +40,8 @@ import { ACTIONS } from '../../../../packages/domain/src/constants.js';
 import { REFUSAL_MESSAGES, resolvePrincipal } from '../../../../packages/auth/src/principal.js';
 import { AppError, fail } from '../../../../packages/shared/src/errors.js';
 import { maskEmail, normalizeEmail, sha256Hex, trim } from '../../../../packages/shared/src/text.js';
-import type { Deps, RequestMeta } from '../context.js';
-import { writeAudit } from '../lib/audit.js';
+import type { Ctx, Deps, RequestMeta } from '../context.js';
+import { audit, writeAudit } from '../lib/audit.js';
 import { sessionReply } from './auth.js';
 import { mfaPendingReply } from './mfa.js';
 
@@ -256,6 +256,43 @@ async function ensureStaffIdentity(deps: Deps, meta: RequestMeta, s: StaffRow): 
   }
   await writeAudit(deps.pool, null, meta, ACTIONS.STAFF_SIGNIN_PROVISIONED, 'USER', s.id, { details: { email: maskEmail(email), authUser: 'created' } });
   return 'READY';
+}
+
+/* ------------------------------------------- administrator sets a password */
+
+/**
+ * The owner (SUPER_ADMIN) sets a staff member's password from User management (owner request 2026-12-15).
+ * The administrator types it in the portal; it goes straight to Supabase Auth (admin API) and is never stored
+ * or logged here. Every earlier session of that person ends. Not for one's own account: that uses
+ * "Set or reset password" (email code, plus the authenticator app where one is set up).
+ */
+export async function adminSetStaffPassword(ctx: Ctx, p: { userId?: string; password?: string }) {
+  const deps = ctx.deps;
+  const s = (await ctx.db.query<StaffRow & { full_name: string }>(
+    'select id, email, status, auth_user_id, full_name from public.app_users where id = $1', [trim(p.userId)])).rows[0];
+  if (!s) throw fail('That user does not exist.');
+  if (s.id === ctx.p.principalId) throw fail('Change your own password with "Set or reset password" on Staff sign-in.');
+  const email = normalizeEmail(s.email);
+  if (!email) throw fail('This person has no work email yet. Add their email first — staff sign in with email and password.');
+  if (s.status !== 'ACTIVE') throw fail('Reactivate the account before setting a password.');
+  const password = typeof p.password === 'string' ? p.password : '';
+  const problem = passwordProblem(password, email, deps.config.STAFF_PASSWORD_MIN_LENGTH);
+  if (problem) throw fail(problem);
+
+  const ready = await ensureStaffIdentity(deps, ctx.meta, { ...s, email });
+  if (ready === 'UNAVAILABLE') throw unavailable();
+  if (ready === 'CONFLICT') throw fail('Supabase already has a sign-in for this email that is not linked to this person. Please contact support.');
+  const authId = (await ctx.db.query<{ auth_user_id: string | null }>('select auth_user_id from public.app_users where id = $1', [s.id])).rows[0]?.auth_user_id;
+  if (!authId) throw unavailable();
+  const set = await deps.authGateway.adminSetPassword(authId, password);
+  if (!set.ok) {
+    if (set.status === 422 && /weak_password/i.test(set.code)) throw fail(`That password is too weak or too common. ${passwordProblem('', email, deps.config.STAFF_PASSWORD_MIN_LENGTH)}`);
+    throw unavailable();
+  }
+  // Earlier access tokens of this person stop working from this second on.
+  await ctx.db.query(`update public.app_users set auth_valid_after = date_trunc('second', now()) where id = $1`, [s.id]);
+  await audit(ctx, ACTIONS.STAFF_PASSWORD_SET, 'USER', s.id, { details: { by: 'administrator', email: maskEmail(email) } });
+  return { ok: true, message: `Password set. Tell ${s.full_name}: sign in on Staff sign-in with ${email} and this password.` };
 }
 
 /* ------------------------------------------------------------ reset: send */

@@ -193,6 +193,28 @@ describe.skipIf(!HAS_DB)('staff sign-in with email and password', () => {
     t.auth.factors.delete(authId);
   });
 
+  it('the owner sets a staff password from User management: the person signs in with it; earlier sessions end; not for oneself or other roles', async () => {
+    const email = 'usr-00004@staff.example.test';
+    const pw = 'Owner-Set-2026q';
+    expect((await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: 'short1' })).body.message).toMatch(/12/);
+    const set = await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: pw });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect(String(set.body.message)).toContain(email);
+    const first = await login(email, pw);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    const token = String(first.body.token);
+    expect((await t.call('me.context', token)).status).toBe(200);
+    expect((await t.call('admin.setStaffPassword', token, { userId: 'USR-00005', password: pw })).status).toBeGreaterThanOrEqual(400);
+    expect((await t.call('admin.setStaffPassword', admin, { userId: 'USR-00001', password: pw })).body.message).toMatch(/your own password/);
+    await new Promise((r) => setTimeout(r, 1100));
+    expect((await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: 'Owner-Set-2026r' })).status).toBe(200);
+    expect((await t.call('me.context', token)).status).toBe(401);
+    expect((await login(email, pw)).status).toBe(422);
+    expect((await login(email, 'Owner-Set-2026r')).status).toBe(200);
+    const dump = JSON.stringify((await t.deps.pool.query('select * from public.audit_logs')).rows);
+    expect(dump).not.toContain(pw);
+  });
+
   it('setting a password ends every earlier session of that person', async () => {
     const email = 'usr-00002@staff.example.test';
     const first = await setUp(email);

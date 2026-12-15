@@ -1003,6 +1003,31 @@
           };
           if (u.status === 'ACTIVE' && u.userId !== meId) { var b1 = small('Deactivate', function () { life('DEACTIVATE', true); }, 'danger'); b1.setAttribute('data-qm', 'user-deactivate'); d.appendChild(b1); }
           if (u.status === 'DISABLED') d.appendChild(small('Reactivate', function () { life('REACTIVATE', false); }));
+          if (u.status === 'ACTIVE' && u.userId !== meId) {
+            var bp = small('Set password', function () {
+              if (!u.email) { QM.toast('Add this person’s work email first — staff sign in with email and password.', 'danger'); return; }
+              var body = el('div');
+              body.appendChild(el('p', null, 'New password for ' + u.name + ' (' + u.email + '). Tell them this password; every earlier sign-in of theirs ends.'));
+              var pw = QM.input('password', '', 'At least 12 characters, letters and a number');
+              pw.setAttribute('autocomplete', 'new-password'); pw.setAttribute('data-qm', 'staff-new-password');
+              var pw2 = QM.input('password', '', 'Repeat the password');
+              pw2.setAttribute('autocomplete', 'new-password');
+              var show = el('label', 'small'); var cb = document.createElement('input'); cb.type = 'checkbox';
+              cb.onchange = function () { pw.type = pw2.type = cb.checked ? 'text' : 'password'; };
+              show.appendChild(cb); show.appendChild(document.createTextNode(' Show password'));
+              body.appendChild(QM.field('New password', pw)); body.appendChild(QM.field('Repeat', pw2)); body.appendChild(show);
+              QM.modal({ title: 'Set password', body: body, confirmLabel: 'Set password', collect: function () {
+                var v = pw.value;
+                if (v.length < 12 || !/[A-Za-z]/.test(v) || !/\d/.test(v)) { QM.toast('At least 12 characters, with letters and at least one number.', 'danger'); return false; }
+                if (v !== pw2.value) { QM.toast('The two passwords are not the same.', 'danger'); return false; }
+                return v;
+              } }).then(function (v) {
+                if (!v) return;
+                QM.call('admin.setStaffPassword', { userId: u.userId, password: v }).then(function (r) { QM.report(r); });
+              });
+            });
+            bp.setAttribute('data-qm', 'user-set-password'); d.appendChild(bp);
+          }
           if (u.userId !== meId) {
             var bd = small('Delete', function () {
               QM.call('admin.userDeletionCheck', { userId: u.userId }).then(function (chk) {
