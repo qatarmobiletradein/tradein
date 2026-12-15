@@ -80,7 +80,7 @@ export const S = {
   customerLogin: z.object({ identifier: text(254), password: z.string().min(1).max(256) }),
   staffLogin: z.object({ email: text(254), password: z.string().min(1).max(256) }),
   staffResetStart: z.object({ email: text(254) }),
-  staffResetFinish: z.object({ email: text(254), code: text(12), password: z.string().min(1).max(256) }),
+  staffResetFinish: z.object({ email: text(254), code: text(12), password: z.string().min(1).max(256), mfaCode: z.string().max(12).optional() }),
 } as const;
 
 export { z };

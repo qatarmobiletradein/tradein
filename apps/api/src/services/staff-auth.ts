@@ -74,6 +74,7 @@ const RESET_PER_HOUR = 5;
 
 export type Kind = 'LOGIN' | 'RESET_SEND' | 'RESET_VERIFY';
 const keyOf = (email: string) => sha256Hex(email.toLowerCase());
+const MFA_FOR_RESET = 'This account uses an authenticator app. Enter the 6-digit code from the app as well, then press the button again.';
 const unavailable = () => new AppError('UNAVAILABLE', UNAVAILABLE);
 
 function requirePasswordMode(deps: Deps) {
@@ -323,7 +324,7 @@ async function sendResetEmail(deps: Deps, meta: RequestMeta, email: string, slot
 
 /* ---------------------------------------------------------- reset: finish */
 
-export async function staffResetFinish(deps: Deps, meta: RequestMeta, p: { email?: string; code?: string; password?: string }) {
+export async function staffResetFinish(deps: Deps, meta: RequestMeta, p: { email?: string; code?: string; password?: string; mfaCode?: string }) {
   requirePasswordMode(deps);
   const email = normalizeEmail(p.email);
   if (!email) throw fail('Enter a valid email address.');
@@ -332,6 +333,21 @@ export async function staffResetFinish(deps: Deps, meta: RequestMeta, p: { email
   const password = typeof p.password === 'string' ? p.password : '';
   const problem = passwordProblem(password, email, deps.config.STAFF_PASSWORD_MIN_LENGTH);
   if (problem) throw fail(problem);
+
+  // An account with an authenticator app (SUPER_ADMIN, and anyone who enrolled one): Supabase Auth only changes the
+  // password from an aal2 session, so the app's code is needed as well. Asked for BEFORE the e-mailed code is used,
+  // so the same e-mailed code still works on the second try.
+  const mfaCode = trim(p.mfaCode).replace(/\s/g, '');
+  const owner = (await deps.pool.query<{ auth_user_id: string | null }>(
+    `select auth_user_id from public.app_users where lower(email) = lower($1) and auth_user_id is not null limit 1`, [email])).rows[0];
+  let needsMfa = false;
+  if (owner?.auth_user_id) {
+    const u = await deps.authGateway.adminGetUser(owner.auth_user_id);
+    needsMfa = !!(u.ok && u.mfaVerified);
+  }
+  if (needsMfa && !/^\d{6}$/.test(mfaCode)) {
+    return { ok: true as const, needsMfa: true, message: MFA_FOR_RESET };
+  }
 
   const key = keyOf(email);
   const max = deps.config.otp.maxAttempts;
@@ -351,15 +367,33 @@ export async function staffResetFinish(deps: Deps, meta: RequestMeta, p: { email
   await markSucceeded(deps.pool, slot);
 
   // The recovery session is used for exactly one thing: setting the password. It is never a staff session.
-  const set = await deps.authGateway.setPassword(v.accessToken, password);
+  let token = v.accessToken;
+  if (needsMfa) {
+    const fs = await deps.authGateway.mfaFactors(token);
+    const factor = fs.ok ? fs.factors.find((f) => f.type === 'totp' && f.status === 'verified') : undefined;
+    const up = factor ? await deps.authGateway.mfaVerify(token, factor.id, mfaCode) : null;
+    if (!up || !up.ok) {
+      await deps.authGateway.logout(token, 'local').catch(() => undefined);
+      if (up && up.status >= 500) throw unavailable();
+      await auditEmail(deps.pool, meta, ACTIONS.STAFF_RESET_CODE_FAILED, email, { mfa: true });
+      throw fail('The authenticator app code is not right. Ask for a new email code and try again with the current code from the app.');
+    }
+    token = up.accessToken;
+  }
+  let set = await deps.authGateway.setPassword(token, password);
+  if (!set.ok && set.status === 401 && /insufficient_aal/i.test(set.code)) {
+    // An authenticator app the lookup above did not see: say so instead of "temporarily unavailable".
+    await deps.authGateway.logout(token, 'local').catch(() => undefined);
+    throw fail('This account uses an authenticator app. Ask for a new email code, then enter it together with the code from the app.');
+  }
   if (!set.ok) {
-    await deps.authGateway.logout(v.accessToken, 'local').catch(() => undefined);
+    await deps.authGateway.logout(token, 'local').catch(() => undefined);
     if (set.status === 422 && /same_password/i.test(set.code)) throw fail('Choose a password you have not used for this account before.');
     if (set.status === 422 && /weak_password/i.test(set.code)) throw fail(`That password is too weak or too common. ${passwordProblem('', email, deps.config.STAFF_PASSWORD_MIN_LENGTH)}`);
     throw unavailable();
   }
   // End every other session of this person: refresh tokens (Auth) and earlier access tokens (API).
-  await deps.authGateway.logout(v.accessToken, 'global').catch(() => undefined);
+  await deps.authGateway.logout(token, 'global').catch(() => undefined);
   // Earlier access tokens: refused from this second on (the new sign-in below is issued in this second or later).
   const staffId = v.userId
     ? (await deps.pool.query<{ id: string }>(

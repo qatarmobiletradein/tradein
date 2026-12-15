@@ -683,6 +683,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256
+                  },
+                  "mfaCode": {
+                    "type": "string",
+                    "maxLength": 12
                   }
                 },
                 "required": [
