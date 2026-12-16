@@ -39,7 +39,7 @@ import { advisoryXactLock, withTransaction } from '../../../../packages/database
 import { ACTIONS } from '../../../../packages/domain/src/constants.js';
 import { REFUSAL_MESSAGES, resolvePrincipal } from '../../../../packages/auth/src/principal.js';
 import { AppError, fail } from '../../../../packages/shared/src/errors.js';
-import { maskEmail, normalizeEmail, sha256Hex, trim } from '../../../../packages/shared/src/text.js';
+import { STAFF_USERNAME_DOMAIN, maskEmail, normalizeEmail, normalizeUsername, sha256Hex, staffLoginEmail, trim } from '../../../../packages/shared/src/text.js';
 import type { Ctx, Deps, RequestMeta } from '../context.js';
 import { audit, writeAudit } from '../lib/audit.js';
 import { sessionReply } from './auth.js';
@@ -132,9 +132,25 @@ const auditEmail = (pool: pg.Pool, meta: RequestMeta | null, action: string, ema
 
 /* ------------------------------------------------------------------ login */
 
+/**
+ * What a member of staff typed in the sign-in box, as the address their Supabase Auth user has: a work email
+ * as typed; a username (owner request 2026-12-16) as the profile's work email, or the username's internal
+ * address when the profile has none. An unknown username still resolves (to an address no one has), so the
+ * reply and the attempt limits are the same as for any wrong sign-in.
+ */
+async function loginAddress(pool: pg.Pool, typed: unknown): Promise<string> {
+  const raw = trim(typed);
+  if (raw.includes('@')) return normalizeEmail(raw);
+  const username = normalizeUsername(raw);
+  if (!username) return '';
+  const row = (await pool.query<{ email: string | null; username: string }>(
+    'select email, username from public.app_users where username = $1', [username])).rows[0];
+  return row ? staffLoginEmail(row.email, row.username) : `${username}@${STAFF_USERNAME_DOMAIN}`;
+}
+
 export async function staffLogin(deps: Deps, meta: RequestMeta, p: { email?: string; password?: string }) {
   requirePasswordMode(deps);
-  const email = normalizeEmail(p.email);
+  const email = await loginAddress(deps.pool, p.email);
   const password = typeof p.password === 'string' ? p.password : '';
   if (!email || !password || password.length > 256) throw fail(WRONG);
   const key = keyOf(email);
@@ -268,12 +284,14 @@ async function ensureStaffIdentity(deps: Deps, meta: RequestMeta, s: StaffRow): 
  */
 export async function adminSetStaffPassword(ctx: Ctx, p: { userId?: string; password?: string }) {
   const deps = ctx.deps;
-  const s = (await ctx.db.query<StaffRow & { full_name: string }>(
-    'select id, email, status, auth_user_id, full_name from public.app_users where id = $1', [trim(p.userId)])).rows[0];
+  const s = (await ctx.db.query<StaffRow & { full_name: string; username: string | null }>(
+    'select id, email, status, auth_user_id, full_name, username from public.app_users where id = $1', [trim(p.userId)])).rows[0];
   if (!s) throw fail('That user does not exist.');
   if (s.id === ctx.p.principalId) throw fail('Change your own password with "Set or reset password" on Staff sign-in.');
-  const email = normalizeEmail(s.email);
-  if (!email) throw fail('This person has no work email yet. Add their email first — staff sign in with email and password.');
+  // A work email, or a username for staff without one (owner request 2026-12-16).
+  const email = normalizeEmail(s.email) || staffLoginEmail(null, s.username);
+  if (!email) throw fail('This person has no work email or username yet. Add one first — staff sign in with it and a password.');
+  const signInAs = normalizeEmail(s.email) || normalizeUsername(s.username);
   if (s.status !== 'ACTIVE') throw fail('Reactivate the account before setting a password.');
   const password = typeof p.password === 'string' ? p.password : '';
   const problem = passwordProblem(password, email, deps.config.STAFF_PASSWORD_MIN_LENGTH);
@@ -292,15 +310,17 @@ export async function adminSetStaffPassword(ctx: Ctx, p: { userId?: string; pass
   // Earlier access tokens of this person stop working from this second on.
   await ctx.db.query(`update public.app_users set auth_valid_after = date_trunc('second', now()) where id = $1`, [s.id]);
   await audit(ctx, ACTIONS.STAFF_PASSWORD_SET, 'USER', s.id, { details: { by: 'administrator', email: maskEmail(email) } });
-  return { ok: true, message: `Password set. Tell ${s.full_name}: sign in on Staff sign-in with ${email} and this password.` };
+  return { ok: true, message: `Password set. Tell ${s.full_name}: sign in on Staff sign-in with ${signInAs} and this password.` };
 }
 
 /* ------------------------------------------------------------ reset: send */
 
 export async function staffResetStart(deps: Deps, meta: RequestMeta, p: { email?: string }) {
   requirePasswordMode(deps);
-  const email = normalizeEmail(p.email);
-  if (!email) throw fail('Enter a valid email address.');
+  // A username resolves to the profile's work email; a username-only person's internal address is never
+  // mailed (sendResetEmail finds no mailbox for it), so they ask the administrator to set the password.
+  const email = await loginAddress(deps.pool, p.email);
+  if (!email) throw fail('Enter your work email or username.');
   const key = keyOf(email);
   // The same limits for every address, staff or not, so the reply tells nobody anything.
   const slot = await reserve(deps.pool, key, 'RESET_SEND', (s) => {
@@ -363,7 +383,7 @@ async function sendResetEmail(deps: Deps, meta: RequestMeta, email: string, slot
 
 export async function staffResetFinish(deps: Deps, meta: RequestMeta, p: { email?: string; code?: string; password?: string; mfaCode?: string }) {
   requirePasswordMode(deps);
-  const email = normalizeEmail(p.email);
+  const email = await loginAddress(deps.pool, p.email);
   if (!email) throw fail('Enter a valid email address.');
   const code = trim(p.code).replace(/\s/g, '');
   if (!/^\d{6,10}$/.test(code)) throw fail('Enter the code from the email.');

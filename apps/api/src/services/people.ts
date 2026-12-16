@@ -19,7 +19,7 @@ import {
 } from '../../../../packages/auth/src/authz.js';
 import { fail, notFound } from '../../../../packages/shared/src/errors.js';
 import { centsToNumber, microToDecimal, toCentsOrNull, toMicro } from '../../../../packages/shared/src/money.js';
-import { formatPhone, isBlank, maskEmail, maskPhone, normalizeEmail, normalizePhone, phoneKey, safeHttpsUrl, trim, truthy } from '../../../../packages/shared/src/text.js';
+import { formatPhone, isBlank, maskEmail, maskPhone, normalizeEmail, normalizePhone, normalizeUsername, phoneKey, safeHttpsUrl, trim, truthy } from '../../../../packages/shared/src/text.js';
 import { staffEmailTaken } from './auth.js';
 import { fmtDate, fmtDateTime } from '../../../../packages/shared/src/time.js';
 import type { Ctx } from '../context.js';
@@ -37,27 +37,38 @@ const HOW_TO_START = 'On the sign-in screen they choose “Staff sign-in”, the
  * A staff email is a sign-in identifier: valid, unique (case-insensitive) and,
  * with STAFF_SIGN_IN=password, required. Returns the stored form or null.
  */
-async function staffEmailFor(ctx: Ctx, raw: unknown, userId = ''): Promise<string | null> {
+async function staffEmailFor(ctx: Ctx, raw: unknown, userId = '', hasUsername = false): Promise<string | null> {
   const typed = trim(raw);
   const email = normalizeEmail(typed);
   if (typed && !email) throw fail('Enter a valid email address.');
   if (!email) {
-    if (byPassword(ctx)) throw fail('Enter their work email address — staff sign in with email and password.');
+    if (byPassword(ctx) && !hasUsername) throw fail('Enter their work email address or a username — staff sign in with it and a password.');
     return null;
   }
   if (await staffEmailTaken(ctx.db, email, userId)) throw fail('That email address is already used by another staff account.');
   return email;
 }
 
+/** A username for staff without an email of their own (owner request 2026-12-16): valid and not taken. */
+async function staffUsernameFor(ctx: Ctx, raw: unknown, userId = ''): Promise<string | null> {
+  const typed = trim(raw);
+  if (!typed) return null;
+  const username = normalizeUsername(typed);
+  if (!username) throw fail('A username is 3 to 32 characters: lower-case letters, digits, dot, dash or underscore, starting with a letter or digit.');
+  const taken = await ctx.db.query('select 1 from public.app_users where username = $1 and id <> $2', [username, userId]);
+  if (taken.rowCount) throw fail('That username is already taken.');
+  return username;
+}
+
 interface UserRow {
-  id: string; full_name: string; phone: string; email: string | null; role: Role | null; vendor_id: string | null; branch_id: string | null;
+  id: string; full_name: string; phone: string; email: string | null; username?: string | null; role: Role | null; vendor_id: string | null; branch_id: string | null;
   status: string; approved_by: string | null; last_login_at: Date | null; created_at: Date; notes: string | null;
   auth_user_id?: string | null;
 }
 
 async function staffView(L: Lookups, u: UserRow) {
   return {
-    userId: u.id, name: u.full_name, phone: formatPhone(u.phone), email: u.email ?? '', role: u.role ?? '',
+    userId: u.id, name: u.full_name, phone: formatPhone(u.phone), email: u.email ?? '', username: u.username ?? '', role: u.role ?? '',
     roleLabel: u.role ? ROLE_LABELS[u.role] ?? u.role : '(no role yet)', vendorId: u.vendor_id ?? '',
     vendorName: u.vendor_id ? (await L.vendor(u.vendor_id))?.name ?? '' : '', branchId: u.branch_id ?? '',
     branchName: (await L.branch(u.branch_id))?.name ?? '', status: u.status, active: u.status === 'ACTIVE',
@@ -136,7 +147,7 @@ export async function rejectStaff(ctx: Ctx, d: { userId?: string; reason?: strin
 }
 
 /** updateStaff_: never your own role/partner/branch/status; SUPER_ADMIN only by SUPER_ADMIN; sessions revoked on change. */
-export async function updateStaff(ctx: Ctx, d: { userId?: string; role?: string; status?: string; vendorId?: string; branchId?: string; fullName?: string; email?: string; notes?: string }) {
+export async function updateStaff(ctx: Ctx, d: { userId?: string; role?: string; status?: string; vendorId?: string; branchId?: string; fullName?: string; email?: string; username?: string; notes?: string }) {
   requireCanManageStaff(ctx);
   const u = await loadUser(ctx, d.userId);
   requireCanAdministerTarget(ctx, u);
@@ -173,9 +184,17 @@ export async function updateStaff(ctx: Ctx, d: { userId?: string; role?: string;
     audits.push({ action: wantStatus === 'ACTIVE' ? ACTIONS.STAFF_ENABLED : ACTIONS.STAFF_DISABLED, from: u.status, to: wantStatus });
   }
   if (d.fullName !== undefined && trim(d.fullName) && trim(d.fullName) !== u.full_name) changes.full_name = trim(d.fullName);
+  const nextUsername = d.username !== undefined ? await staffUsernameFor(ctx, d.username, u.id) : (u.username ?? null);
+  if (d.username !== undefined && (nextUsername ?? '') !== (u.username ?? '')) {
+    if (!nextUsername && !u.email && byPassword(ctx)) throw fail('Staff need a work email or a username to sign in.');
+    changes.username = nextUsername;
+    // Signed in by username: the Auth user carries the username's address, so a new username needs a new
+    // password (set by the administrator); the old sign-in stops working at once.
+    if (byPassword(ctx) && !u.email) changes.auth_user_id = null;
+  }
   if (d.email !== undefined && trim(d.email).toLowerCase() !== (u.email ?? '').toLowerCase()) {
-    if (isBlank(d.email) && byPassword(ctx)) throw fail('Staff need an email address to sign in.');
-    changes.email = await staffEmailFor(ctx, d.email, u.id);
+    if (isBlank(d.email) && byPassword(ctx) && !nextUsername) throw fail('Staff need an email address or a username to sign in.');
+    changes.email = await staffEmailFor(ctx, d.email, u.id, !!nextUsername);
     // Email sign-in: the person's Supabase Auth user (old address, old password, and any refresh token
     // issued for it) is unlinked at once, so nothing minted from it is ever this profile's session again.
     // The next "set or reset password" for the new address sets up a fresh Auth user.
@@ -198,7 +217,7 @@ export async function updateStaff(ctx: Ctx, d: { userId?: string; role?: string;
 }
 
 /** createStaff_: same rules as approval; starts active; never wider than the creator. */
-export async function createStaff(ctx: Ctx, d: { phone?: string; fullName?: string; role?: string; vendorId?: string; branchId?: string; email?: string; notes?: string }) {
+export async function createStaff(ctx: Ctx, d: { phone?: string; fullName?: string; role?: string; vendorId?: string; branchId?: string; email?: string; username?: string; notes?: string }) {
   requireCanManageStaff(ctx);
   const phone = normalizePhone(d.phone);
   if (!phone) throw fail('Enter a valid Qatar mobile number.');
@@ -211,12 +230,14 @@ export async function createStaff(ctx: Ctx, d: { phone?: string; fullName?: stri
   await ctx.db.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`qm.register:${phone}`]);
   const clash = await ctx.db.query('select 1 from public.app_users where phone = $1 union all select 1 from public.customers where phone = $1', [phone]);
   if (clash.rowCount) throw fail('That number already has an account.');
-  const email = await staffEmailFor(ctx, d.email);
+  const username = await staffUsernameFor(ctx, d.username);
+  const email = await staffEmailFor(ctx, d.email, '', !!username);
   const id = await nextId(ctx.db, 'USR');
-  await ctx.db.query(`insert into public.app_users (id, full_name, phone, email, role, vendor_id, branch_id, status, approved_by, approved_at, notes)
-    values ($1,$2,$3,$4,$5,$6,$7,'ACTIVE',$8,now(),$9)`, [id, name, phone, email, role, scope.vendorId || null, scope.branchId || null, ctx.p.principalId, trim(d.notes) || null]);
+  await ctx.db.query(`insert into public.app_users (id, full_name, phone, email, username, role, vendor_id, branch_id, status, approved_by, approved_at, notes)
+    values ($1,$2,$3,$4,$5,$6,$7,$8,'ACTIVE',$9,now(),$10)`, [id, name, phone, email, username, role, scope.vendorId || null, scope.branchId || null, ctx.p.principalId, trim(d.notes) || null]);
   await audit(ctx, ACTIONS.STAFF_APPROVED, 'USER', id, { newValue: role,
-    details: { vendorId: scope.vendorId, branchId: scope.branchId, createdDirectly: true, phone: maskPhone(phone), ...(email ? { email: maskEmail(email) } : {}) } });
+    details: { vendorId: scope.vendorId, branchId: scope.branchId, createdDirectly: true, phone: maskPhone(phone), ...(email ? { email: maskEmail(email) } : {}), ...(username ? { username } : {}) } });
+  if (byPassword(ctx) && !email) return { ok: true, userId: id, message: `${name} signs in with the username ${username}. Set their password in User management.` };
   return { ok: true, userId: id, message: byPassword(ctx) ? `${name} can sign in with ${email}. ${HOW_TO_START}` : `${name} can sign in with their mobile number.` };
 }
 

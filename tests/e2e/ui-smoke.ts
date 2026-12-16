@@ -183,7 +183,7 @@ async function runPasswordMode(browser: PwBrowser): Promise<void> {
       await p.locator('text=Staff sign-in (email and password)').click();
       await p.screenshot({ path: 'tests/e2e/artifacts/password-staff-form.png', fullPage: false });
       await p.locator('text=Set or reset password').click();
-      await p.locator('input[type=email]').fill('usr-00002@staff.example.test');
+      await p.locator('[data-qm=staff-login-id]').fill('usr-00002@staff.example.test');
       await p.getByRole('button', { name: 'Email me a code' }).click();
       await p.locator('input.code-input').waitFor({ timeout: 10_000 });
       await settleBackgroundWork(); // the e-mail is sent after the reply
@@ -234,7 +234,7 @@ async function runPasswordMode(browser: PwBrowser): Promise<void> {
       const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'pw-branch-manager');
       await p.goto(`${webOrigin}/?signin`);
       await p.locator('text=Staff sign-in (email and password)').click();
-      await p.locator('input[type=email]').fill('usr-00005@staff.example.test');
+      await p.locator('[data-qm=staff-login-id]').fill('usr-00005@staff.example.test');
       await p.locator('input[type=password]').fill('Wrong-password-2026');
       await p.getByRole('button', { name: 'Sign in' }).click();
       await p.locator('text=The email or password is not right.').first().waitFor({ timeout: 10_000 });
@@ -256,7 +256,7 @@ async function runPasswordMode(browser: PwBrowser): Promise<void> {
       const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'pw-super-admin-mfa');
       await p.goto(`${webOrigin}/?signin`);
       await p.locator('text=Staff sign-in (email and password)').click();
-      await p.locator('input[type=email]').fill('usr-00001@staff.example.test');
+      await p.locator('[data-qm=staff-login-id]').fill('usr-00001@staff.example.test');
       await p.locator('input[type=password]').fill(PW);
       await p.getByRole('button', { name: 'Sign in' }).click();
       await p.locator('text=Cannot scan?').waitFor({ timeout: 10_000 });
@@ -341,7 +341,7 @@ async function runBothMode(browser: PwBrowser): Promise<void> {
       const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'both-mailto');
       await p.goto(`${webOrigin}/?signin`);
       await p.locator('text=Staff sign-in (email and password)').click();
-      const email = p.locator('input[type=email]');
+      const email = p.locator('[data-qm=staff-login-id]');
       await email.fill('mailto:usr-00002@staff.example.test');
       await (email as unknown as { dispatchEvent(t: string): Promise<void> }).dispatchEvent('input');
       if (await value(email) !== 'usr-00002@staff.example.test') throw new Error(`email field kept "${await value(email)}"`);

@@ -1388,6 +1388,10 @@
                         "type": "string",
                         "maxLength": 200
                       },
+                      "username": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
                       "notes": {
                         "type": "string",
                         "maxLength": 1000
@@ -7119,6 +7123,10 @@
                       "email": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "username": {
+                        "type": "string",
+                        "maxLength": 40
                       },
                       "notes": {
                         "type": "string",
@@ -13274,6 +13282,10 @@
                       "email": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "username": {
+                        "type": "string",
+                        "maxLength": 40
                       },
                       "notes": {
                         "type": "string",
