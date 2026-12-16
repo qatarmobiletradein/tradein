@@ -21,6 +21,7 @@ import {
 import { digitsOnly, isBlank, isValidImei, maskImei, normalizeImei, normalizeSerial, sameLabel, statusLabel, trim } from '../../../../packages/shared/src/text.js';
 import { fmtDateTime, parseDayEnd, parseDayStart } from '../../../../packages/shared/src/time.js';
 import type { Ctx } from '../context.js';
+import type { Queryable } from '../../../../packages/database/src/db.js';
 import { audit } from '../lib/audit.js';
 import { nextTradeInId } from '../lib/ids.js';
 import { emit } from '../lib/notify.js';
@@ -98,6 +99,27 @@ export async function customerEstimate(ctx: Ctx, p: { variantId: string; vendorI
   }
   const est = await estimateFromAnswers(ctx, p.variantId, normalizeCustomerAnswers(p.conditionAnswers), vendorId || null);
   await audit(ctx, ACTIONS.ESTIMATE_GIVEN, 'VARIANT', p.variantId, { newValue: centsToNumber(est.estimateCents), details: { grade: est.grade } });
+  return {
+    ok: true, estimate: centsToNumber(est.estimateCents), currency: est.currency, isEstimate: true,
+    estimatedGrade: est.grade, gradeName: est.gradeName, chosen: est.chosen, assumed: est.assumed, note: est.note,
+  };
+}
+
+/**
+ * public.estimate (owner request 2026-12-16): the same figure for a visitor who has not signed in yet, so the
+ * website can walk a customer through the whole trade-in and ask them to sign in or register only when they
+ * submit. Same quote path as customer.estimate; no account, so no audit row and nothing stored.
+ */
+export async function publicEstimate(db: Queryable, p: { variantId: string; vendorId?: string | null; conditionAnswers?: unknown }) {
+  const ctx = { db } as unknown as Ctx;
+  const v = await db.query<{ id: string }>('select id from public.product_variants where id = $1', [p.variantId]);
+  if (!v.rows[0]) throw fail('Choose a storage size.');
+  const vendorId = trim(p.vendorId ?? '');
+  if (vendorId) {
+    const vr = await db.query<{ status: string }>('select status from public.vendors where id = $1', [vendorId]);
+    if (vr.rows[0]?.status !== 'ACTIVE') throw fail('Choose a shop.');
+  }
+  const est = await estimateFromAnswers(ctx, p.variantId, normalizeCustomerAnswers(p.conditionAnswers), vendorId || null);
   return {
     ok: true, estimate: centsToNumber(est.estimateCents), currency: est.currency, isEstimate: true,
     estimatedGrade: est.grade, gradeName: est.gradeName, chosen: est.chosen, assumed: est.assumed, note: est.note,

@@ -11,9 +11,12 @@ import { errorResult } from '../runner.js';
 import { catalogTree } from '../services/catalog.js';
 import { publicVendorBranches, publicVendorContext } from '../services/misc.js';
 import { publicVerify } from '../services/payouts.js';
+import { publicEstimate } from '../services/tradeins.js';
+import { S } from '../../../../packages/validation/src/index.js';
+import { fail } from '../../../../packages/shared/src/errors.js';
 
 /** Public actions (no sign-in). */
-export const PUBLIC_ACTIONS = ['public.vendorContext', 'public.vendorBranches', 'public.catalogTree', 'customer.questions', 'public.verify'];
+export const PUBLIC_ACTIONS = ['public.vendorContext', 'public.vendorBranches', 'public.catalogTree', 'customer.questions', 'public.verify', 'public.estimate'];
 
 export async function publicDispatch(deps: Deps, action: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown> | null> {
   switch (action) {
@@ -22,6 +25,12 @@ export async function publicDispatch(deps: Deps, action: string, params: Record<
     case 'public.catalogTree': return { ok: true, ...(await catalogTree(deps.pool)) };
     // QR verification: document kind, number and state only (no customer data).
     case 'public.verify': return publicVerify(deps.pool, params.t ?? params.token);
+    // The website's estimate before sign-in: validated exactly like customer.estimate.
+    case 'public.estimate': {
+      const parsed = S.estimate.safeParse(params);
+      if (!parsed.success) throw fail('Choose your device and answer every question first.');
+      return publicEstimate(deps.pool, parsed.data);
+    }
     case 'customer.questions': {
       const r = await deps.pool.query<{ value: string }>(`select value from public.settings where key = 'customer.estimateNote'`);
       return { ok: true, questions: customerQuestionView(), note: (r.rows[0]?.value ?? '').trim() || DEFAULT_ESTIMATE_NOTE };

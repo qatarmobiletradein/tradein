@@ -95,7 +95,7 @@ async function runPhoneMode(browser: PwBrowser): Promise<void> {
       const ctx = await browser.newContext();
       const p = await ctx.newPage();
       watch(p, label);
-      await p.goto(webOrigin);
+      await p.goto(`${webOrigin}/?signin`);
       await p.locator('input[type=tel]').first().fill(localPhone);
       await p.getByRole('button', { name: 'Send code' }).click();
       await p.locator('input.code-input').waitFor({ timeout: 10_000 });
@@ -130,7 +130,7 @@ async function runPasswordMode(browser: PwBrowser): Promise<void> {
     // Customer: unchanged SMS code.
     {
       const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'pw-customer');
-      await p.goto(webOrigin);
+      await p.goto(`${webOrigin}/?signin`);
       await p.locator('input[type=tel]').first().fill('30000010');
       await p.getByRole('button', { name: 'Send code' }).click();
       await p.locator('input.code-input').waitFor({ timeout: 10_000 });
@@ -167,7 +167,7 @@ async function runPasswordMode(browser: PwBrowser): Promise<void> {
     // A staff number on the phone screen: told to use staff sign-in, no code sent.
     {
       const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'pw-staff-phone');
-      await p.goto(webOrigin);
+      await p.goto(`${webOrigin}/?signin`);
       await p.locator('input[type=tel]').first().fill('30000002');
       await p.getByRole('button', { name: 'Send code' }).click();
       await p.locator('text=Staff accounts sign in with email and password').first().waitFor({ timeout: 10_000 });
@@ -178,7 +178,7 @@ async function runPasswordMode(browser: PwBrowser): Promise<void> {
     // Finance admin: first password with the e-mailed code, straight into the admin portal.
     {
       const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'pw-finance-first');
-      await p.goto(webOrigin);
+      await p.goto(`${webOrigin}/?signin`);
       await p.screenshot({ path: 'tests/e2e/artifacts/password-signin-screen.png', fullPage: false });
       await p.locator('text=Staff sign-in (email and password)').click();
       await p.screenshot({ path: 'tests/e2e/artifacts/password-staff-form.png', fullPage: false });
@@ -232,7 +232,7 @@ async function runPasswordMode(browser: PwBrowser): Promise<void> {
       const code = [...t.auth.mail].reverse().find((m) => m.to === 'usr-00005@staff.example.test')!.code;
       await t.app.inject({ method: 'POST', url: '/v1/auth/staff/reset/finish', payload: { email: 'usr-00005@staff.example.test', code, password: PW } });
       const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'pw-branch-manager');
-      await p.goto(webOrigin);
+      await p.goto(`${webOrigin}/?signin`);
       await p.locator('text=Staff sign-in (email and password)').click();
       await p.locator('input[type=email]').fill('usr-00005@staff.example.test');
       await p.locator('input[type=password]').fill('Wrong-password-2026');
@@ -254,7 +254,7 @@ async function runPasswordMode(browser: PwBrowser): Promise<void> {
       const code = [...t.auth.mail].reverse().find((m) => m.to === 'usr-00001@staff.example.test')!.code;
       await t.app.inject({ method: 'POST', url: '/v1/auth/staff/reset/finish', payload: { email: 'usr-00001@staff.example.test', code, password: PW } });
       const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'pw-super-admin-mfa');
-      await p.goto(webOrigin);
+      await p.goto(`${webOrigin}/?signin`);
       await p.locator('text=Staff sign-in (email and password)').click();
       await p.locator('input[type=email]').fill('usr-00001@staff.example.test');
       await p.locator('input[type=password]').fill(PW);
@@ -284,7 +284,7 @@ async function runBothMode(browser: PwBrowser): Promise<void> {
     // Finance admin by phone: "+974" is shown in front, a pasted "+974 3000 0002" becomes the 8 digits.
     {
       const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'both-staff-phone');
-      await p.goto(webOrigin);
+      await p.goto(`${webOrigin}/?signin`);
       await p.locator('.qm-cc >> text=+974').waitFor({ timeout: 10_000 });
       const phone = p.locator('input[type=tel]').first();
       await phone.fill('+974 3000 0002');
@@ -302,7 +302,7 @@ async function runBothMode(browser: PwBrowser): Promise<void> {
     // SUPER_ADMIN by phone: after the SMS code, the authenticator-app set-up, then the portal.
     {
       const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'both-super-admin-phone');
-      await p.goto(webOrigin);
+      await p.goto(`${webOrigin}/?signin`);
       await p.locator('input[type=tel]').first().fill('30000001');
       await p.getByRole('button', { name: 'Send code' }).click();
       await p.locator('input.code-input').waitFor({ timeout: 10_000 });
@@ -320,7 +320,7 @@ async function runBothMode(browser: PwBrowser): Promise<void> {
     // A second code request inside the wait: the exact seconds, and the button counts down, disabled.
     {
       const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'both-countdown');
-      await p.goto(webOrigin);
+      await p.goto(`${webOrigin}/?signin`);
       await p.locator('input[type=tel]').first().fill('30000010');
       await p.getByRole('button', { name: 'Send code' }).click();
       await p.locator('input.code-input').waitFor({ timeout: 10_000 });
@@ -339,7 +339,7 @@ async function runBothMode(browser: PwBrowser): Promise<void> {
     // "mailto:" pasted into the work email is dropped.
     {
       const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'both-mailto');
-      await p.goto(webOrigin);
+      await p.goto(`${webOrigin}/?signin`);
       await p.locator('text=Staff sign-in (email and password)').click();
       const email = p.locator('input[type=email]');
       await email.fill('mailto:usr-00002@staff.example.test');
@@ -373,7 +373,7 @@ async function runWorkflowMode(browser: PwBrowser): Promise<void> {
     const ctx = await browser.newContext();
     const p = await ctx.newPage();
     watch(p, label);
-    await p.goto(webOrigin);
+    await p.goto(`${webOrigin}/?signin`);
     await p.locator('input[type=tel]').first().fill(localPhone);
     await p.getByRole('button', { name: 'Send code' }).click();
     await p.locator('input.code-input').waitFor({ timeout: 10_000 });
@@ -477,7 +477,7 @@ async function runImeiMode(browser: PwBrowser): Promise<void> {
     const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, 'imei');
     p.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', 'localhost'].includes(u.hostname) && u.protocol !== 'data:' && u.protocol !== 'blob:') offHost.push(u.origin); });
     await p.addInitScript(FAKE_CAMERA);
-    await p.goto(webOrigin);
+    await p.goto(`${webOrigin}/?signin`);
     await p.locator('input[type=tel]').first().fill('30000010');
     await p.getByRole('button', { name: 'Send code' }).click();
     await p.locator('input.code-input').waitFor({ timeout: 10_000 });
@@ -583,7 +583,7 @@ async function runImeiMode(browser: PwBrowser): Promise<void> {
 
     // Technician: the same component on the inspection's identity check; "Check IMEI" waits for Confirm.
     const tctx = await browser.newContext(); const tp = await tctx.newPage(); watch(tp, 'imei-tech');
-    await tp.goto(webOrigin);
+    await tp.goto(`${webOrigin}/?signin`);
     await tp.locator('input[type=tel]').first().fill('30000003');
     await tp.getByRole('button', { name: 'Send code' }).click();
     await tp.locator('input.code-input').waitFor({ timeout: 10_000 });
