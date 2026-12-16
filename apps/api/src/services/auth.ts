@@ -432,8 +432,10 @@ export async function meContext(pool: pg.Pool | pg.PoolClient, p: Principal) {
   // The person's saved email (optional for customers), so the profile form shows what was saved.
   const em = p.principalType === 'CUSTOMER'
     ? (await pool.query<{ email: string | null }>('select email from public.customers where id = $1', [p.principalId])).rows[0]
-    : (await pool.query<{ email: string | null }>('select email from public.app_users where id = $1', [p.principalId])).rows[0];
+    : (await pool.query<{ email: string | null; username: string | null }>('select email, username from public.app_users where id = $1', [p.principalId])).rows[0];
   out.email = em?.email ?? '';
+  // Staff who sign in with a username (2026-12-16) have no email to add.
+  if (p.principalType !== 'CUSTOMER') out.username = (em as { username?: string | null } | undefined)?.username ?? '';
   if (p.vendorId) {
     const v = (await pool.query<{ id: string; name: string; code: string }>('select id, name, code from public.vendors where id = $1', [p.vendorId])).rows[0];
     out.vendor = v ? { vendorId: v.id, name: v.name, code: v.code } : null;

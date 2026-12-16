@@ -29,7 +29,7 @@ const reportSchema = loose({
 });
 const staffSchema = loose({
   mode: optText(20), userId: optId, phone: optText(32), fullName: optText(120), role: optText(30), vendorId: z.string().trim().max(64).optional(),
-  branchId: z.string().trim().max(64).optional(), status: optText(30), email: optText(200), notes: optText(1000), reason: optText(500), decision: optText(20),
+  branchId: z.string().trim().max(64).optional(), status: optText(30), email: optText(200), username: optText(40), notes: optText(1000), reason: optText(500), decision: optText(20),
 });
 const importRows = z.array(z.record(z.string().max(40), z.union([z.string().max(300), z.number(), z.null()]))).max(5000);
 const dataUrl = z.string().max(4_000_000);
