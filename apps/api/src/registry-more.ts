@@ -20,6 +20,8 @@ import * as payouts from './services/payouts.js';
 import * as orders from './services/orders.js';
 import * as customerAuth from './services/customer-auth.js';
 import * as staffAuth from './services/staff-auth.js';
+import * as kiosk from './services/kiosk.js';
+import { S } from '../../../packages/validation/src/index.js';
 import { APP_VERSION, ROLES as R } from '../../../packages/domain/src/constants.js';
 
 const loose = (shape: z.ZodRawShape) => z.object(shape);
@@ -29,7 +31,7 @@ const reportSchema = loose({
 });
 const staffSchema = loose({
   mode: optText(20), userId: optId, phone: optText(32), fullName: optText(120), role: optText(30), vendorId: z.string().trim().max(64).optional(),
-  branchId: z.string().trim().max(64).optional(), status: optText(30), email: optText(200), notes: optText(1000), reason: optText(500), decision: optText(20),
+  branchId: z.string().trim().max(64).optional(), status: optText(30), email: optText(200), username: optText(40), notes: optText(1000), reason: optText(500), decision: optText(20),
 });
 const importRows = z.array(z.record(z.string().max(40), z.union([z.string().max(300), z.number(), z.null()]))).max(5000);
 const dataUrl = z.string().max(4_000_000);
@@ -42,7 +44,8 @@ const orderFilters = {
 };
 const ORDER_READERS = [...VENDOR_ANY, R.ACCOUNTANT] as const;
 const REPORT_READERS = [R.SUPER_ADMIN, R.QM_ADMIN, R.ACCOUNTANT, R.VENDOR_ADMIN, R.VENDOR_MANAGER] as const;
-const DOC_READERS = [...VENDOR_ANY, R.ACCOUNTANT, R.TECHNICIAN] as const;
+const KIOSK = [R.KIOSK_AGENT, R.KIOSK_ADMIN] as const;
+const DOC_READERS = [...VENDOR_ANY, R.ACCOUNTANT, R.TECHNICIAN, R.KIOSK_AGENT, R.KIOSK_ADMIN] as const;
 const issueOpts = { payoutMethod: optText(30), externalReference: optText(120), remarks: optText(1000), cashHandedOver: flag };
 
 export const EXTRA_ACTIONS: Record<string, ActionDef> = {
@@ -264,5 +267,24 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
       };
     },
   },
+  // Kiosk Management System, phase 1 (2026-12-17): the kiosk agent's counter work. Placed at the agent's own kiosk.
+  'kiosk.context': { roles: KIOSK, schema: empty, readOnly: true, run: (ctx) => kiosk.kioskContext(ctx) },
+  'kiosk.findCustomer': { roles: KIOSK, schema: loose({ phone: text(32) }), run: (ctx, p) => kiosk.findCustomer(ctx, p) },
+  'kiosk.registerCustomer': { roles: KIOSK, schema: loose({ fullName: text(120), phone: text(32), email: optText(200) }), idem: ['phone'], run: (ctx, p) => kiosk.registerCustomer(ctx, p) },
+  'kiosk.submitTradeIn': {
+    roles: KIOSK, schema: S.submitTradeIn.partial({ vendorId: true, branchId: true }).extend({ customerId: id }), idem: ['imei'],
+    run: (ctx, p) => kiosk.submitTradeIn(ctx, p),
+  },
+  // The whole trade-in at the counter, no owner approval (owner decision 2026-12-17).
+  'kiosk.completeTradeIn': {
+    roles: KIOSK, idem: ['imei'],
+    schema: S.submitTradeIn.partial({ vendorId: true, branchId: true }).extend({ customerId: id, adjustment: money.optional(), adjustmentReason: optText(500), payoutMethod: optText(30) }),
+    run: (ctx, p) => kiosk.completeTradeIn(ctx, p),
+  },
+  'kiosk.tradeIns': { roles: KIOSK, schema: empty, readOnly: true, run: (ctx) => kiosk.kioskTradeIns(ctx) },
+  // A kiosk admin's own kiosk staff.
+  'kiosk.staff': { roles: [R.KIOSK_ADMIN], schema: empty, readOnly: true, run: (ctx) => kiosk.kioskStaff(ctx) },
+  'kiosk.saveStaff': { roles: [R.KIOSK_ADMIN], schema: staffSchema, idem: ['mode', 'userId', 'phone'], run: (ctx, p) => kiosk.saveKioskStaff(ctx, p as Record<string, string | undefined>) },
+  'kiosk.setStaffPassword': { roles: [R.KIOSK_ADMIN], schema: loose({ userId: id, password: z.string().min(1).max(256) }), run: (ctx, p) => kiosk.setKioskStaffPassword(ctx, p) },
   'admin.saveSetting': { roles: [R.SUPER_ADMIN], schema: loose({ key: text(60), value: z.union([z.string().max(2000), z.number(), z.boolean()]).optional() }), run: (ctx, p) => people.saveSetting(ctx, p) },
 };

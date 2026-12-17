@@ -205,3 +205,21 @@ export function maskEmail(e: unknown): string {
   if (at < 1) return '•••';
   return `${s[0]}•••${s.slice(at)}`;
 }
+
+/* ---------------------------------------------------------------- staff usernames (2026-12-16) */
+
+/** The internal, never-mailed Auth address of a staff member who signs in with a username. */
+export const STAFF_USERNAME_DOMAIN = 'staff.qmtradein.com';
+const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+/** A typed username, lower-cased, or '' when it is not a valid username. */
+export function normalizeUsername(v: unknown): string {
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return USERNAME_RE.test(s) ? s : '';
+}
+/** The address a staff member signs in to Supabase Auth with: their work email, else their username's internal address. */
+export function staffLoginEmail(email: string | null | undefined, username: string | null | undefined): string {
+  const e = (email ?? '').trim().toLowerCase();
+  if (e) return e;
+  const u = normalizeUsername(username);
+  return u ? `${u}@${STAFF_USERNAME_DOMAIN}` : '';
+}

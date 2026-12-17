@@ -985,6 +985,48 @@
 
   /* ================================================================ user management (Super Admin) */
 
+  // A member of staff with a username (and an email when they have one of their own), owner request 2026-12-16.
+  function addStaffMember() {
+    var body = el('div');
+    var name = QM.input('text', '', 'Full name'); name.setAttribute('data-qm', 'add-name');
+    var phone = QM.input('tel', '', '3312 3456'); phone.setAttribute('data-qm', 'add-phone');
+    var roles = [['TECHNICIAN', 'Technician'], ['KIOSK_ADMIN', 'Kiosk admin'], ['KIOSK_AGENT', 'Kiosk agent'], ['VENDOR_STAFF', 'Partner staff'], ['VENDOR_MANAGER', 'Partner manager'], ['VENDOR_ADMIN', 'Partner admin'], ['ACCOUNTANT', 'Accountant'], ['QM_ADMIN', 'Qatar Mobile admin']];
+    var role = select(roles.map(function (r) { return { value: r[0], label: r[1] }; }), 'TECHNICIAN'); role.setAttribute('data-qm', 'add-role');
+    var vendor = select([{ value: '', label: 'Not a partner role' }], ''); vendor.setAttribute('data-qm', 'add-vendor');
+    // A kiosk agent works at one kiosk: the store and the branch that host it (2026-12-17).
+    var branch = select([{ value: '', label: 'Choose the store first' }], ''); branch.setAttribute('data-qm', 'add-branch');
+    var vendorsById = {};
+    QM.call('public.vendorContext', {}).then(function (v) { ((v && v.vendors) || []).forEach(function (x) { vendorsById[x.vendorId] = x; var o = document.createElement('option'); o.value = x.vendorId; o.textContent = x.name; vendor.appendChild(o); }); });
+    vendor.addEventListener('change', function () {
+      while (branch.options.length) branch.remove(0);
+      var o0 = document.createElement('option'); o0.value = ''; o0.textContent = vendor.value ? 'Choose the branch' : 'Choose the store first'; branch.appendChild(o0);
+      ((vendorsById[vendor.value] || {}).branches || []).forEach(function (b) { var o = document.createElement('option'); o.value = b.branchId; o.textContent = b.name; branch.appendChild(o); });
+    });
+    var branchField = QM.field('Kiosk branch', branch, 'The store branch where the kiosk is.');
+    function isKioskRole() { return role.value === 'KIOSK_AGENT' || role.value === 'KIOSK_ADMIN'; }
+    function showBranch() { branchField.style.display = isKioskRole() ? '' : 'none'; }
+    role.addEventListener('change', showBranch);
+    var username = QM.input('text', '', 'e.g. rauf'); username.setAttribute('data-qm', 'add-username'); username.setAttribute('autocapitalize', 'none');
+    var email = QM.input('email', '', 'Only if they have their own'); email.setAttribute('data-qm', 'add-email');
+    body.appendChild(QM.field('Full name', name)); body.appendChild(QM.field('Mobile number', phone));
+    body.appendChild(QM.field('Role', role)); body.appendChild(QM.field('Partner (partner and kiosk roles)', vendor));
+    body.appendChild(branchField); showBranch();
+    body.appendChild(QM.field('Username', username, 'They sign in with it. 3 to 32 characters: lower-case letters, digits, dot, dash or underscore.'));
+    body.appendChild(QM.field('Work email (optional)', email));
+    body.appendChild(notice('After saving, use "Set password" on their row and tell them the username and password.'));
+    QM.modal({ title: 'Add staff member', body: body, confirmLabel: 'Add', collect: function () {
+      if (name.value.trim().length < 3) { QM.toast('Enter their full name.', 'danger'); return false; }
+      if (!username.value.trim() && !email.value.trim()) { QM.toast('Give a username or a work email.', 'danger'); return false; }
+      if (isKioskRole() && (!vendor.value || !branch.value)) { QM.toast('Choose the store and the branch of the kiosk.', 'danger'); return false; }
+      return { mode: 'CREATE', fullName: name.value.trim(), phone: phone.value.trim(), role: role.value, vendorId: vendor.value,
+        branchId: isKioskRole() ? branch.value : '', username: username.value.trim().toLowerCase(), email: email.value.trim() };
+    } }).then(function (x) {
+      if (!x) return;
+      x.idempotencyKey = key();
+      QM.call('admin.updateStaff', x).then(function (r) { if (QM.report(r)) QM.go('a-users'); });
+    });
+  }
+
   QM.route('a-users', function () {
     return QM.call('admin.staff', {}).then(function (res) {
       if (!res.ok) return QM.errorBlock(res.message);
@@ -992,10 +1034,12 @@
       wrap.appendChild(notice('Deactivate ends a person’s sessions at once and keeps every record. Delete is allowed only for accounts with no business history and never for yourself or the last active Super Admin; it removes the Supabase sign-in account too. The audit trail always keeps the history.'));
       var staff = res.staff || res.users || [];
       var meId = me().userId || me().principalId || '';
+      var addBtn = QM.button('Add staff member', function () { addStaffMember(); }, 'small');
+      addBtn.setAttribute('data-qm', 'user-add'); wrap.appendChild(row([addBtn], 'qmp-actions'));
       wrap.appendChild(QM.card('User accounts (' + staff.length + ')', QM.table([
         { key: 'name', label: 'Name', render: function (u) { var d = el('div'); d.appendChild(el('div', 'strong', u.name)); d.appendChild(el('div', 'small muted mono', u.userId)); return d; } },
         { key: 'roleLabel', label: 'Role', render: function (u) { var d = el('div'); d.appendChild(el('div', null, u.roleLabel)); d.appendChild(el('div', 'small muted', [u.vendorName, u.branchName].filter(Boolean).join(' · '))); return d; } },
-        { key: 'contact', label: 'Contact', render: function (u) { var d = el('div'); d.appendChild(el('div', null, u.email || '')); d.appendChild(el('div', 'small muted', u.phone)); return d; } },
+        { key: 'contact', label: 'Sign-in · contact', render: function (u) { var d = el('div'); d.appendChild(el('div', null, u.email || '')); if (u.username) d.appendChild(el('div', 'small mono', 'Username: ' + u.username)); d.appendChild(el('div', 'small muted', u.phone)); return d; } },
         { key: 'status', label: 'Status', render: function (u) { return pill(u.status === 'ACTIVE' ? 'Active' : u.status === 'DISABLED' ? 'Deactivated' : u.status, u.status === 'ACTIVE' ? 'ok' : u.status === 'DISABLED' ? 'danger' : 'warn'); } },
         { key: 'x', label: '', render: function (u) {
           var d = el('div', 'qmp-rowact');
@@ -1011,9 +1055,9 @@
           if (u.status === 'DISABLED') d.appendChild(small('Reactivate', function () { life('REACTIVATE', false); }));
           if (u.status === 'ACTIVE' && u.userId !== meId) {
             var bp = small('Set password', function () {
-              if (!u.email) { QM.toast('Add this person’s work email first — staff sign in with email and password.', 'danger'); return; }
+              if (!u.email && !u.username) { QM.toast('Give this person a work email or a username first — staff sign in with it and a password.', 'danger'); return; }
               var body = el('div');
-              body.appendChild(el('p', null, 'New password for ' + u.name + ' (' + u.email + '). Tell them this password; every earlier sign-in of theirs ends.'));
+              body.appendChild(el('p', null, 'New password for ' + u.name + ' (' + (u.email || 'username ' + u.username) + '). Tell them this password; every earlier sign-in of theirs ends.'));
               var pw = QM.input('password', '', 'At least 12 characters, letters and a number');
               pw.setAttribute('autocomplete', 'new-password'); pw.setAttribute('data-qm', 'staff-new-password');
               var pw2 = QM.input('password', '', 'Repeat the password');
@@ -1033,6 +1077,16 @@
               });
             });
             bp.setAttribute('data-qm', 'user-set-password'); d.appendChild(bp);
+            // Username for staff without an email of their own (owner request 2026-12-16).
+            var bu = small(u.username ? 'Username' : 'Add username', function () {
+              var body = el('div');
+              body.appendChild(el('p', null, u.name + ' can sign in with this username and a password' + (u.email ? ' (as well as with ' + u.email + ').' : '.') + (u.username && !u.email ? ' Changing it ends their sign-in; set a new password afterwards.' : '')));
+              var inp = QM.input('text', u.username || '', 'e.g. rauf'); inp.setAttribute('data-qm', 'user-username'); inp.setAttribute('autocapitalize', 'none');
+              body.appendChild(QM.field('Username', inp, '3 to 32 characters: lower-case letters, digits, dot, dash or underscore.'));
+              QM.modal({ title: 'Username for ' + u.name, body: body, confirmLabel: 'Save', collect: function () { return { username: inp.value.trim().toLowerCase() }; } })
+                .then(function (x) { if (!x) return; QM.call('admin.updateStaff', { userId: u.userId, username: x.username, idempotencyKey: key() }).then(function (r) { if (QM.report(r)) QM.go('a-users'); }); });
+            });
+            bu.setAttribute('data-qm', 'user-edit-username'); d.appendChild(bu);
           }
           if (u.userId !== meId) {
             var bd = small('Delete', function () {

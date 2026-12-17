@@ -35,8 +35,8 @@
  *             sign-in, as in "phone" mode.
  */
 import type { Queryable } from '../../database/src/db.js';
-import { ASSIGNABLE_ROLES, PLATFORM_ROLES, VENDOR_ROLES, type Role } from '../../domain/src/constants.js';
-import { normalizePhone } from '../../shared/src/text.js';
+import { ASSIGNABLE_ROLES, KIOSK_ROLES, PLATFORM_ROLES, VENDOR_ROLES, type Role } from '../../domain/src/constants.js';
+import { normalizePhone, staffLoginEmail } from '../../shared/src/text.js';
 import type { AccessClaims } from './jwt.js';
 
 export type PrincipalType = 'STAFF' | 'CUSTOMER';
@@ -55,7 +55,7 @@ export interface Principal {
 }
 
 interface StaffRow {
-  id: string; auth_user_id: string | null; full_name: string; phone: string; email: string | null; role: string | null;
+  id: string; auth_user_id: string | null; full_name: string; phone: string; email: string | null; username?: string | null; role: string | null;
   vendor_id: string | null; branch_id: string | null; status: string; auth_valid_after: Date;
   vendor_status: string | null; branch_active: boolean | null; branch_vendor_id: string | null;
 }
@@ -109,7 +109,7 @@ const sameEmail = (a: string | null | undefined, b: string | null | undefined) =
   !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const STAFF_SQL = `
-  select u.id, u.auth_user_id, u.full_name, u.phone, u.email, u.role, u.vendor_id, u.branch_id, u.status,
+  select u.id, u.auth_user_id, u.full_name, u.phone, u.email, u.username, u.role, u.vendor_id, u.branch_id, u.status,
          u.auth_valid_after, v.status as vendor_status, b.active as branch_active, b.vendor_id as branch_vendor_id
     from public.app_users u
     left join public.vendors v on v.id = u.vendor_id
@@ -128,6 +128,8 @@ export function staffPrincipal(u: StaffRow, authUserId: string): Principal | nul
   const vendorId = u.vendor_id ?? '';
   const branchId = u.branch_id ?? '';
   if (VENDOR_ROLES.includes(role) && !vendorId) return null;
+  // A kiosk agent works at one kiosk: the partner and the branch that host it (2026-12-17).
+  if (KIOSK_ROLES.includes(role) && (!vendorId || !branchId)) return null;
   if (vendorId && u.vendor_status !== 'ACTIVE') return null;
   if (branchId) {
     if (u.branch_active !== true) return null;
@@ -165,13 +167,13 @@ export async function resolvePrincipal(
   let linked = false;
   if (mode === 'password') {
     if (staff) {
-      if (!passwordSession(claims) || !sameEmail(claims.email, staff.email)) return { ok: false, reason: 'STAFF_METHOD' };
+      if (!passwordSession(claims) || !sameEmail(claims.email, staffLoginEmail(staff.email, staff.username))) return { ok: false, reason: 'STAFF_METHOD' };
     } else if (phone && (await db.query('select 1 from public.app_users where phone = $1', [phone])).rowCount) {
       // A phone-code session for a staff number: never a staff session, never linked.
       return { ok: false, reason: 'STAFF_METHOD' };
     }
   } else if (mode === 'both' && staff) {
-    const byPassword = passwordSession(claims) && sameEmail(claims.email, staff.email);
+    const byPassword = passwordSession(claims) && sameEmail(claims.email, staffLoginEmail(staff.email, staff.username));
     // A code session counts only for the number the profile has NOW (an old number left on the Auth user does not).
     const byPhone = codeSession(claims) && !!phone && phone === normalizePhone(staff.phone);
     if (!byPassword && !byPhone) return { ok: false, reason: 'STAFF_METHOD' };

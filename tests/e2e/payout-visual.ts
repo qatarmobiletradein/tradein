@@ -103,7 +103,7 @@ async function main() {
     const p = await ctx.newPage();
     p.on('pageerror', (e: Error) => errors.push(`${label}: ${e.message}`));
     p.on('console', (m: Any) => { if (m.type() === 'error' && !/favicon|status of 4\d\d/.test(m.text())) errors.push(`${label} console: ${m.text()}`); });
-    await p.goto(webOrigin);
+    await p.goto(`${webOrigin}/?signin`);
     await p.locator('input[type=tel]').first().fill(phone.slice(4));
     await p.getByRole('button', { name: 'Send code' }).click();
     await p.locator('input.code-input').waitFor({ timeout: 10_000 }).catch(async (e: Error) => { await p.screenshot({ path: `${OUT}/debug-${label}.png` }); throw e; });

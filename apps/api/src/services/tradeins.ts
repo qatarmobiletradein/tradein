@@ -21,6 +21,7 @@ import {
 import { digitsOnly, isBlank, isValidImei, maskImei, normalizeImei, normalizeSerial, sameLabel, statusLabel, trim } from '../../../../packages/shared/src/text.js';
 import { fmtDateTime, parseDayEnd, parseDayStart } from '../../../../packages/shared/src/time.js';
 import type { Ctx } from '../context.js';
+import type { Queryable } from '../../../../packages/database/src/db.js';
 import { audit } from '../lib/audit.js';
 import { nextTradeInId } from '../lib/ids.js';
 import { emit } from '../lib/notify.js';
@@ -104,6 +105,27 @@ export async function customerEstimate(ctx: Ctx, p: { variantId: string; vendorI
   };
 }
 
+/**
+ * public.estimate (owner request 2026-12-16): the same figure for a visitor who has not signed in yet, so the
+ * website can walk a customer through the whole trade-in and ask them to sign in or register only when they
+ * submit. Same quote path as customer.estimate; no account, so no audit row and nothing stored.
+ */
+export async function publicEstimate(db: Queryable, p: { variantId: string; vendorId?: string | null; conditionAnswers?: unknown }) {
+  const ctx = { db } as unknown as Ctx;
+  const v = await db.query<{ id: string }>('select id from public.product_variants where id = $1', [p.variantId]);
+  if (!v.rows[0]) throw fail('Choose a storage size.');
+  const vendorId = trim(p.vendorId ?? '');
+  if (vendorId) {
+    const vr = await db.query<{ status: string }>('select status from public.vendors where id = $1', [vendorId]);
+    if (vr.rows[0]?.status !== 'ACTIVE') throw fail('Choose a shop.');
+  }
+  const est = await estimateFromAnswers(ctx, p.variantId, normalizeCustomerAnswers(p.conditionAnswers), vendorId || null);
+  return {
+    ok: true, estimate: centsToNumber(est.estimateCents), currency: est.currency, isEstimate: true,
+    estimatedGrade: est.grade, gradeName: est.gradeName, chosen: est.chosen, assumed: est.assumed, note: est.note,
+  };
+}
+
 /* ----------------------------------------------------------------- create */
 
 export interface CreateTradeInParams {
@@ -120,8 +142,18 @@ export interface CreateTradeInParams {
  */
 export async function createTradeIn(ctx: Ctx, d: CreateTradeInParams) {
   if (ctx.p.principalType !== 'CUSTOMER') throw forbidden();
+  return createTradeInFor(ctx, ctx.p.principalId, d, { channel: 'ONLINE' });
+}
+
+/**
+ * The one way a trade-in is created, for both channels (Kiosk Management System, 2026-12-17): ONLINE, by the
+ * customer themself; KIOSK, by a kiosk agent for the customer at the counter (`staffId` = the agent). Same
+ * catalogue checks, IMEI rule, quote and states; the channel is recorded, nothing else differs.
+ */
+export async function createTradeInFor(ctx: Ctx, customerId: string, d: CreateTradeInParams,
+  opts: { channel: 'ONLINE' | 'KIOSK'; staffId?: string }) {
   const cust = (await ctx.db.query<{ id: string; full_name: string; phone: string; status: string }>(
-    'select id, full_name, phone, status from public.customers where id = $1', [ctx.p.principalId])).rows[0];
+    'select id, full_name, phone, status from public.customers where id = $1', [customerId])).rows[0];
   if (!cust || cust.status !== 'ACTIVE') throw fail('Customer not found.');
 
   const vendorId = trim(d.vendorId);
@@ -199,17 +231,19 @@ export async function createTradeIn(ctx: Ctx, d: CreateTradeInParams) {
        (id, customer_id, vendor_id, branch_id, product_id, variant_id, color_id,
         brand_snapshot, category_snapshot, model_snapshot, storage_snapshot, color_snapshot,
         imei, serial_number, customer_name, customer_phone, condition_answers,
-        estimated_score, estimated_grade, estimated_value, currency, status, device_received, notes, operation_id, identifier_type)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,'QAR','PENDING_TECHNICIAN',false,$21,$22,$23)`,
+        estimated_score, estimated_grade, estimated_value, currency, status, device_received, notes, operation_id, identifier_type,
+        channel, created_by_staff)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,'QAR','PENDING_TECHNICIAN',false,$21,$22,$23,$24,$25)`,
     [id, cust.id, vendorId, branch.id, product.id, variant.id, color?.id ?? null,
       product.brand_name, product.category_name, product.model, variant.storage, color?.color ?? null,
       imei || null, (identifierType === 'SERIAL' ? imei : trim(d.serialNumber)) || null, cust.full_name, cust.phone, JSON.stringify(answers),
-      est.score, est.grade, centsToDecimal(est.estimateCents), trim(d.notes) || null, ctx.operationId || null, identifierType]);
+      est.score, est.grade, centsToDecimal(est.estimateCents), trim(d.notes) || null, ctx.operationId || null, identifierType,
+      opts.channel, opts.staffId ?? null]);
 
   await audit(ctx, ACTIONS.TRADEIN_CREATED, 'TRADEIN', id, {
     newValue: centsToNumber(est.estimateCents), vendorId, branchId: branch.id,
     details: { vendorId, branchId: branch.id, model: `${product.model} ${variant.storage}`, imeiMasked: maskImei(imei), identifierType,
-      estimatedGrade: est.grade, estimatedScore: est.score },
+      estimatedGrade: est.grade, estimatedScore: est.score, channel: opts.channel, ...(opts.staffId ? { customerId: cust.id } : {}) },
   });
   await audit(ctx, ACTIONS.QUESTIONNAIRE_SAVED, 'TRADEIN', id, {
     newValue: answers, vendorId, branchId: branch.id,

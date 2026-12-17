@@ -43,7 +43,7 @@
     if (!t || t.tagName !== 'INPUT') return;
     if (isSignInPhone(t)) { var v = eightDigits(t.value); if (v !== t.value) t.value = v; }
     // An address copied from a link arrives as "mailto:name@company.qa".
-    else if (t.type === 'email' && /^\s*mailto:/i.test(t.value)) t.value = t.value.replace(/^\s*mailto:\s*/i, '');
+    else if ((t.type === 'email' || t.getAttribute('data-qm') === 'staff-login-id') && /^\s*mailto:/i.test(t.value)) t.value = t.value.replace(/^\s*mailto:\s*/i, '');
   }, true);
   var ccStyle = document.createElement('style');
   ccStyle.textContent = '.qm-cc{display:flex;align-items:stretch}' +
@@ -113,7 +113,7 @@
   var emailAsked = false;
   function askStaffEmail() {
     var me = QM.state && QM.state.me;
-    if (emailAsked || !me || me.portal === 'customer' || me.email) return;
+    if (emailAsked || !me || me.portal === 'customer' || me.email || me.username) return;
     emailAsked = true;
     var box = document.createElement('div');
     box.appendChild(QM.el('p', null, 'Staff now sign in with their work email and a password. Your account has no work email yet — add it now. You then set your password with “Staff sign-in › Set or reset password”.'));
@@ -213,8 +213,10 @@
     return row;
   }
 
+  // A work email or a username (owner request 2026-12-16: technicians without an email of their own).
   function emailInput(value) {
-    var i = QM.input('email', value || '', 'name@company.qa');
+    var i = QM.input('text', value || '', 'name@company.qa or username');
+    i.setAttribute('data-qm', 'staff-login-id');
     i.setAttribute('autocomplete', 'username');
     i.setAttribute('autocapitalize', 'none');
     i.setAttribute('spellcheck', 'false');
@@ -249,21 +251,21 @@
     footer.style.display = 'none';
     var msg = QM.el('div');
     host.appendChild(msg);
-    host.appendChild(QM.el('p', 'soft', 'Staff of Qatar Mobile and its partners sign in with their work email.'));
+    if (!kioskMode) host.appendChild(QM.el('p', 'soft', 'Staff of Qatar Mobile and its partners sign in with their work email or username.'));
 
     var email = emailInput(presetEmail);
-    host.appendChild(QM.field('Work email', email));
+    host.appendChild(QM.field('Work email or username', email));
     var password = passwordInput('current-password');
     host.appendChild(QM.field('Password', password));
 
     var submit = QM.el('button', 'btn block', 'Sign in');
     host.appendChild(submit);
     host.appendChild(linkRow('Set or reset password', function () { renderResetRequest(host, footer, email.value.trim()); }));
-    host.appendChild(linkRow(cfg.customerSignIn === 'password' ? 'Back to customer sign-in' : 'Back to mobile number sign-in', function () { window.buildAuthScreen(); }));
+    if (!kioskMode) host.appendChild(linkRow(cfg.customerSignIn === 'password' ? 'Back to customer sign-in' : 'Back to mobile number sign-in', function () { window.buildAuthScreen(); }));
 
     function go() {
       var e = email.value.trim();
-      if (!e || !password.value) { showMessage(msg, 'Enter your work email and password.', 'danger'); return; }
+      if (!e || !password.value) { showMessage(msg, 'Enter your work email or username, and your password.', 'danger'); return; }
       busyButton(submit, true, 'Sign in', 'Signing in…');
       QM.call('auth.staffLogin', { email: e, password: password.value }).then(function (res) {
         busyButton(submit, false, 'Sign in');
@@ -353,16 +355,16 @@
     var msg = QM.el('div');
     host.appendChild(msg);
     host.appendChild(QM.el('p', 'soft',
-      'First time, or forgot your password? We email a 6-digit code to your work address.'));
+      'First time, or forgot your password? We email a 6-digit code to your work address. No email of your own? Ask your administrator to set your password.'));
     var email = emailInput(presetEmail);
-    host.appendChild(QM.field('Work email', email));
+    host.appendChild(QM.field('Work email or username', email));
     var submit = QM.el('button', 'btn block', 'Email me a code');
     host.appendChild(submit);
     host.appendChild(linkRow('Back to staff sign-in', function () { renderStaffSignIn(host, footer, email.value.trim()); }));
 
     function send() {
       var e = email.value.trim();
-      if (!e) { showMessage(msg, 'Enter your work email.', 'danger'); return; }
+      if (!e) { showMessage(msg, 'Enter your work email or username.', 'danger'); return; }
       busyButton(submit, true, 'Email me a code', 'Sending…');
       QM.call('auth.staffResetStart', { email: e }).then(function (res) {
         busyButton(submit, false, 'Email me a code');
@@ -461,4 +463,14 @@
     pw2.onkeydown = function (ev) { if (ev.key === 'Enter') finish(); };
     code.focus();
   }
+
+  // The kiosk sign-in page (/kiosk, 2026-12-17) draws the same staff sign-in into its own card, without the
+  // way back to customer sign-in: a kiosk tablet is for staff only.
+  var kioskMode = false;
+  window.QMStaffSignIn = {
+    render: function (host, opts) {
+      kioskMode = !!(opts && opts.kiosk);
+      renderStaffSignIn(host, QM.el('div'), '');
+    }
+  };
 })();
