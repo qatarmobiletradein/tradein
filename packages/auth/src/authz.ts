@@ -12,7 +12,7 @@
  */
 import type { Queryable } from '../../database/src/db.js';
 import {
-  ADMIN_ONLY, COLLECTION_OPEN_STATUSES, PLATFORM_ROLES, ROLE_GRANTS, STAFF_MANAGER_ROLES, VENDOR_ROLES, type Role,
+  ADMIN_ONLY, COLLECTION_OPEN_STATUSES, KIOSK_ROLES, PLATFORM_ROLES, ROLE_GRANTS, STAFF_MANAGER_ROLES, VENDOR_ROLES, type Role,
 } from '../../domain/src/constants.js';
 import { AppError, PERMISSION_MESSAGE, forbidden, notFound } from '../../shared/src/errors.js';
 import type { Principal } from './principal.js';
@@ -265,7 +265,8 @@ export function requireCanAdministerTarget(ctx: AuthzCtx, target: TargetUser | n
     throw forbidden('Only a platform owner can change a platform owner\'s account.');
   }
   if (isPlatformAdmin(ctx.p)) return target;
-  if ((PLATFORM_ROLES as readonly string[]).includes(tRole)) {
+  // Kiosk agents are Qatar Mobile staff placed at a partner's store: the partner's own managers never manage them.
+  if ((PLATFORM_ROLES as readonly string[]).includes(tRole) || (KIOSK_ROLES as readonly string[]).includes(tRole)) {
     deny(ctx, 'staff.target.platform', target.id);
     throw notFound('That person does not exist.');
   }
@@ -292,6 +293,19 @@ export async function resolveAssignableScope(
   ctx: AuthzCtx, role: string, requestedVendorId: string | null | undefined, requestedBranchId: string | null | undefined,
   opts: { defaultToOwnBranch?: boolean } = {},
 ): Promise<{ vendorId: string; branchId: string }> {
+  if ((KIOSK_ROLES as readonly string[]).includes(role)) {
+    // A kiosk agent: placed by a platform admin at the partner and the branch that host the kiosk (2026-12-17).
+    if (!isPlatformAdmin(ctx.p)) {
+      deny(ctx, 'staff.scope.kioskRole', role);
+      throw forbidden('You cannot assign that role.');
+    }
+    const kv = (requestedVendorId ?? '').trim();
+    const kb = (requestedBranchId ?? '').trim();
+    if (!kv || !kb) throw new AppError('BUSINESS_RULE', 'Choose the store and the branch where this kiosk agent works.');
+    const v = await ctx.db.query<{ status: string }>('select status from public.vendors where id = $1', [kv]);
+    if (!v.rows[0] || v.rows[0].status !== 'ACTIVE') throw new AppError('BUSINESS_RULE', 'That vendor is not active.');
+    return { vendorId: kv, branchId: (await assertBranchBelongsTo(ctx.db, kb, kv)).id };
+  }
   if (!(VENDOR_ROLES as readonly string[]).includes(role)) {
     if (!isPlatformAdmin(ctx.p)) {
       deny(ctx, 'staff.scope.platformRole', role);

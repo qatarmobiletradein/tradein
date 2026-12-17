@@ -473,6 +473,7 @@
   /* ================================================================ start */
   var style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
   // Only a visitor with no session, on the plain address, gets the website instead of the sign-in card.
-  if (!signedIn()) build();
+  // The kiosk sign-in page (/kiosk) is for staff only: no website there.
+  if (!signedIn() && !/^\/kiosk\/?$/i.test(location.pathname)) build();
   window.QMSite = { open: build, signIn: openSignIn };
 })();

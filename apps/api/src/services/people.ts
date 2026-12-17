@@ -11,7 +11,7 @@
  */
 import {
   ACTIONS, ASSIGNABLE_ROLES, BILLABLE_STATUSES, CURRENCY, DEFAULT_COMMISSION_RATE, EDITABLE_SETTINGS, PLATFORM_ROLES, ROLE_GRANTS,
-  ROLE_LABELS, VENDOR_ROLES, type Role,
+  KIOSK_ROLES, ROLE_LABELS, VENDOR_ROLES, type Role,
 } from '../../../../packages/domain/src/constants.js';
 import {
   deny, isBranchScoped, requireBranchAdmin, requireCanAdministerTarget, requireCanGrantRole, requireCanManageStaff,
@@ -83,7 +83,7 @@ export async function listStaff(ctx: Ctx, f: { status?: string; role?: string; v
   const rows = (await ctx.db.query<UserRow>('select * from public.app_users')).rows.filter((u) => {
     if (!ctx.p.isPlatform) {
       if ((u.vendor_id ?? '') !== ctx.p.vendorId) return false;
-      if (u.role && PLATFORM_ROLES.includes(u.role)) return false;
+      if (u.role && (PLATFORM_ROLES.includes(u.role) || KIOSK_ROLES.includes(u.role))) return false;
       if (ctx.p.branchId && (u.branch_id ?? '') !== ctx.p.branchId) return false;
     }
     if (f.status && u.status !== f.status) return false;
@@ -103,7 +103,7 @@ export async function listStaff(ctx: Ctx, f: { status?: string; role?: string; v
   for (const u of rows) staff.push(await staffView(L, u));
   return {
     ok: true, total: rows.length, pending: rows.filter((u) => u.status === 'PENDING_APPROVAL').length, staff,
-    grantableRoles: (ROLE_GRANTS[ctx.p.role] ?? []).map((r) => ({ role: r, label: ROLE_LABELS[r] ?? r, isVendorRole: VENDOR_ROLES.includes(r) })),
+    grantableRoles: (ROLE_GRANTS[ctx.p.role] ?? []).map((r) => ({ role: r, label: ROLE_LABELS[r] ?? r, isVendorRole: VENDOR_ROLES.includes(r) || KIOSK_ROLES.includes(r), needsBranch: KIOSK_ROLES.includes(r) })),
     canAssignAllBranches: ctx.p.isPlatform || !ctx.p.branchId,
   };
 }

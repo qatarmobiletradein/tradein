@@ -20,6 +20,8 @@ import * as payouts from './services/payouts.js';
 import * as orders from './services/orders.js';
 import * as customerAuth from './services/customer-auth.js';
 import * as staffAuth from './services/staff-auth.js';
+import * as kiosk from './services/kiosk.js';
+import { S } from '../../../packages/validation/src/index.js';
 import { APP_VERSION, ROLES as R } from '../../../packages/domain/src/constants.js';
 
 const loose = (shape: z.ZodRawShape) => z.object(shape);
@@ -264,5 +266,14 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
       };
     },
   },
+  // Kiosk Management System, phase 1 (2026-12-17): the kiosk agent's counter work. Placed at the agent's own kiosk.
+  'kiosk.context': { roles: [R.KIOSK_AGENT], schema: empty, readOnly: true, run: (ctx) => kiosk.kioskContext(ctx) },
+  'kiosk.findCustomer': { roles: [R.KIOSK_AGENT], schema: loose({ phone: text(32) }), run: (ctx, p) => kiosk.findCustomer(ctx, p) },
+  'kiosk.registerCustomer': { roles: [R.KIOSK_AGENT], schema: loose({ fullName: text(120), phone: text(32), email: optText(200) }), idem: ['phone'], run: (ctx, p) => kiosk.registerCustomer(ctx, p) },
+  'kiosk.submitTradeIn': {
+    roles: [R.KIOSK_AGENT], schema: S.submitTradeIn.partial({ vendorId: true, branchId: true }).extend({ customerId: id }), idem: ['imei'],
+    run: (ctx, p) => kiosk.submitTradeIn(ctx, p),
+  },
+  'kiosk.tradeIns': { roles: [R.KIOSK_AGENT], schema: empty, readOnly: true, run: (ctx) => kiosk.kioskTradeIns(ctx) },
   'admin.saveSetting': { roles: [R.SUPER_ADMIN], schema: loose({ key: text(60), value: z.union([z.string().max(2000), z.number(), z.boolean()]).optional() }), run: (ctx, p) => people.saveSetting(ctx, p) },
 };

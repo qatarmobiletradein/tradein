@@ -35,7 +35,7 @@
  *             sign-in, as in "phone" mode.
  */
 import type { Queryable } from '../../database/src/db.js';
-import { ASSIGNABLE_ROLES, PLATFORM_ROLES, VENDOR_ROLES, type Role } from '../../domain/src/constants.js';
+import { ASSIGNABLE_ROLES, KIOSK_ROLES, PLATFORM_ROLES, VENDOR_ROLES, type Role } from '../../domain/src/constants.js';
 import { normalizePhone, staffLoginEmail } from '../../shared/src/text.js';
 import type { AccessClaims } from './jwt.js';
 
@@ -128,6 +128,8 @@ export function staffPrincipal(u: StaffRow, authUserId: string): Principal | nul
   const vendorId = u.vendor_id ?? '';
   const branchId = u.branch_id ?? '';
   if (VENDOR_ROLES.includes(role) && !vendorId) return null;
+  // A kiosk agent works at one kiosk: the partner and the branch that host it (2026-12-17).
+  if (KIOSK_ROLES.includes(role) && (!vendorId || !branchId)) return null;
   if (vendorId && u.vendor_status !== 'ACTIVE') return null;
   if (branchId) {
     if (u.branch_active !== true) return null;
