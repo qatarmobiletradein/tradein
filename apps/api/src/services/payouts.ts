@@ -257,6 +257,10 @@ export async function afterPayoutIssued(ctx: Ctx, t: PayoutRow, v: VoucherRecord
       customerMobile: maskPhone(v.customer_mobile), employeeId: ctx.p.principalId, employeeName: ctx.p.name,
     },
   });
+  // A kiosk trade-in (2026-12-17): the customer is at the counter with the printed receipt and the partner has not
+  // credited yet, so no "credit added" message goes out; the acknowledgement stays pending until the partner's
+  // confirmation is recorded.
+  if ((t as { channel?: string }).channel === 'KIOSK') return;
   if (info.requiresAck) await sendAckNotification(ctx, t, v);
   else await emit.voucherIssued(ctx.db, t.id, t.customer_id, v.voucher_number, toCentsOrNull(v.customer_value) ?? 0);
 }

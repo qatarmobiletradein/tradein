@@ -495,7 +495,7 @@ async function settlementDocument(ctx: Ctx, p: { paymentId?: string; vendorId?: 
   };
 }
 
-const STAFF_DOC_ROLES = ['SUPER_ADMIN', 'QM_ADMIN', 'ACCOUNTANT', 'VENDOR_ADMIN', 'VENDOR_MANAGER', 'VENDOR_STAFF', 'TECHNICIAN'];
+const STAFF_DOC_ROLES = ['SUPER_ADMIN', 'QM_ADMIN', 'ACCOUNTANT', 'VENDOR_ADMIN', 'VENDOR_MANAGER', 'VENDOR_STAFF', 'TECHNICIAN', 'KIOSK_AGENT', 'KIOSK_ADMIN'];
 
 /** docs.get: one document's data. ORDER, EVALUATION, PAYOUT (voucher / cash receipt / Carrefour confirmation), SETTLEMENT. */
 export async function getDocument(ctx: Ctx, p: { type: string; id?: string; vendorId?: string; month?: string }) {

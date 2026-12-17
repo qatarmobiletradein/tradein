@@ -81,7 +81,10 @@ async function staffView(L: Lookups, u: UserRow) {
 export async function listStaff(ctx: Ctx, f: { status?: string; role?: string; vendorId?: string; search?: string }) {
   requireCanManageStaff(ctx);
   const rows = (await ctx.db.query<UserRow>('select * from public.app_users')).rows.filter((u) => {
-    if (!ctx.p.isPlatform) {
+    if (KIOSK_ROLES.includes(ctx.p.role)) {
+      // A kiosk admin sees the kiosk staff of their own branch only.
+      if (!u.role || !KIOSK_ROLES.includes(u.role) || (u.vendor_id ?? '') !== ctx.p.vendorId || (u.branch_id ?? '') !== ctx.p.branchId) return false;
+    } else if (!ctx.p.isPlatform) {
       if ((u.vendor_id ?? '') !== ctx.p.vendorId) return false;
       if (u.role && (PLATFORM_ROLES.includes(u.role) || KIOSK_ROLES.includes(u.role))) return false;
       if (ctx.p.branchId && (u.branch_id ?? '') !== ctx.p.branchId) return false;

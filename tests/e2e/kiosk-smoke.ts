@@ -1,9 +1,11 @@
 /**
  * The kiosk (Kiosk Management System, phase 1, 2026-12-17), against a throwaway local API:
  *   - /kiosk shows the kiosk sign-in (staff only: no website, no way to customer sign-in);
- *   - a kiosk agent signs in with a username and a password and lands on the kiosk home (three services);
+ *   - the kiosk admin signs in with a username and a password and lands on the kiosk home (three services);
  *   - Trade-in: register the walk-in customer by mobile number, walk the website's screens (shop and branch are
- *     skipped: the kiosk is the place), confirm; the trade-in is stored for that customer, channel KIOSK;
+ *     skipped: the kiosk is the place), confirm with the customer at the counter (the admin lowers the value with a
+ *     reason); the device is received, the receipt opens for printing, no owner approval;
+ *   - Kiosk staff: the admin adds a kiosk agent and sets the password; the agent signs in and has no staff screen;
  *   - the home list shows it; every width from a phone to a desktop has no sideways scroll; sign-out returns to
  *     the kiosk sign-in.
  *
@@ -45,10 +47,13 @@ async function main() {
 
   // The owner places a kiosk agent at a store branch and sets the password (as in User management).
   const sa = await t.tokenFor('USR-00001');
-  const made = await t.call('admin.updateStaff', sa, { mode: 'CREATE', phone: '55000611', fullName: 'Kiosk Agent', role: 'KIOSK_AGENT', vendorId: 'VND-001', branchId: 'BR-0001', username: 'kiosk.agent' }, idemKey());
+  const made = await t.call('admin.updateStaff', sa, { mode: 'CREATE', phone: '55000611', fullName: 'Kiosk Admin', role: 'KIOSK_ADMIN', vendorId: 'VND-001', branchId: 'BR-0001', username: 'kiosk.admin' }, idemKey());
   const agentId = String(made.body.userId);
   const set = await t.call('admin.setStaffPassword', sa, { userId: agentId, password: PW });
-  check(made.status === 200 && set.status === 200, `the owner adds the kiosk agent and sets the password (${made.status}/${set.status})`);
+  check(made.status === 200 && set.status === 200, `the owner adds the kiosk admin and sets the password (${made.status}/${set.status})`);
+  // The demo partner pays like Carrefour: MY CLUB credit only.
+  await t.deps.pool.query(`delete from public.vendor_payout_methods where vendor_id = 'VND-001'`);
+  await t.deps.pool.query(`insert into public.vendor_payout_methods (vendor_id, method, enabled, display_order, updated_by) values ('VND-001', 'CARREFOUR_CLUB_CREDIT', true, 1, 'test')`);
 
   const browser = await chromium.launch();
   try {
@@ -65,7 +70,7 @@ async function main() {
     check(await p.getByText('Back to customer sign-in').count() === 0, '/kiosk: no way to customer sign-in');
     await p.screenshot({ path: `${OUT}/signin.png` });
 
-    await p.locator('[data-qm="staff-login-id"]').fill('kiosk.agent');
+    await p.locator('[data-qm="staff-login-id"]').fill('kiosk.admin');
     await p.locator('input[type=password]').fill(PW);
     await p.getByRole('button', { name: 'Sign in' }).click();
     await p.locator('[data-qm="kiosk-tradein"]').waitFor({ timeout: 10_000 });
@@ -77,6 +82,8 @@ async function main() {
     await p.locator('[data-qm="kiosk-tradein"]').click();
     await p.locator('[data-qm="kiosk-phone"]').fill('55000888');
     await p.locator('[data-qm="kiosk-find"]').click();
+    await p.locator('[data-qm="kiosk-name"]').waitFor({ timeout: 10_000 });
+    await p.screenshot({ path: `${OUT}/customer.png` });
     await p.locator('[data-qm="kiosk-name"]').fill('Counter Customer');
     await p.locator('[data-qm="kiosk-register"]').click();
     await p.locator('#flow').waitFor({ timeout: 10_000 });
@@ -113,11 +120,23 @@ async function main() {
     await p.screenshot({ path: `${OUT}/review.png`, fullPage: true });
 
     await p.getByRole('button', { name: 'Confirm trade-in' }).click();
+    await p.locator('[data-qm="kiosk-adjust"]').waitFor({ timeout: 10_000 });
+    await p.screenshot({ path: `${OUT}/confirm.png` });
+    await p.locator('[data-qm="kiosk-adjust"]').fill('-100');
+    await p.locator('[data-qm="kiosk-adjust-reason"]').fill('Scratched frame');
+    await p.getByRole('button', { name: 'Customer agrees · receive device' }).click();
+    await p.locator('#qmdoc-overlay').waitFor({ timeout: 15_000 });
+    check(true, 'the receipt opens for printing');
+    await p.screenshot({ path: `${OUT}/receipt.png` });
+    await p.keyboard.press('Escape');
+    if (await p.locator('#qmdoc-overlay').count()) await p.evaluate('window.QMDocs && window.QMDocs.close()');
     await p.locator('[data-qm="kiosk-again"]').waitFor({ timeout: 10_000 });
-    check(calls.includes('kiosk.submitTradeIn') && !calls.includes('customer.submitTradeIn'), 'submitted through kiosk.submitTradeIn');
-    const row = (await t.deps.pool.query(`select t.channel, t.branch_id, t.created_by_staff from public.trade_ins t join public.customers c on c.id = t.customer_id where c.phone like '%55000888'`)).rows;
-    check(row.length === 1 && row[0].channel === 'KIOSK' && row[0].branch_id === 'BR-0001' && row[0].created_by_staff === agentId,
-      `stored for the customer, channel KIOSK, at the kiosk branch, by the agent (${JSON.stringify(row)})`);
+    check(calls.includes('kiosk.completeTradeIn') && !calls.includes('customer.submitTradeIn'), 'completed through kiosk.completeTradeIn');
+    const row = (await t.deps.pool.query(`select t.channel, t.branch_id, t.created_by_staff, t.device_received, t.status, t.manual_adjustment::text as adj,
+      t.owner_approved_at is not null as approved from public.trade_ins t join public.customers c on c.id = t.customer_id where c.phone like '%55000888'`)).rows;
+    check(row.length === 1 && row[0].channel === 'KIOSK' && row[0].branch_id === 'BR-0001' && row[0].created_by_staff === agentId
+      && row[0].device_received === true && row[0].approved === true && Number(row[0].adj) === -100,
+      `completed at the counter: KIOSK, kiosk branch, device received, value lowered by 100 (${JSON.stringify(row)})`);
     await p.screenshot({ path: `${OUT}/done.png` });
 
     await p.getByRole('button', { name: 'Home' }).click();
@@ -132,9 +151,32 @@ async function main() {
       if (w === 360) await p.screenshot({ path: `${OUT}/home-360.png`, fullPage: true });
     }
 
+    // Kiosk staff: add an agent and set the password.
+    await p.setViewportSize({ width: 1024, height: 768 });
+    await p.locator('[data-qm="kiosk-staff"]').click();
+    await p.locator('[data-qm="kiosk-staff-add"]').click();
+    await p.locator('[data-qm="kiosk-staff-name"]').fill('Counter Agent');
+    await p.locator('[data-qm="kiosk-staff-phone"]').fill('55000612');
+    await p.locator('[data-qm="kiosk-staff-username"]').fill('counter.agent');
+    await p.getByRole('button', { name: 'Add', exact: true }).click();
+    await p.locator('[data-qm="kiosk-staff-password"]').first().waitFor({ timeout: 10_000 });
+    await p.locator('[data-qm="kiosk-staff-password"]').first().click();
+    await p.locator('[data-qm="kiosk-staff-newpw"]').fill('Counter-Agent-2026');
+    await p.getByRole('button', { name: 'Set password', exact: true }).last().click();
+    await p.waitForTimeout(800);
+    await p.screenshot({ path: `${OUT}/staff.png` });
+    const agentRow = (await t.deps.pool.query(`select role, branch_id, auth_user_id is not null as has_login from public.app_users where username = 'counter.agent'`)).rows[0];
+    check(!!agentRow && agentRow.role === 'KIOSK_AGENT' && agentRow.branch_id === 'BR-0001' && agentRow.has_login === true,
+      `the admin added a kiosk agent at this kiosk and set the password (${JSON.stringify(agentRow)})`);
+
     await p.locator('[data-qm="kiosk-signout"]').click();
     await p.locator('[data-qm="kiosk-signin"]').waitFor({ timeout: 10_000 });
     check(true, 'sign-out returns to the kiosk sign-in');
+    await p.locator('[data-qm="staff-login-id"]').fill('counter.agent');
+    await p.locator('input[type=password]').fill('Counter-Agent-2026');
+    await p.getByRole('button', { name: 'Sign in' }).click();
+    await p.locator('[data-qm="kiosk-tradein"]').waitFor({ timeout: 10_000 });
+    check(await p.locator('[data-qm="kiosk-staff"]').count() === 0, 'the agent signs in; no staff screen for an agent');
     await ctx.close();
   } finally {
     await browser.close();

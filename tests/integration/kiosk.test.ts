@@ -87,3 +87,68 @@ describe.skipIf(!HAS_DB)('kiosk agents', () => {
     await t.deps.pool.query(`update public.branches set active = true where id = 'BR-0001'`);
   });
 });
+
+describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', () => {
+  let t: TestApp; let a: Actors; let admin = ''; let adminId = ''; let agent = ''; let cid = '';
+  beforeAll(async () => {
+    t = await createTestApp(); a = await actors(t);
+    // The demo partner pays like Carrefour: MY CLUB credit only.
+    await t.deps.pool.query(`delete from public.vendor_payout_methods where vendor_id = 'VND-001'`);
+    await t.deps.pool.query(`insert into public.vendor_payout_methods (vendor_id, method, enabled, display_order, updated_by) values ('VND-001', 'CARREFOUR_CLUB_CREDIT', true, 1, 'test')`);
+    const made = await ok(t.call('admin.updateStaff', a.sa, { mode: 'CREATE', phone: '55000521', fullName: 'Kiosk Admin Mall', role: 'KIOSK_ADMIN', vendorId: 'VND-001', branchId: 'BR-0001', email: 'kiosk.admin@staff.example.test' }, idemKey()));
+    adminId = String(made.userId); admin = await t.tokenFor(adminId);
+    cid = ((await ok(t.call('kiosk.registerCustomer', admin, { fullName: 'Counter Customer', phone: '55000888' }, idemKey()))).customer as { customerId: string }).customerId;
+  });
+  afterAll(async () => { await t?.close(); });
+
+  it('the kiosk admin manages the kiosk staff of their own branch only', async () => {
+    expect((await ok(t.call('me.context', admin))).portal).toBe('kiosk');
+    // Placed at the admin's own kiosk, whatever the screen sends.
+    const made = await ok(t.call('kiosk.saveStaff', admin, { mode: 'CREATE', phone: '55000522', fullName: 'Agent Mall', role: 'KIOSK_AGENT', vendorId: 'VND-001', branchId: 'BR-0002', username: 'agent.mall' }, idemKey()));
+    const row = (await t.deps.pool.query('select role, vendor_id, branch_id from public.app_users where id = $1', [made.userId])).rows[0];
+    expect(row).toEqual({ role: 'KIOSK_AGENT', vendor_id: 'VND-001', branch_id: 'BR-0001' });
+    agent = await t.tokenFor(String(made.userId));
+    // Never another admin, never a partner or platform role.
+    expect((await t.call('kiosk.saveStaff', admin, { mode: 'CREATE', phone: '55000523', fullName: 'Second Admin', role: 'KIOSK_ADMIN', username: 'admin.two' }, idemKey())).status).toBe(403);
+    expect((await t.call('kiosk.saveStaff', admin, { mode: 'CREATE', phone: '55000524', fullName: 'Partner Staff', role: 'VENDOR_STAFF', username: 'vs.one' }, idemKey())).status).toBe(403);
+    const list = await ok(t.call('kiosk.staff', admin));
+    const ids = (list.staff as { userId: string; role: string }[]).map((u) => u.role);
+    expect(ids.every((r) => r === 'KIOSK_AGENT' || r === 'KIOSK_ADMIN')).toBe(true);
+    // An agent cannot manage staff.
+    expect((await t.call('kiosk.staff', agent)).status).toBe(403);
+    // Nor can the admin touch staff outside the kiosk.
+    expect([403, 404]).toContain((await t.call('kiosk.setStaffPassword', admin, { userId: 'USR-00003', password: 'Whatever-Pass-2026' })).status);
+  });
+
+  it('completes the trade-in at the counter: no owner approval, device received, MY CLUB receipt issued, no customer message', async () => {
+    const before = Number((await t.deps.pool.query(`select count(*)::int as n from public.notifications where audience_type = 'CUSTOMER' and audience_id = $1`, [cid])).rows[0].n);
+    const res = await ok(t.call('kiosk.completeTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei: makeImei(), conditionAnswers: GOOD_ANSWERS }, idemKey()));
+    const row = (await t.deps.pool.query(`select status, channel, final_customer_value::text as v, owner_approved_at is not null as approved, device_received,
+      payout_method, customer_ack_status from public.trade_ins where id = $1`, [res.tradeInId])).rows[0];
+    expect(row.channel).toBe('KIOSK');
+    expect(row.approved).toBe(true);
+    expect(row.device_received).toBe(true);
+    expect(row.payout_method).toBe('CARREFOUR_CLUB_CREDIT');
+    expect(row.customer_ack_status).toBe('PENDING');
+    expect(['VOUCHER_ISSUED', 'READY_FOR_COLLECTION']).toContain(row.status);
+    expect(Number(row.v)).toBe(res.finalValue);
+    const est = await ok(t.call('public.estimate', null, { variantId: 'VAR-000001', vendorId: 'VND-001', conditionAnswers: GOOD_ANSWERS }));
+    expect(res.finalValue).toBe(est.estimate);
+    const after = Number((await t.deps.pool.query(`select count(*)::int as n from public.notifications where audience_type = 'CUSTOMER' and audience_id = $1`, [cid])).rows[0].n);
+    expect(after).toBe(before);
+    // The receipt prints at the kiosk.
+    const doc = await ok(t.call('docs.get', agent, { type: 'PAYOUT', id: String(res.tradeInId) }));
+    expect(doc.document).toBeTruthy();
+  });
+
+  it('only the kiosk admin changes the value, and only with a reason', async () => {
+    const base = { customerId: cid, variantId: 'VAR-000001', conditionAnswers: GOOD_ANSWERS };
+    expect((await t.call('kiosk.completeTradeIn', agent, { ...base, imei: makeImei(), adjustment: 50, adjustmentReason: 'box' }, idemKey())).body.message).toMatch(/Only the kiosk admin/);
+    expect((await t.call('kiosk.completeTradeIn', admin, { ...base, imei: makeImei(), adjustment: 50 }, idemKey())).body.message).toMatch(/reason/);
+    const est = await ok(t.call('public.estimate', null, { variantId: 'VAR-000001', vendorId: 'VND-001', conditionAnswers: GOOD_ANSWERS }));
+    const res = await ok(t.call('kiosk.completeTradeIn', admin, { ...base, imei: makeImei(), adjustment: -100, adjustmentReason: 'Scratched frame' }, idemKey()));
+    expect(res.finalValue).toBe(Number(est.estimate) - 100);
+    const audit = (await t.deps.pool.query(`select count(*)::int as n from public.audit_logs where object_id = $1 and action = 'MANUAL_PRICE_OVERRIDE'`, [res.tradeInId])).rows[0].n;
+    expect(audit).toBe(1);
+  });
+});
