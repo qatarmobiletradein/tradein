@@ -22,6 +22,8 @@ const { chromium } = require(process.env.QM_PLAYWRIGHT ?? '/opt/npm-tools/node_m
 const results: string[] = [];
 const errors: string[] = [];
 const OUT = 'tests/e2e/artifacts/website';
+const PH1 = 'data:image/webp;base64,' + readFileSync('apps/web/catalog/iphone-17-pro-max.webp').toString('base64');
+const PH2 = 'data:image/webp;base64,' + readFileSync('apps/web/catalog/galaxy-s26-ultra.webp').toString('base64');
 const check = (okay: boolean, what: string) => { results.push(`${okay ? 'PASS' : 'FAIL'} ${what}`); };
 
 async function main() {
@@ -59,6 +61,25 @@ async function main() {
       check(m.tops.length === 4 && new Set(m.tops).size === 1, `${w}px: the four steps on one line`);
       check(m.over <= 0, `${w}px: no sideways scroll (${m.over})`);
       await p.screenshot({ path: `${OUT}/home-${w}.png`, fullPage: true });
+      // The banner with three phone pictures, as on the live catalogue (the test catalogue has none).
+      await p.evaluate(`(() => { const art = document.querySelector('.qs-bart'); const row = document.createElement('div'); row.className = 'qs-phones';
+        [\`${PH1}\`, \`${PH2}\`].forEach((src) => { const i = document.createElement('img'); i.src = src; row.appendChild(i); });
+        art.querySelector('.qs-mark')?.remove(); art.insertBefore(row, art.firstChild); })()`);
+      await p.waitForTimeout(150);
+      const bo = await p.evaluate(`document.documentElement.scrollWidth - innerWidth`) as number;
+      check(bo <= 0, `${w}px: banner with phones, no sideways scroll (${bo})`);
+      await p.locator('[data-qm="site-banner"]').screenshot({ path: `${OUT}/banner-${w}.png` });
+      // The header: kiosk link, light/dark switch; dark stays without sideways scroll.
+      const kh = await p.evaluate(`document.querySelector('[data-qm=site-kiosk]')?.getAttribute('href')`);
+      check(kh === '/kiosk', `${w}px: kiosk link in the header`);
+      await p.locator('[data-qm="site-theme"]').click();
+      const th = await p.evaluate(`[document.documentElement.getAttribute('data-theme'), document.documentElement.scrollWidth - innerWidth]`) as [string, number];
+      check(th[0] === 'dark' && th[1] <= 0, `${w}px: dark mode (${th[0]}, ${th[1]})`);
+      await p.screenshot({ path: `${OUT}/home-${w}-dark.png`, fullPage: false });
+      await p.evaluate(`window.scrollTo(0, 700)`); await p.waitForTimeout(200);
+      const hd = await p.evaluate(`(() => { const h = document.querySelector('.qs-head'); return [h.getBoundingClientRect().top, getComputedStyle(h).backgroundColor, h.classList.contains('scrolled')]; })()`) as [number, string, boolean];
+      check(hd[0] === 0 && /rgba\(.*0\.\d+\)/.test(hd[1]) && hd[2], `${w}px: header stays on top, translucent (${hd[1]})`);
+      await p.screenshot({ path: `${OUT}/home-${w}-dark-scrolled.png`, fullPage: false });
       await ctx.close();
     }
 

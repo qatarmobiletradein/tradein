@@ -252,13 +252,14 @@
     placeAtKiosk(0);
   }
 
-  // The kiosk is the shop and the branch: skip both steps (the server places the trade-in there anyway).
+  // The kiosk is the shop and the branch: both steps are left out (the server places the trade-in there anyway).
   function placeAtKiosk(tries) {
     var F = window.F;
     var host = document.getElementById('flow');
     if (!F || !F.vendors || !host || !K.ctx) { if (tries < 60) setTimeout(function () { placeAtKiosk(tries + 1); }, 100); return; }
     F.vendorId = K.ctx.vendorId; F.vendorName = K.ctx.vendorName;
     F.branchId = K.ctx.branchId; F.branchName = K.ctx.branchName; F.branchAddress = K.ctx.address || '';
+    F.qmLockedPlace = true;
     if (typeof window.flowGoToStep === 'function') window.flowGoToStep(host, 'brand');
   }
 

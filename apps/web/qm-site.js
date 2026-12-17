@@ -38,7 +38,11 @@
     shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
     cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h.01M18 12h.01"/><circle cx="12" cy="12" r="2.5"/>',
     chev: '<path d="m9 6 6 6-6 6"/>',
-    close: '<path d="M6 6l12 12M18 6 6 18"/>'
+    close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    pos: '<rect x="5" y="2" width="14" height="20" rx="2.5"/><rect x="8" y="5" width="8" height="5" rx="1"/><path d="M8.5 14h.01M12 14h.01M15.5 14h.01M8.5 17.5h.01M12 17.5h.01M15.5 17.5h.01"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+    check: '<path d="m5 12 5 5 9-10"/>'
   };
   function icon(name, size) {
     var s = size || 22;
@@ -56,14 +60,19 @@
     '.qs-strip .qs-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:38px}',
     '.qs-strip nav{display:flex;gap:18px}.qs-strip nav a{color:#0E7C93;font-weight:600}',
     /* header */
-    '.qs-head{position:sticky;top:0;z-index:40;background:#fff;border-bottom:1px solid #EEF2F5}',
+    '.qs-head{position:sticky;top:0;z-index:40;background:rgba(255,255,255,.62);-webkit-backdrop-filter:saturate(180%) blur(16px);backdrop-filter:saturate(180%) blur(16px);border-bottom:1px solid transparent;transition:border-color .2s}',
+    '.qs-head.scrolled{border-bottom-color:rgba(15,23,42,.08)}',
+    '.qs-tools{display:flex;align-items:center;gap:8px;flex:0 0 auto}',
+    '.qs-ibtn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;min-width:40px;padding:0 12px;border-radius:12px;border:1px solid #E2E8F0;background:rgba(255,255,255,.7);color:#1F2024;font:inherit;font-weight:600;font-size:14px;cursor:pointer;text-decoration:none;white-space:nowrap;box-sizing:border-box}',
+    '.qs-ibtn:hover{border-color:#B7E9F5;color:#0E7C93}.qs-ibtn.icon{padding:0;width:40px}',
+    '.qs-ibtn:focus-visible{outline:3px solid rgba(22,188,220,.45);outline-offset:2px}',
     '.qs-head .qs-wrap{display:flex;align-items:center;gap:16px;min-height:68px}',
     '.qs-logo{display:flex;align-items:center;gap:9px;cursor:pointer;flex:0 0 auto}',
     '.qs-logo .qm-logo{width:40px;height:40px}.qs-logo .qm-wordmark{width:112px;height:32px}',
     '.qs-menu{display:flex;gap:4px;margin-inline-start:auto}',
     '.qs-menu button{font:inherit;font-weight:600;font-size:15px;color:#1F2024;background:none;border:0;border-radius:10px;padding:.55rem .9rem;cursor:pointer}',
     '.qs-menu button:hover{background:#F2FBFD;color:#0E7C93}.qs-menu button.on{background:#E4F7FC;color:#0E7C93}',
-    '.qs-head .qs-signin{margin-inline-start:8px}',
+    '.qs-head .qs-signin{min-height:40px}',
     /* sections */
     '.qs-main{flex:1}',
     '.qs-sec{padding:36px 0}',
@@ -73,7 +82,27 @@
     '.qs .qs-sub{color:#6B7685;margin:0 0 20px}',
     '.qs-pill{display:inline-block;background:#E4F7FC;color:#0E7C93;font-weight:700;font-size:13px;border-radius:999px;padding:5px 12px;margin-bottom:14px}',
     /* hero */
-    '.qs-hero{display:grid;grid-template-columns:1.05fr .95fr;gap:40px;align-items:center;padding:44px 0 28px}',
+    '.qs-banner{position:relative;margin:24px 0 8px;border-radius:28px;overflow:hidden;color:#fff;background:radial-gradient(120% 140% at 100% 0%,#38D3EE 0%,#16BCDC 35%,#0A8FD0 70%,#0B5FA8 100%);display:grid;grid-template-columns:1fr 1fr;align-items:end;min-height:480px}',
+    ".qs-banner::after{content:'';position:absolute;inset:auto -10% -40% auto;width:60%;aspect-ratio:1;border-radius:50%;background:rgba(255,255,255,.08);pointer-events:none}",
+    '.qs-bcopy{position:relative;z-index:1;padding:44px 0 44px 44px;align-self:center}',
+    '.qs-plogos{display:flex;align-items:center;gap:10px;margin-bottom:22px}',
+    '.qs-plogos .tile{height:48px;padding:0 14px;border-radius:14px;background:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(4,40,70,.18)}',
+    '.qs-plogos .tile img{height:28px;width:auto;display:block}.qs-plogos .tile .qm-logo{width:28px;height:28px}.qs-plogos .tile .qm-wordmark{width:84px;height:24px}',
+    '.qs-plogos .tile b,.qs-partner .qs-plogo b{color:#1F2024}.qs-plogos .tile.qm{gap:6px}.qs-plogos .x{font-weight:700;opacity:.85;font-size:18px}',
+    '.qs-banner h1{color:#fff;font-size:clamp(30px,4vw,48px);line-height:1.12;margin:0 0 14px;letter-spacing:-.015em;max-width:560px}',
+    '.qs-banner .qs-lead{color:rgba(255,255,255,.92);margin:0 0 24px;max-width:520px}',
+    '.qs-banner .btn{min-height:52px;padding:.75rem 1.4rem;border-radius:14px;font-size:1rem;font-weight:700}',
+    '.qs-banner .btn.qs-light{background:#fff;color:#075E86;border-color:#fff}.qs-banner .btn.qs-light:hover{background:#EAF9FD;color:#075E86}',
+    '.qs-banner .btn.qs-ghost{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.55)}.qs-banner .btn.qs-ghost:hover{background:rgba(255,255,255,.2);color:#fff}',
+    '.qs-trust{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:22px;font-size:14px;color:rgba(255,255,255,.92)}',
+    '.qs-trust span{display:inline-flex;align-items:center;gap:6px}.qs-trust svg{flex:0 0 auto}',
+    '.qs-bart{position:relative;z-index:1;align-self:stretch;display:flex;align-items:center;justify-content:center;min-height:360px}',
+    '.qs-bart .qs-phones{position:absolute;inset:0}',
+    '.qs-bart .qs-phones img{position:absolute;height:auto;object-fit:contain;filter:drop-shadow(0 26px 30px rgba(3,30,60,.38))}',
+    '.qs-bart .qs-phones img:nth-child(1){width:108%;max-width:none;inset-inline-end:-8%;top:4%}',
+    '.qs-bart .qs-phones img:nth-child(2){width:64%;inset-inline-start:-4%;bottom:-2%;z-index:2}',
+    '.qs-bart .qs-phones img:nth-child(n+3){display:none}',
+    '.qs-bart .qs-mark{width:150px;height:150px;align-self:center;filter:brightness(0) invert(1);opacity:.9}',
     '.qs-cta{display:flex;gap:10px;flex-wrap:wrap}',
     '.qs-art{position:relative;border-radius:28px;min-height:340px;overflow:hidden;background:linear-gradient(135deg,#16BCDC 0%,#0089CF 100%);display:flex;align-items:flex-end;justify-content:center;padding:28px 20px 0}',
     '.qs-art .qs-phones{display:flex;align-items:flex-end;justify-content:center;gap:2%;width:100%}',
@@ -126,7 +155,7 @@
     '.qs-pop .auth-wrap{min-height:0!important;padding:0!important;background:#fff!important;display:block}',
     '.qs-pop .auth-card{box-shadow:none!important;border:0!important;max-width:none;margin:0}',
     /* responsive */
-    '@media(max-width:960px){.qs-hero{grid-template-columns:1fr;gap:24px;padding-top:24px}.qs-art{min-height:260px}.qs-foot .qs-cols{grid-template-columns:1fr 1fr}}',
+    '@media(max-width:960px){.qs-banner{grid-template-columns:1fr;min-height:0}.qs-bcopy{padding:32px 28px 8px}.qs-bart{min-height:330px}.qs-bart .qs-phones img:nth-child(1){width:96%;inset-inline-end:-6%;top:0}.qs-bart .qs-phones img:nth-child(2){width:58%;bottom:0}.qs-foot .qs-cols{grid-template-columns:1fr 1fr}}',
     '@media(max-width:820px){.qs-menu{display:none}.qs-strip .qs-tag{display:none}.qs-strip .qs-wrap{justify-content:flex-end}',
     '.qs-how{position:relative;gap:6px;padding-top:4px}',
     ".qs-how::before{content:'';position:absolute;top:30px;inset-inline:12.5%;height:2px;background:#B7E9F5;border-radius:2px}",
@@ -139,9 +168,47 @@
     '.qs-bar button,.qs-bar a{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font:inherit;font-size:11px;color:#4A5568;background:none;border:0;padding:6px 2px;cursor:pointer}',
     '.qs-bar .on{color:#0E7C93;font-weight:700}',
     '.qs-foot{padding-bottom:84px}.qs-head .qs-signin{padding:.4rem .8rem}}',
-    '@media(max-width:520px){.qs-foot .qs-cols{grid-template-columns:1fr}.qs-logo .qm-wordmark{width:96px;height:27px}.qs-sec{padding:26px 0}}',
-    '@media(max-width:380px){.qs-how{gap:2px}.qs-how b{font-size:11.5px}}'
+    '@media(max-width:520px){.qs-banner{margin-top:14px;border-radius:22px}.qs-bcopy{padding:24px 20px 4px}.qs-plogos{margin-bottom:16px}.qs-plogos .tile{height:42px;padding:0 10px}.qs-plogos .tile img{height:24px}.qs-banner .qs-cta .btn{flex:1 1 auto}.qs-bart{min-height:300px}.qs-bart .qs-phones img:nth-child(1){width:112%;inset-inline-end:-10%;top:2%}.qs-bart .qs-phones img:nth-child(2){width:56%}.qs-bart .qs-mark{width:110px;height:110px;margin-bottom:16px}.qs-ibtn .lbl{display:none}.qs-head .qs-signin{display:none}.qs-ibtn.kiosk{padding:0;width:40px}.qs-foot .qs-cols{grid-template-columns:1fr}.qs-logo .qm-wordmark{width:96px;height:27px}.qs-sec{padding:26px 0}}',
+    '@media(max-width:380px){.qs-how{gap:2px}.qs-how b{font-size:11.5px}}',
+    /* dark theme (the website and its trade-in flow) */
+    'html[data-theme=dark]{color-scheme:dark;--cx-ink:#E9EDF2;--cx-ink-soft:#AEB8C4;--cx-ink-faint:#7E8996;--cx-line:#2B323B;--cx-surface:#171C22;--cx-canvas:#0E1216;--cx-accent-soft:rgba(22,188,220,.14);--cx-accent-line:rgba(22,188,220,.4);--ink:#E9EDF2;--ink-soft:#AEB8C4;--ink-faint:#7E8996;--line:#2B323B;--surface:#171C22;--canvas:#0E1216;--accent-soft:rgba(22,188,220,.14);--accent-ink:#5FD6EC}',
+    'html[data-theme=dark] body{background:#0E1216}',
+    'html[data-theme=dark] .qs{background:#0E1216;color:#E9EDF2}',
+    'html[data-theme=dark] .qs-strip{border-color:#1E242B;color:#AEB8C4}html[data-theme=dark] .qs-strip nav a{color:#5FD6EC}',
+    'html[data-theme=dark] .qs-head{background:rgba(14,18,22,.6)}html[data-theme=dark] .qs-head.scrolled{border-bottom-color:rgba(255,255,255,.08)}',
+    'html[data-theme=dark] .qs-logo .qm-wordmark{filter:brightness(0) invert(1)}',
+    'html[data-theme=dark] .qs-menu button{color:#E9EDF2}html[data-theme=dark] .qs-menu button:hover,html[data-theme=dark] .qs-menu button.on{background:rgba(22,188,220,.14);color:#5FD6EC}',
+    'html[data-theme=dark] .qs-ibtn{background:rgba(23,28,34,.7);border-color:#2B323B;color:#E9EDF2}html[data-theme=dark] .qs-ibtn:hover{border-color:#16BCDC;color:#5FD6EC}',
+    'html[data-theme=dark] .btn.secondary{background:#171C22;color:#E9EDF2;border-color:#2B323B}',
+    'html[data-theme=dark] .qs .qs-lead,html[data-theme=dark] .qs .qs-sub{color:#AEB8C4}html[data-theme=dark] .qs-banner .qs-lead{color:rgba(255,255,255,.92)}',
+    'html[data-theme=dark] .qs-banner{background:radial-gradient(120% 140% at 100% 0%,#1BA9C8 0%,#0B86B0 40%,#0A5C8C 75%,#0A3C66 100%)}',
+    'html[data-theme=dark] .qs-partner,html[data-theme=dark] .qs-link,html[data-theme=dark] .qs-how .qs-step{background:#171C22;border-color:#2B323B;color:#E9EDF2}',
+    'html[data-theme=dark] .qs-partner:hover,html[data-theme=dark] .qs-link:hover{border-color:#16BCDC;background:#1B2128}',
+    'html[data-theme=dark] .qs-partner .qs-plogo{border-color:#2B323B}html[data-theme=dark] .qs-partner .qs-psub,html[data-theme=dark] .qs-link small,html[data-theme=dark] .qs-how p{color:#AEB8C4}',
+    'html[data-theme=dark] .qs-how .ic,html[data-theme=dark] .qs-link .ic,html[data-theme=dark] .qs-pill{background:rgba(22,188,220,.14);color:#5FD6EC}',
+    'html[data-theme=dark] .qs-link.dark{background:#0A1E2A;border-color:#123447}',
+    'html[data-theme=dark] .qs-bar{background:rgba(14,18,22,.9);border-color:#1E242B}html[data-theme=dark] .qs-bar button,html[data-theme=dark] .qs-bar a{color:#AEB8C4}html[data-theme=dark] .qs-bar .on{color:#5FD6EC}',
+    'html[data-theme=dark] .qs-flow.cx{background:transparent}',
+    '@media(max-width:820px){html[data-theme=dark] .qs-how .ic{box-shadow:0 0 0 6px #0E1216}html[data-theme=dark] .qs-how .qs-step{background:transparent}html[data-theme=dark] .qs-how::before{background:#1F4E5C}}'
   ].join('');
+
+  /* ================================================================ light and dark (website only) */
+  function savedTheme() { try { return localStorage.getItem('qm-theme'); } catch (e) { return null; } }
+  function currentTheme() {
+    var t = savedTheme();
+    if (t === 'dark' || t === 'light') return t;
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function applyTheme(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    var b = refs.themeBtn;
+    if (b) { b.innerHTML = icon(t === 'dark' ? 'sun' : 'moon', 20); b.setAttribute('aria-label', t === 'dark' ? 'Light mode' : 'Dark mode'); b.title = b.getAttribute('aria-label'); }
+  }
+  function toggleTheme() {
+    var t = currentTheme() === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('qm-theme', t); } catch (e) { /* private mode: this visit only */ }
+    applyTheme(t);
+  }
 
   /* ================================================================ the page */
   var state = { view: 'home', pending: null };
@@ -191,12 +258,22 @@
     menu.appendChild(navButton('Start trade-in', 'flow'));
     menu.appendChild(navButton('How it works', 'how'));
     hw.appendChild(menu);
+    var tools = el('div', 'qs-tools');
+    // The kiosk sign-in for staff at the counter (owner request 2026-12-17).
+    var kiosk = el('a', 'qs-ibtn kiosk'); kiosk.href = '/kiosk'; kiosk.setAttribute('data-qm', 'site-kiosk');
+    kiosk.setAttribute('aria-label', 'Kiosk'); kiosk.title = 'Kiosk sign-in (staff)';
+    kiosk.innerHTML = icon('pos', 20); kiosk.appendChild(el('span', 'lbl', 'Kiosk'));
+    tools.appendChild(kiosk);
+    var tb = el('button', 'qs-ibtn icon'); tb.type = 'button'; tb.setAttribute('data-qm', 'site-theme'); tb.onclick = toggleTheme;
+    refs.themeBtn = tb; tools.appendChild(tb);
     var si = QM.button('Sign in', function () { openSignIn(null); }, 'secondary small qs-signin');
     si.setAttribute('data-qm', 'site-signin');
-    if (!window.matchMedia || !window.matchMedia('(max-width:820px)').matches) si.style.marginInlineStart = '8px';
-    else si.style.marginInlineStart = 'auto';
-    hw.appendChild(si);
+    tools.appendChild(si);
+    hw.appendChild(tools);
     head.appendChild(hw); site.appendChild(head);
+    applyTheme(currentTheme());
+    var onScroll = function () { head.classList.toggle('scrolled', window.scrollY > 8); };
+    window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
 
     var main = el('main', 'qs-main'); refs.main = main; site.appendChild(main);
 
@@ -252,31 +329,32 @@
     window.scrollTo(0, 0);
     var w = el('div', 'qs-wrap');
 
-    var hero = el('section', 'qs-hero');
-    var txt = el('div');
-    txt.appendChild(el('span', 'qs-pill', 'Trade-in programme'));
-    txt.appendChild(el('h1', null, 'Trade in your old device for an instant value'));
-    txt.appendChild(el('p', 'qs-lead', 'Choose the partner nearest to you, then your device and its condition, and get an estimate. A technician checks the device in the branch and you receive the value: Carrefour MY CLUB credit at Carrefour, or cash at Qatar Mobile.'));
+    // The banner: the partners first (Carrefour, then Qatar Mobile), one line, the way in (owner request 2026-12-17).
+    var hero = el('section', 'qs-banner'); hero.setAttribute('data-qm', 'site-banner');
+    var txt = el('div', 'qs-bcopy');
+    var logos = el('div', 'qs-plogos'); refs.logos = logos;
+    txt.appendChild(logos);
+    txt.appendChild(el('h1', null, 'Trade in your old device for its value today'));
+    txt.appendChild(el('p', 'qs-lead', 'Choose your device and answer a few questions for an instant estimate. Hand it over at Carrefour or Qatar Mobile and receive MY CLUB credit or cash.'));
     var cta = el('div', 'qs-cta');
-    var start = QM.button('Start trade-in', function () { go('flow'); }); start.setAttribute('data-qm', 'site-start');
+    var start = QM.button('Start trade-in', function () { go('flow'); }, 'qs-light'); start.setAttribute('data-qm', 'site-start');
     cta.appendChild(start);
-    cta.appendChild(QM.button('How it works', function () { go('how'); }, 'secondary'));
+    cta.appendChild(QM.button('How it works', function () { go('how'); }, 'qs-ghost'));
     txt.appendChild(cta);
+    var trust = el('div', 'qs-trust');
+    ['Instant estimate', 'Checked in the branch', 'MY CLUB credit or cash'].forEach(function (t) {
+      var sp = el('span'); sp.innerHTML = icon('check', 16); sp.appendChild(document.createTextNode(t)); trust.appendChild(sp);
+    });
+    txt.appendChild(trust);
     hero.appendChild(txt);
-
-    var art = el('div', 'qs-art'); refs.art = art;
+    var art = el('div', 'qs-bart'); refs.art = art;
     art.appendChild(el('span', 'qm-logo qs-mark'));
-    var c1 = el('div', 'qs-chip'); c1.style.top = '18px'; c1.style.insetInlineEnd = '18px';
-    c1.appendChild(iconEl('ic', 'shield', 18)); var t1 = el('span'); t1.appendChild(el('b', null, 'Checked in the branch')); t1.appendChild(el('small', null, 'In a few minutes')); c1.appendChild(t1);
-    var c2 = el('div', 'qs-chip'); c2.style.bottom = '18px'; c2.style.insetInlineStart = '18px';
-    c2.appendChild(iconEl('ic', 'cash', 18)); var t2 = el('span'); t2.appendChild(el('b', null, 'Instant value')); t2.appendChild(el('small', null, 'MY CLUB credit · cash')); c2.appendChild(t2);
-    art.appendChild(c1); art.appendChild(c2);
     hero.appendChild(art);
     w.appendChild(hero);
 
     var ps = el('section', 'qs-sec');
     ps.appendChild(el('h2', null, 'Where will you trade in?'));
-    ps.appendChild(el('p', 'qs-sub', 'Choose the partner, then your device.'));
+    ps.appendChild(el('p', 'qs-sub', 'Choose the partner; your device comes first, the branch at the end.'));
     var grid = el('div', 'qs-partners'); grid.appendChild(QM.loadingBlock());
     ps.appendChild(grid);
     w.appendChild(ps);
@@ -285,8 +363,8 @@
     how.appendChild(el('h2', null, 'How it works'));
     how.appendChild(el('p', 'qs-sub', 'Four steps, from your phone to the value in your hand.'));
     var hg = el('div', 'qs-how');
-    [['home', 'Choose a partner', 'Carrefour or Qatar Mobile, and the branch you can get to.'],
-     ['phone', 'Your device', 'Brand, model, storage and colour, then a few questions about its condition.'],
+    [['phone', 'Your device', 'Brand, model, storage and colour, then a few questions about its condition.'],
+     ['home', 'Choose a partner', 'Carrefour or Qatar Mobile, and the branch you can get to.'],
      ['shield', 'Check in the branch', 'A technician checks the device and the final offer is confirmed.'],
      ['cash', 'Receive the value', 'MY CLUB credit at Carrefour, or cash at Qatar Mobile.']].forEach(function (s, i) {
       var st = el('div', 'qs-step');
@@ -310,8 +388,30 @@
       var vendors = (res && res.ok && res.vendors) || [];
       if (!vendors.length) { grid.appendChild(QM.el('div', 'notice', 'No partner is taking trade-ins at the moment. Please check back soon.')); return; }
       vendors.forEach(function (v) { grid.appendChild(partnerCard(v)); });
+      bannerLogos(vendors);
     });
     QM.call('public.catalogTree', {}).then(function (res) { if (res && res.ok) heroPhones(res); });
+  }
+
+  function bannerLogos(vendors) {
+    var box = refs.logos; if (!box || !box.isConnected) return;
+    QM.clear(box);
+    vendors.forEach(function (v, i) {
+      if (i) box.appendChild(el('span', 'x', '×'));
+      var t = el('span', 'tile' + (isQatarMobile(v) ? ' qm' : ''));
+      if (isQatarMobile(v)) { t.appendChild(el('span', 'qm-logo')); t.appendChild(el('span', 'qm-wordmark')); }
+      else if (QM.safeImageUrl(v.logoUrl)) { var im = document.createElement('img'); im.src = QM.safeImageUrl(v.logoUrl); im.alt = v.name; t.appendChild(im); }
+      else t.appendChild(el('b', null, v.name));
+      box.appendChild(t);
+    });
+  }
+
+  // Carrefour first, then the others in their own order (owner request 2026-12-17).
+  function partnersFirst(vendors) {
+    return (vendors || []).slice().sort(function (a, b) {
+      var ca = /carrefour/i.test(a.name || '') ? 0 : 1, cb = /carrefour/i.test(b.name || '') ? 0 : 1;
+      return ca - cb;
+    });
   }
 
   function isQatarMobile(v) { return /qatar\s*mobile/i.test(v.name || '') || v.code === 'QM'; }
@@ -351,11 +451,11 @@
     }
     var picks = [];
     want.forEach(function (re) {
-      if (picks.length >= 4) return;
+      if (picks.length >= 2) return;
       var p = products.filter(function (x) { return re.test(x.model || '') && imageOf(x) && picks.indexOf(x) < 0; })[0];
       if (p) picks.push(p);
     });
-    if (picks.length < 3) return;
+    if (!picks.length) return;
     var row = el('div', 'qs-phones');
     picks.forEach(function (p) { var i = document.createElement('img'); i.src = imageOf(p); i.alt = p.model; i.loading = 'lazy'; row.appendChild(i); });
     var mark = art.querySelector('.qs-mark'); if (mark) mark.remove();
@@ -381,19 +481,12 @@
     QM.go('c-new');
     if (vendorId) preselectVendor(vendorId, 0);
   }
-  // A partner picked on the home page: choose it on the flow's first step once that step is drawn.
+  // A partner picked on the home page: it is the partner of this trade-in; the flow asks only for the branch, at the end.
   function preselectVendor(vendorId, tries) {
     if (tries > 40) return;
     var F = window.F;
-    var ready = F && F.vendors && document.querySelector('#content .cx-choice');
-    if (!ready) { setTimeout(function () { preselectVendor(vendorId, tries + 1); }, 100); return; }
-    var name = ''; F.vendors.forEach(function (v) { if ((v.vendorId || v.id) === vendorId) name = v.name; });
-    if (!name) return;
-    var btns = document.querySelectorAll('#content .cx-choice');
-    for (var i = 0; i < btns.length; i++) {
-      var l = btns[i].querySelector('.label');
-      if (l && l.textContent === name) { btns[i].click(); return; }
-    }
+    if (!F || !F.vendors || !document.getElementById('flow')) { setTimeout(function () { preselectVendor(vendorId, tries + 1); }, 100); return; }
+    F.vendors.forEach(function (v) { if ((v.vendorId || v.id) === vendorId) { F.vendorId = v.vendorId || v.id; F.vendorName = v.name; F.qmPartnerPicked = true; } });
   }
 
   /* ================================================================ sign in, as a pop-up */
@@ -436,6 +529,9 @@
   var call = QM.call;
   QM.call = function (action, params) {
     if (!signedIn() && action === 'customer.estimate') return call.call(QM, 'public.estimate', params);
+    if (action === 'public.vendorContext') {
+      return call.apply(QM, arguments).then(function (res) { if (res && res.ok && res.vendors) res.vendors = partnersFirst(res.vendors); return res; });
+    }
     if (!signedIn() && action === 'customer.submitTradeIn') {
       return new Promise(function (resolve) {
         state.pending = { params: params, resolve: resolve };
@@ -450,6 +546,7 @@
   var renderPortal = QM.renderPortal;
   QM.renderPortal = function (portalName) {
     var args = arguments;
+    document.documentElement.removeAttribute('data-theme');
     if (pop) closeSignIn(false);
     var p = state.pending; state.pending = null;
     if (!p || portalName !== 'customer') {
