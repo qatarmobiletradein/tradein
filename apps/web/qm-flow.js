@@ -3,9 +3,11 @@
  * (Owner decision 2026-10-10.) The hash-checked 3.1 screens stay byte-for-byte; this file replaces
  * a few of their global functions after they load:
  *
- *   flowSteps()  shop (partner) → branch → brand → model → storage → colour → questions →
- *                estimate → device → review          (3.1: the shop came after the estimate)
- *   CX_PHASES / phaseOf()   a "Shop" phase first in the progress rail
+ *   flowSteps()  brand → model → storage → colour → questions → estimate → device → shop (partner) →
+ *                branch → review   (owner request 2026-12-17: the device first, the place at the end; 2026-10-10 had
+ *                the shop first). A partner chosen on the website's home page skips the partner step; at a kiosk
+ *                both are skipped (the kiosk is the place).
+ *   CX_PHASES / phaseOf()   the "Shop" phase just before the review in the progress rail
  *   stepShop()   the partner list only (no branches)
  *   stepBranch() the branches of the chosen partner, loaded from public.vendorBranches —
  *                filtered on the SERVER; creating the trade-in checks the pair again.
@@ -19,11 +21,11 @@
   var legacyReview = window.stepReview;
 
   window.CX_PHASES = [
-    { key: 'shop',      label: 'Shop' },
     { key: 'device',    label: 'Device' },
     { key: 'condition', label: 'Condition' },
     { key: 'estimate',  label: 'Estimate' },
     { key: 'details',   label: 'Details' },
+    { key: 'shop',      label: 'Shop' },
     { key: 'review',    label: 'Review' }
   ];
 
@@ -38,8 +40,6 @@
 
   window.flowSteps = function () {
     var steps = [
-      { key: 'shop',    label: 'Shop',    render: window.stepShop },
-      { key: 'branch',  label: 'Branch',  render: stepBranch },
       { key: 'brand',   label: 'Brand',   render: window.stepBrand },
       { key: 'model',   label: 'Model',   render: window.stepModel },
       { key: 'storage', label: 'Storage', render: window.stepStorage },
@@ -52,8 +52,21 @@
     });
     steps.push({ key: 'estimate', label: 'Your value', render: window.stepEstimate });
     steps.push({ key: 'device',   label: 'Device',     render: window.stepDevice });
+    if (!F.qmLockedPlace) {
+      if (!F.qmPartnerPicked) steps.push({ key: 'shop', label: 'Shop', render: window.stepShop });
+      steps.push({ key: 'branch', label: 'Branch', render: stepBranch });
+    }
     steps.push({ key: 'review',   label: 'Review',     render: function (b, h) { F.qmSeenReview = true; return legacyReview(b, h); } });
     return steps;
+  };
+
+  /* A step that is not in this flow (the partner when it was picked on the home page; both at a kiosk):
+     the nearest step that is, so "Change" on the review screen still lands somewhere sensible. */
+  var goTo = window.flowGoToStep;
+  window.flowGoToStep = function (host, key) {
+    var keys = window.flowSteps().map(function (x) { return x.key; });
+    if (keys.indexOf(key) < 0 && key === 'shop') key = keys.indexOf('branch') >= 0 ? 'branch' : 'review';
+    return goTo(host, key);
   };
 
   /* Colour: the 3.1 screen, with each colour's own photo shown large (3:2, the catalogue image frame). */
@@ -91,7 +104,7 @@
   /* ---- 1. the partner ---------------------------------------------------- */
   window.stepShop = function (body, host) {
     window.heading(body, 'Where will you bring your device?',
-      'Choose the shop first, then the branch you can get to. We inspect the device there and hand you the voucher.');
+      'Choose the shop, then the branch you can get to. We check the device there and you receive the value.');
     var vendors = F.vendors || [];
     if (!vendors.length) {
       body.appendChild(QM.el('div', 'cx-note warn', 'No shops are accepting trade-ins right now.'));

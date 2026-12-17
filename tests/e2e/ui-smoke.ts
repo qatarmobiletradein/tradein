@@ -149,7 +149,11 @@ async function runPasswordMode(browser: PwBrowser): Promise<void> {
       await p.screenshot({ path: 'tests/e2e/artifacts/customer-flow.png', fullPage: false });
       if (barShown || emoji || glyph) throw new Error(`flow look: bar=${barShown} emoji=${emoji} glyph=${glyph}`);
       results.push('PASS customer flow: one progress indicator, line icons, no emoji');
-      // Partner first, then ONLY that partner's branches, then the catalogue.
+      // The device first (owner request 2026-12-17); the partner and ONLY that partner's branches come at the end.
+      await p.locator('text=What brand is your device?').waitFor({ timeout: 10_000 });
+      const order = await ev(`flowSteps().map((x) => x.key).filter((k) => ['brand','estimate','device','shop','branch','review'].includes(k)).join(',')`);
+      if (order !== 'brand,estimate,device,shop,branch,review') throw new Error(`step order: ${order}`);
+      await ev(`flowGoToStep(document.getElementById('flow'), 'shop')`);
       await p.locator('text=Where will you bring your device?').waitFor({ timeout: 10_000 });
       const partners = await ev(`[...document.querySelectorAll('#flow .cx-choice .label')].map((e) => e.textContent)`) as string[];
       if (!partners.includes('Demo Electronics (fictional)') || !partners.includes('Other Partner (test)')) throw new Error(`partners: ${partners}`);
@@ -160,8 +164,9 @@ async function runPasswordMode(browser: PwBrowser): Promise<void> {
       await p.screenshot({ path: 'tests/e2e/artifacts/customer-branch-step.png', fullPage: false });
       if (JSON.stringify(branches) !== JSON.stringify(['Demo Mall Branch (fictional)', 'Demo Souq Branch (fictional)'])) throw new Error(`branches: ${branches}`);
       await p.locator('#flow .cx-choice', { hasText: 'Demo Mall Branch (fictional)' } as never).first().click();
-      await p.locator('text=What brand is your device?').waitFor({ timeout: 10_000 });
-      results.push('PASS customer flow: partner → only that partner\'s branches → catalogue');
+      await p.waitForTimeout(300);
+      if (!(await ev(`!!(window.F && F.branchId)`))) throw new Error('branch not chosen');
+      results.push('PASS customer flow: device first; partner → only that partner\'s branches at the end');
       await ctx.close();
     }
     // A staff number on the phone screen: told to use staff sign-in, no code sent.
