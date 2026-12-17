@@ -251,7 +251,7 @@
     footer.style.display = 'none';
     var msg = QM.el('div');
     host.appendChild(msg);
-    host.appendChild(QM.el('p', 'soft', 'Staff of Qatar Mobile and its partners sign in with their work email or username.'));
+    if (!kioskMode) host.appendChild(QM.el('p', 'soft', 'Staff of Qatar Mobile and its partners sign in with their work email or username.'));
 
     var email = emailInput(presetEmail);
     host.appendChild(QM.field('Work email or username', email));
@@ -261,7 +261,7 @@
     var submit = QM.el('button', 'btn block', 'Sign in');
     host.appendChild(submit);
     host.appendChild(linkRow('Set or reset password', function () { renderResetRequest(host, footer, email.value.trim()); }));
-    host.appendChild(linkRow(cfg.customerSignIn === 'password' ? 'Back to customer sign-in' : 'Back to mobile number sign-in', function () { window.buildAuthScreen(); }));
+    if (!kioskMode) host.appendChild(linkRow(cfg.customerSignIn === 'password' ? 'Back to customer sign-in' : 'Back to mobile number sign-in', function () { window.buildAuthScreen(); }));
 
     function go() {
       var e = email.value.trim();
@@ -463,4 +463,14 @@
     pw2.onkeydown = function (ev) { if (ev.key === 'Enter') finish(); };
     code.focus();
   }
+
+  // The kiosk sign-in page (/kiosk, 2026-12-17) draws the same staff sign-in into its own card, without the
+  // way back to customer sign-in: a kiosk tablet is for staff only.
+  var kioskMode = false;
+  window.QMStaffSignIn = {
+    render: function (host, opts) {
+      kioskMode = !!(opts && opts.kiosk);
+      renderStaffSignIn(host, QM.el('div'), '');
+    }
+  };
 })();

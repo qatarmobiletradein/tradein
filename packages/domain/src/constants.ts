@@ -39,6 +39,12 @@ export const ROLES = {
   VENDOR_STAFF: 'VENDOR_STAFF',
   /** Finance only: pays partners for voucher-created trade-ins (owner decision 2026-10-10). */
   ACCOUNTANT: 'ACCOUNTANT',
+  /**
+   * A Qatar Mobile employee at a kiosk inside a partner's store (Kiosk Management System, phase 1, 2026-12-17).
+   * Placed at the partner and the branch that hosts the kiosk; works only there. Not a partner role: the
+   * partner's own staff never manage kiosk agents.
+   */
+  KIOSK_AGENT: 'KIOSK_AGENT',
   CUSTOMER: 'CUSTOMER',
 } as const;
 export type Role = (typeof ROLES)[keyof typeof ROLES];
@@ -46,9 +52,11 @@ export type StaffRole = Exclude<Role, 'CUSTOMER'>;
 
 export const PLATFORM_ROLES: readonly Role[] = [ROLES.SUPER_ADMIN, ROLES.QM_ADMIN, ROLES.TECHNICIAN, ROLES.ACCOUNTANT];
 export const VENDOR_ROLES: readonly Role[] = [ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF];
+/** Qatar Mobile staff placed at a kiosk: they carry the host partner and branch, and only platform admins manage them. */
+export const KIOSK_ROLES: readonly Role[] = [ROLES.KIOSK_AGENT];
 export const ASSIGNABLE_ROLES: readonly StaffRole[] = [
   ROLES.SUPER_ADMIN, ROLES.QM_ADMIN, ROLES.TECHNICIAN, ROLES.ACCOUNTANT,
-  ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF,
+  ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF, ROLES.KIOSK_AGENT,
 ];
 
 /** Role groups used by the 3.1 action registry (06_RBAC.gs). The accountant is in none of them. */
@@ -74,13 +82,14 @@ export const VENDOR_FINANCE: readonly Role[] = [ROLES.VENDOR_ADMIN];
 /** WHO MAY GRANT WHAT (00_Config.gs ROLE_GRANTS). */
 export const ROLE_GRANTS: Record<Role, readonly StaffRole[]> = {
   SUPER_ADMIN: [ROLES.SUPER_ADMIN, ROLES.QM_ADMIN, ROLES.TECHNICIAN, ROLES.ACCOUNTANT,
-    ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF],
-  QM_ADMIN: [ROLES.QM_ADMIN, ROLES.TECHNICIAN, ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF],
+    ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF, ROLES.KIOSK_AGENT],
+  QM_ADMIN: [ROLES.QM_ADMIN, ROLES.TECHNICIAN, ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF, ROLES.KIOSK_AGENT],
   ACCOUNTANT: [],
   VENDOR_ADMIN: [ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF],
   VENDOR_MANAGER: [ROLES.VENDOR_STAFF],
   VENDOR_STAFF: [],
   TECHNICIAN: [],
+  KIOSK_AGENT: [],
   CUSTOMER: [],
 };
 
@@ -92,12 +101,13 @@ export const ROLE_LABELS: Record<Role, string> = {
   VENDOR_MANAGER: 'Vendor manager',
   VENDOR_STAFF: 'Vendor staff',
   ACCOUNTANT: 'Accountant',
+  KIOSK_AGENT: 'Kiosk agent',
   CUSTOMER: 'Customer',
 };
 
 export const ROLE_HOME: Record<Role, string> = {
   SUPER_ADMIN: 'admin', QM_ADMIN: 'admin', TECHNICIAN: 'technician',
-  VENDOR_ADMIN: 'vendor', VENDOR_MANAGER: 'vendor', VENDOR_STAFF: 'vendor', ACCOUNTANT: 'finance', CUSTOMER: 'customer',
+  VENDOR_ADMIN: 'vendor', VENDOR_MANAGER: 'vendor', VENDOR_STAFF: 'vendor', ACCOUNTANT: 'finance', KIOSK_AGENT: 'kiosk', CUSTOMER: 'customer',
 };
 
 export const USER_STATUS = {
@@ -473,6 +483,7 @@ export const ACTIONS = {
   STAFF_RESET_SENT: 'STAFF_PASSWORD_RESET_SENT', STAFF_RESET_CODE_FAILED: 'STAFF_PASSWORD_RESET_CODE_FAILED',
   STAFF_PASSWORD_SET: 'STAFF_PASSWORD_SET', STAFF_SIGNIN_PROVISIONED: 'STAFF_SIGNIN_PROVISIONED',
   STAFF_SIGNIN_CONFLICT: 'STAFF_SIGNIN_CONFLICT',
+  KIOSK_CUSTOMER_LOOKUP: 'KIOSK_CUSTOMER_LOOKUP',
   CUSTOMER_REGISTERED: 'CUSTOMER_REGISTERED', EMPLOYEE_REQUESTED: 'EMPLOYEE_ACCESS_REQUESTED',
   PROFILE_LINKED: 'AUTH_PROFILE_LINKED',
   STAFF_APPROVED: 'STAFF_APPROVED', STAFF_REJECTED: 'STAFF_REJECTED', ROLE_CHANGED: 'ROLE_CHANGED',

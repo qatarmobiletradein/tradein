@@ -990,21 +990,35 @@
     var body = el('div');
     var name = QM.input('text', '', 'Full name'); name.setAttribute('data-qm', 'add-name');
     var phone = QM.input('tel', '', '3312 3456'); phone.setAttribute('data-qm', 'add-phone');
-    var roles = [['TECHNICIAN', 'Technician'], ['VENDOR_STAFF', 'Partner staff'], ['VENDOR_MANAGER', 'Partner manager'], ['VENDOR_ADMIN', 'Partner admin'], ['ACCOUNTANT', 'Accountant'], ['QM_ADMIN', 'Qatar Mobile admin']];
+    var roles = [['TECHNICIAN', 'Technician'], ['KIOSK_AGENT', 'Kiosk agent'], ['VENDOR_STAFF', 'Partner staff'], ['VENDOR_MANAGER', 'Partner manager'], ['VENDOR_ADMIN', 'Partner admin'], ['ACCOUNTANT', 'Accountant'], ['QM_ADMIN', 'Qatar Mobile admin']];
     var role = select(roles.map(function (r) { return { value: r[0], label: r[1] }; }), 'TECHNICIAN'); role.setAttribute('data-qm', 'add-role');
     var vendor = select([{ value: '', label: 'Not a partner role' }], ''); vendor.setAttribute('data-qm', 'add-vendor');
-    QM.call('public.vendorContext', {}).then(function (v) { ((v && v.vendors) || []).forEach(function (x) { var o = document.createElement('option'); o.value = x.vendorId; o.textContent = x.name; vendor.appendChild(o); }); });
+    // A kiosk agent works at one kiosk: the store and the branch that host it (2026-12-17).
+    var branch = select([{ value: '', label: 'Choose the store first' }], ''); branch.setAttribute('data-qm', 'add-branch');
+    var vendorsById = {};
+    QM.call('public.vendorContext', {}).then(function (v) { ((v && v.vendors) || []).forEach(function (x) { vendorsById[x.vendorId] = x; var o = document.createElement('option'); o.value = x.vendorId; o.textContent = x.name; vendor.appendChild(o); }); });
+    vendor.addEventListener('change', function () {
+      while (branch.options.length) branch.remove(0);
+      var o0 = document.createElement('option'); o0.value = ''; o0.textContent = vendor.value ? 'Choose the branch' : 'Choose the store first'; branch.appendChild(o0);
+      ((vendorsById[vendor.value] || {}).branches || []).forEach(function (b) { var o = document.createElement('option'); o.value = b.branchId; o.textContent = b.name; branch.appendChild(o); });
+    });
+    var branchField = QM.field('Kiosk branch', branch, 'The store branch where the kiosk is.');
+    function showBranch() { branchField.style.display = role.value === 'KIOSK_AGENT' ? '' : 'none'; }
+    role.addEventListener('change', showBranch);
     var username = QM.input('text', '', 'e.g. rauf'); username.setAttribute('data-qm', 'add-username'); username.setAttribute('autocapitalize', 'none');
     var email = QM.input('email', '', 'Only if they have their own'); email.setAttribute('data-qm', 'add-email');
     body.appendChild(QM.field('Full name', name)); body.appendChild(QM.field('Mobile number', phone));
-    body.appendChild(QM.field('Role', role)); body.appendChild(QM.field('Partner (partner roles only)', vendor));
+    body.appendChild(QM.field('Role', role)); body.appendChild(QM.field('Partner (partner and kiosk roles)', vendor));
+    body.appendChild(branchField); showBranch();
     body.appendChild(QM.field('Username', username, 'They sign in with it. 3 to 32 characters: lower-case letters, digits, dot, dash or underscore.'));
     body.appendChild(QM.field('Work email (optional)', email));
     body.appendChild(notice('After saving, use "Set password" on their row and tell them the username and password.'));
     QM.modal({ title: 'Add staff member', body: body, confirmLabel: 'Add', collect: function () {
       if (name.value.trim().length < 3) { QM.toast('Enter their full name.', 'danger'); return false; }
       if (!username.value.trim() && !email.value.trim()) { QM.toast('Give a username or a work email.', 'danger'); return false; }
-      return { mode: 'CREATE', fullName: name.value.trim(), phone: phone.value.trim(), role: role.value, vendorId: vendor.value, username: username.value.trim().toLowerCase(), email: email.value.trim() };
+      if (role.value === 'KIOSK_AGENT' && (!vendor.value || !branch.value)) { QM.toast('Choose the store and the branch of the kiosk.', 'danger'); return false; }
+      return { mode: 'CREATE', fullName: name.value.trim(), phone: phone.value.trim(), role: role.value, vendorId: vendor.value,
+        branchId: role.value === 'KIOSK_AGENT' ? branch.value : '', username: username.value.trim().toLowerCase(), email: email.value.trim() };
     } }).then(function (x) {
       if (!x) return;
       x.idempotencyKey = key();
