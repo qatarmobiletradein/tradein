@@ -9535,14 +9535,14 @@
         }
       }
     },
-    "/v1/actions/kiosk.completeTradeIn": {
+    "/v1/actions/kiosk.cancelTradeIn": {
       "post": {
         "tags": [
           "kiosk"
         ],
-        "operationId": "kiosk_completeTradeIn",
-        "summary": "kiosk.completeTradeIn",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: imei. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "operationId": "kiosk_cancelTradeIn",
+        "summary": "kiosk.cancelTradeIn",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: tradeInId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
           "KIOSK_ADMIN"
@@ -9567,88 +9567,18 @@
                   "params": {
                     "type": "object",
                     "properties": {
-                      "vendorId": {
+                      "tradeInId": {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 64
                       },
-                      "branchId": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64
-                      },
-                      "variantId": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64
-                      },
-                      "colorId": {
-                        "type": "string",
-                        "maxLength": 64
-                      },
-                      "imei": {
-                        "type": "string",
-                        "maxLength": 32
-                      },
-                      "serialNumber": {
-                        "type": "string",
-                        "maxLength": 64
-                      },
-                      "conditionAnswers": {
-                        "type": "object",
-                        "additionalProperties": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "maxLength": 40
-                            },
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "enum": [
-                                "null"
-                              ],
-                              "nullable": true
-                            }
-                          ]
-                        }
-                      },
-                      "notes": {
-                        "type": "string",
-                        "maxLength": 1000
-                      },
-                      "customerId": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64
-                      },
-                      "adjustment": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "string",
-                            "maxLength": 32
-                          }
-                        ]
-                      },
-                      "adjustmentReason": {
+                      "reason": {
                         "type": "string",
                         "maxLength": 500
-                      },
-                      "payoutMethod": {
-                        "type": "string",
-                        "maxLength": 30
                       }
                     },
                     "required": [
-                      "variantId",
-                      "customerId"
+                      "tradeInId"
                     ],
                     "additionalProperties": false
                   }
@@ -9847,6 +9777,212 @@
             "$ref": "#/components/responses/Error"
           },
           "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/kiosk.finishTradeIn": {
+      "post": {
+        "tags": [
+          "kiosk"
+        ],
+        "operationId": "kiosk_finishTradeIn",
+        "summary": "kiosk.finishTradeIn",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: tradeInId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN"
+        ],
+        "x-idempotent": true,
+        "x-read-only": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "tradeInId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "adjustment": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 32
+                          }
+                        ]
+                      },
+                      "adjustmentReason": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "payoutMethod": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "customerAgreed": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "tradeInId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/kiosk.inspectionDone": {
+      "post": {
+        "tags": [
+          "kiosk"
+        ],
+        "operationId": "kiosk_inspectionDone",
+        "summary": "kiosk.inspectionDone",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: tradeInId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN"
+        ],
+        "x-idempotent": true,
+        "x-read-only": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "tradeInId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "tradeInId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
             "$ref": "#/components/responses/Error"
           },
           "429": {
@@ -10319,29 +10455,6 @@
                       "serialNumber": {
                         "type": "string",
                         "maxLength": 64
-                      },
-                      "conditionAnswers": {
-                        "type": "object",
-                        "additionalProperties": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "maxLength": 40
-                            },
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "enum": [
-                                "null"
-                              ],
-                              "nullable": true
-                            }
-                          ]
-                        }
                       },
                       "notes": {
                         "type": "string",
@@ -11757,11 +11870,13 @@
         ],
         "operationId": "tech_checkImei",
         "summary": "tech.checkImei",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -11941,11 +12056,13 @@
         ],
         "operationId": "tech_openInspection",
         "summary": "tech.openInspection",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -12027,11 +12144,13 @@
         ],
         "operationId": "tech_previewOffer",
         "summary": "tech.previewOffer (read)",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -12401,11 +12520,13 @@
         ],
         "operationId": "tech_saveInspection",
         "summary": "tech.saveInspection",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -12638,11 +12759,13 @@
         ],
         "operationId": "tech_summary",
         "summary": "tech.summary (read)",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -12724,11 +12847,13 @@
         ],
         "operationId": "tech_uploadPhotos",
         "summary": "tech.uploadPhotos",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -12836,11 +12961,13 @@
         ],
         "operationId": "tech_viewPhoto",
         "summary": "tech.viewPhoto (read)",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -15865,7 +15992,7 @@
         ],
         "operationId": "rest_post_tech_trade_ins_tradeInId_inspection",
         "summary": "→ tech.openInspection",
-        "description": "Same code path as POST /v1/actions/tech.openInspection. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.openInspection. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
         "parameters": [
           {
             "name": "tradeInId",
@@ -15945,7 +16072,7 @@
         ],
         "operationId": "rest_post_tech_trade_ins_tradeInId_inspection_answers",
         "summary": "→ tech.saveInspection",
-        "description": "Same code path as POST /v1/actions/tech.saveInspection. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.saveInspection. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
         "parameters": [
           {
             "name": "tradeInId",
@@ -16069,7 +16196,7 @@
         ],
         "operationId": "rest_post_tech_trade_ins_tradeInId_imei_check",
         "summary": "→ tech.checkImei",
-        "description": "Same code path as POST /v1/actions/tech.checkImei. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.checkImei. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
         "parameters": [
           {
             "name": "tradeInId",
@@ -16154,7 +16281,7 @@
         ],
         "operationId": "rest_post_tech_trade_ins_tradeInId_photos",
         "summary": "→ tech.uploadPhotos",
-        "description": "Same code path as POST /v1/actions/tech.uploadPhotos. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.uploadPhotos. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
         "parameters": [
           {
             "name": "tradeInId",
@@ -16260,7 +16387,7 @@
         ],
         "operationId": "rest_get_tech_trade_ins_tradeInId_photos_fileId",
         "summary": "→ tech.viewPhoto",
-        "description": "Same code path as POST /v1/actions/tech.viewPhoto. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.viewPhoto. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
         "parameters": [
           {
             "name": "tradeInId",
@@ -16327,7 +16454,7 @@
         ],
         "operationId": "rest_get_tech_trade_ins_tradeInId_summary",
         "summary": "→ tech.summary",
-        "description": "Same code path as POST /v1/actions/tech.summary. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.summary. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
         "parameters": [
           {
             "name": "tradeInId",
@@ -16386,7 +16513,7 @@
         ],
         "operationId": "rest_get_tech_trade_ins_tradeInId_offer_preview",
         "summary": "→ tech.previewOffer",
-        "description": "Same code path as POST /v1/actions/tech.previewOffer. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.previewOffer. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
         "parameters": [
           {
             "name": "tradeInId",

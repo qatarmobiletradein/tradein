@@ -20,7 +20,7 @@
 
   var legacyReview = window.stepReview;
 
-  window.CX_PHASES = [
+  var ONLINE_PHASES = [
     { key: 'device',    label: 'Device' },
     { key: 'condition', label: 'Condition' },
     { key: 'estimate',  label: 'Estimate' },
@@ -28,8 +28,17 @@
     { key: 'shop',      label: 'Shop' },
     { key: 'review',    label: 'Review' }
   ];
+  // At a kiosk the staff member enters the device, then inspects it on the technician's screen (owner decision
+  // 2026-12-18): no customer questions, no estimate, no shop or branch.
+  var KIOSK_PHASES = [
+    { key: 'device',  label: 'Device' },
+    { key: 'details', label: 'IMEI' },
+    { key: 'inspect', label: 'Inspection' }
+  ];
+  window.CX_PHASES = ONLINE_PHASES;
 
   window.phaseOf = function (step) {
+    if (step.key === 'kstart') return 'inspect';
     if (step.key === 'shop' || step.key === 'branch') return 'shop';
     if (step.key.indexOf('q:') === 0) return 'condition';
     if (step.key === 'estimate') return 'estimate';
@@ -46,6 +55,12 @@
       { key: 'colour',  label: 'Colour',  render: stepColour,
         skip: function () { return !window.currentProduct() || !window.currentProduct().colors.length; } }
     ];
+    window.CX_PHASES = F.qmLockedPlace ? KIOSK_PHASES : ONLINE_PHASES;
+    if (F.qmLockedPlace) {
+      steps.push({ key: 'device', label: 'IMEI', render: window.stepDevice });
+      steps.push({ key: 'kstart', label: 'Inspection', render: function (b, h) { return window.QMKioskStart ? window.QMKioskStart(b, h) : null; } });
+      return steps;
+    }
     (F.questions || []).forEach(function (q) {
       steps.push({ key: 'q:' + q.key, label: q.group, question: q,
         render: function (body) { return window.stepQuestion(body, q); } });

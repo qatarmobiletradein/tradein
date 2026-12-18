@@ -151,7 +151,7 @@ export async function createTradeIn(ctx: Ctx, d: CreateTradeInParams) {
  * catalogue checks, IMEI rule, quote and states; the channel is recorded, nothing else differs.
  */
 export async function createTradeInFor(ctx: Ctx, customerId: string, d: CreateTradeInParams,
-  opts: { channel: 'ONLINE' | 'KIOSK'; staffId?: string }) {
+  opts: { channel: 'ONLINE' | 'KIOSK'; staffId?: string; inspectAtCounter?: boolean }) {
   const cust = (await ctx.db.query<{ id: string; full_name: string; phone: string; status: string }>(
     'select id, full_name, phone, status from public.customers where id = $1', [customerId])).rows[0];
   if (!cust || cust.status !== 'ACTIVE') throw fail('Customer not found.');
@@ -207,16 +207,21 @@ export async function createTradeInFor(ctx: Ctx, customerId: string, d: CreateTr
     identifierType = 'SERIAL';
   }
 
-  const answers = applyDeviceDefaults(normalizeCustomerAnswers(d.conditionAnswers), product.device_type);
-  if (!customerAnswersComplete(answers)) throw fail('Answer the condition questions before submitting.');
+  // At a kiosk the staff member inspects the device at the counter (owner decision 2026-12-18): the customer answers
+  // no questions, so nothing is recorded as "the customer said", and there is no estimate before the inspection.
+  const atCounter = opts.inspectAtCounter === true;
+  const answers = atCounter ? {} : applyDeviceDefaults(normalizeCustomerAnswers(d.conditionAnswers), product.device_type);
+  if (!atCounter && !customerAnswersComplete(answers)) throw fail('Answer the condition questions before submitting.');
 
-  let est: EstimateOk;
-  try {
-    est = await estimateFromAnswers(ctx, variant.id, answers, vendorId);
-  } catch (err) {
-    if (err instanceof AppError && err.extra.blocked) throw err;
-    if (err instanceof AppError && err.code === 'BUSINESS_RULE') throw fail('We are not buying this model at the moment.');
-    throw err;
+  let est: EstimateOk | null = null;
+  if (!atCounter) {
+    try {
+      est = await estimateFromAnswers(ctx, variant.id, answers, vendorId);
+    } catch (err) {
+      if (err instanceof AppError && err.extra.blocked) throw err;
+      if (err instanceof AppError && err.code === 'BUSINESS_RULE') throw fail('We are not buying this model at the moment.');
+      throw err;
+    }
   }
 
   if ((TRADEIN_CONFIG.REQUIRE_IMEI || identifierType === 'SERIAL') && imei) {
@@ -237,25 +242,27 @@ export async function createTradeInFor(ctx: Ctx, customerId: string, d: CreateTr
     [id, cust.id, vendorId, branch.id, product.id, variant.id, color?.id ?? null,
       product.brand_name, product.category_name, product.model, variant.storage, color?.color ?? null,
       imei || null, (identifierType === 'SERIAL' ? imei : trim(d.serialNumber)) || null, cust.full_name, cust.phone, JSON.stringify(answers),
-      est.score, est.grade, centsToDecimal(est.estimateCents), trim(d.notes) || null, ctx.operationId || null, identifierType,
+      est?.score ?? null, est?.grade ?? null, est ? centsToDecimal(est.estimateCents) : null, trim(d.notes) || null, ctx.operationId || null, identifierType,
       opts.channel, opts.staffId ?? null]);
 
   await audit(ctx, ACTIONS.TRADEIN_CREATED, 'TRADEIN', id, {
-    newValue: centsToNumber(est.estimateCents), vendorId, branchId: branch.id,
+    newValue: est ? centsToNumber(est.estimateCents) : null, vendorId, branchId: branch.id,
     details: { vendorId, branchId: branch.id, model: `${product.model} ${variant.storage}`, imeiMasked: maskImei(imei), identifierType,
-      estimatedGrade: est.grade, estimatedScore: est.score, channel: opts.channel, ...(opts.staffId ? { customerId: cust.id } : {}) },
+      estimatedGrade: est?.grade ?? null, estimatedScore: est?.score ?? null, inspectAtCounter: atCounter || undefined, channel: opts.channel, ...(opts.staffId ? { customerId: cust.id } : {}) },
   });
-  await audit(ctx, ACTIONS.QUESTIONNAIRE_SAVED, 'TRADEIN', id, {
-    newValue: answers, vendorId, branchId: branch.id,
-    details: { note: 'The customer\'s own description, kept for comparison against the technician\'s findings.' },
-  });
-  await emit.tradeInCreated(ctx.db, id, vendorId, `${product.model} ${variant.storage}`, est.estimateCents, branch.id);
+  if (!atCounter) {
+    await audit(ctx, ACTIONS.QUESTIONNAIRE_SAVED, 'TRADEIN', id, {
+      newValue: answers, vendorId, branchId: branch.id,
+      details: { note: 'The customer\'s own description, kept for comparison against the technician\'s findings.' },
+    });
+    await emit.tradeInCreated(ctx.db, id, vendorId, `${product.model} ${variant.storage}`, est!.estimateCents, branch.id);
+  }
 
   const b = (await ctx.db.query<{ id: string; vendor_id: string; name: string; address: string | null; location: string | null; contact_phone: string | null }>(
     'select id, vendor_id, name, address, location, contact_phone from public.branches where id = $1', [branch.id])).rows[0]!;
   return {
-    ok: true, tradeInId: id, estimate: centsToNumber(est.estimateCents), estimatedGrade: est.grade, gradeName: est.gradeName,
-    currency: CURRENCY, branch: publicBranchView(b), note: est.note,
+    ok: true, tradeInId: id, estimate: est ? centsToNumber(est.estimateCents) : null, estimatedGrade: est?.grade ?? null, gradeName: est?.gradeName ?? null,
+    currency: CURRENCY, branch: publicBranchView(b), note: est?.note ?? '',
     // The words the customer sees right after sending the request (owner request 2026-12-09).
     message: `Our inspection team will contact you. You can bring your device to ${placeName(vendor.name, b.name)}. The final value is confirmed after inspection.`,
   };

@@ -407,7 +407,12 @@
   }
 
   // Carrefour first, then the others in their own order (owner request 2026-12-17).
+  // Carrefour's logo (supplied by the owner 2026-12-18), served with the site; a logo set in the admin wins.
+  var CARREFOUR_LOGO = '/catalog/carrefour-logo.webp';
   function partnersFirst(vendors) {
+    (vendors || []).forEach(function (v) {
+      if (!v.logoUrl && /carrefour/i.test(v.name || '') && location.protocol === 'https:') v.logoUrl = location.origin + CARREFOUR_LOGO;
+    });
     return (vendors || []).slice().sort(function (a, b) {
       var ca = /carrefour/i.test(a.name || '') ? 0 : 1, cb = /carrefour/i.test(b.name || '') ? 0 : 1;
       return ca - cb;

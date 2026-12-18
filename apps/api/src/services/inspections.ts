@@ -7,13 +7,13 @@
  * The technician never receives the submitted IMEI or the rule impacts.
  */
 import {
-  ACTIONS, ADMIN_ONLY, CURRENCY, INSPECTION_GROUPS, INPUT_TYPE, MEDIA, PHOTO_CATEGORIES, STATUS, TRADEIN_CONFIG,
+  ACTIONS, ADMIN_ONLY, CURRENCY, KIOSK_ROLES, INSPECTION_GROUPS, INPUT_TYPE, MEDIA, PHOTO_CATEGORIES, STATUS, TRADEIN_CONFIG,
 } from '../../../../packages/domain/src/constants.js';
 import { canTransition } from '../../../../packages/domain/src/workflow.js';
 import { computeGrade, technicianRuleView, type GradeResult, type GradeRule, type InspectionRule } from '../../../../packages/domain/src/grading.js';
 import { assessmentComparison, customerAnswerSummary } from '../../../../packages/domain/src/questionnaire.js';
 import { deny, loadTradeInScoped } from '../../../../packages/auth/src/authz.js';
-import { AppError, CommitThenFail, fail, invalid } from '../../../../packages/shared/src/errors.js';
+import { AppError, CommitThenFail, fail, invalid, notFound } from '../../../../packages/shared/src/errors.js';
 import {
   centsToDecimal, centsToNumber, clampCents, formatMoney, fraction4ToDecimal, microToDecimal, toCents, toCentsOrNull, variance,
 } from '../../../../packages/shared/src/money.js';
@@ -41,6 +41,19 @@ interface LiveResult extends GradeResult {
 }
 
 const now = (): Date => new Date();
+
+/**
+ * The trade-in, scoped as usual. Kiosk staff inspect at their own counter (owner decision 2026-12-18): they reach
+ * only the kiosk's own trade-ins, never an online trade-in waiting at the same branch for a technician.
+ */
+async function loadForInspection(ctx: Ctx, tradeInId: string, opts: { lock?: boolean } = {}): Promise<TradeInRow> {
+  const t = await loadTradeInScoped<TradeInRow>(ctx, tradeInId, opts);
+  if ((KIOSK_ROLES as readonly string[]).includes(ctx.p.role) && (t as TradeInRow & { channel?: string }).channel !== 'KIOSK') {
+    deny(ctx, 'inspection.kiosk.channel', t.id);
+    throw notFound('Trade-in not found.');
+  }
+  return t;
+}
 
 async function inspectionOf(ctx: Ctx, t: TradeInRow, lock = false): Promise<InspectionRow | null> {
   if (!t.inspection_id) return null;
@@ -105,7 +118,7 @@ async function workspace(ctx: Ctx, t: TradeInRow, i: InspectionRow) {
 
 /** openInspection_: start, or resume; re-open a COMPLETED one before the offer goes out. */
 export async function openInspection(ctx: Ctx, p: { tradeInId: string }) {
-  let t = await loadTradeInScoped<TradeInRow>(ctx, p.tradeInId, { lock: true });
+  let t = await loadForInspection(ctx, p.tradeInId, { lock: true });
   let existing = (await ctx.db.query<InspectionRow>('select * from public.inspections where trade_in_id = $1 for update', [t.id])).rows[0];
 
   if (existing && t.status === STATUS.INSPECTION_COMPLETED) {
@@ -129,7 +142,7 @@ export async function openInspection(ctx: Ctx, p: { tradeInId: string }) {
 
 /** checkImei_: returns a boolean only — never the expected value. */
 export async function checkImei(ctx: Ctx, p: { tradeInId: string; scannedImei: string }) {
-  const t = await loadTradeInScoped<TradeInRow>(ctx, p.tradeInId, { lock: true });
+  const t = await loadForInspection(ctx, p.tradeInId, { lock: true });
   const serialMode = (t.identifier_type ?? 'IMEI') === 'SERIAL';
   let scanned: string;
   let matches: boolean;
@@ -157,7 +170,7 @@ const FORBIDDEN_INSPECTION_FIELDS = ['gradeCode', 'gradeOverride', 'finalCustome
 
 /** saveInspection_: merge answers; battery is the one number; recompute and store what was computed. */
 export async function saveInspection(ctx: Ctx, p: { tradeInId: string; answers?: Record<string, unknown>; batteryHealth?: unknown; notes?: string }) {
-  const t = await loadTradeInScoped<TradeInRow>(ctx, p.tradeInId, { lock: true });
+  const t = await loadForInspection(ctx, p.tradeInId, { lock: true });
   const i = await inspectionOf(ctx, t, true);
   if (!i) throw fail('No inspection is open for this trade-in.');
   if (t.status !== STATUS.INSPECTION_IN_PROGRESS) throw fail('This inspection is no longer open.');
@@ -196,7 +209,7 @@ export async function saveInspection(ctx: Ctx, p: { tradeInId: string; answers?:
 
 /** completeInspection_: re-validates everything; moves the trade-in to INSPECTION_COMPLETED. */
 export async function completeInspection(ctx: Ctx, p: { tradeInId: string }) {
-  const t = await loadTradeInScoped<TradeInRow>(ctx, p.tradeInId, { lock: true });
+  const t = await loadForInspection(ctx, p.tradeInId, { lock: true });
   if (t.status !== STATUS.INSPECTION_IN_PROGRESS && t.status !== STATUS.INSPECTION_COMPLETED) {
     throw fail(`This inspection is closed. The trade-in is at "${t.status.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase())}".`);
   }
@@ -214,7 +227,8 @@ export async function completeInspection(ctx: Ctx, p: { tradeInId: string }) {
     await transition(ctx, t, 'INSPECTION_COMPLETED', { condition_score: result.score }, ACTIONS.GRADE_COMPUTED,
       { grade: result.gradeCode, score: result.score });
   }
-  await emit.inspectionDone(ctx.db, t.id, t.customer_id, t.vendor_id, t.branch_id, result.gradeCode);
+  // At a kiosk the customer is standing at the counter: no message (owner decision 2026-12-17).
+  if (!atCounter(t)) await emit.inspectionDone(ctx.db, t.id, t.customer_id, t.vendor_id, t.branch_id, result.gradeCode);
   await audit(ctx, result.blocked ? ACTIONS.GRADE_BLOCKED : ACTIONS.GRADE_COMPUTED, 'TRADEIN', t.id, {
     newValue: { score: result.score, grade: result.gradeCode }, vendorId: t.vendor_id, branchId: t.branch_id,
     details: { faults: result.faults.map((f) => f.code), blockedReason: result.blockedReason,
@@ -223,9 +237,11 @@ export async function completeInspection(ctx: Ctx, p: { tradeInId: string }) {
   return { ok: true, result, message: `Inspection complete. Grade ${result.gradeCode}.` };
 }
 
+function atCounter(t: TradeInRow): boolean { return (t as TradeInRow & { channel?: string }).channel === 'KIOSK'; }
+
 /** inspectionSummary_: read-only confirmation; the customer's own description is shown only here. */
 export async function inspectionSummary(ctx: Ctx, p: { tradeInId: string }) {
-  const t = await loadTradeInScoped<TradeInRow>(ctx, p.tradeInId);
+  const t = await loadForInspection(ctx, p.tradeInId);
   const i = await inspectionOf(ctx, t);
   if (!i) throw fail('No inspection is open for this trade-in.');
   const rules = await loadInspectionRules(ctx.db, await deviceTypeOfProduct(ctx.db, t.product_id));
@@ -235,14 +251,17 @@ export async function inspectionSummary(ctx: Ctx, p: { tradeInId: string }) {
     ok: true, device: [t.brand_snapshot, t.model_snapshot, t.storage_snapshot].filter(Boolean).join(' '), color: t.color_snapshot ?? '',
     imeiConfirmed: i.imei_match, batteryHealth: i.battery_health, activationLock: !truthy((i.answers ?? {}).ACTIVATION_LOCK),
     photoCount: photos.length, result,
-    customerSaid: customerAnswerSummary(t.condition_answers), comparison: assessmentComparison(t.condition_answers, i.answers ?? {}, rules),
+    technician: i.technician ?? '',
+    // At a kiosk the customer described nothing: there is nothing to compare (owner decision 2026-12-18).
+    customerSaid: atCounter(t) ? [] : customerAnswerSummary(t.condition_answers),
+    comparison: atCounter(t) ? [] : assessmentComparison(t.condition_answers, i.answers ?? {}, rules),
     estimated: { value: m(t.estimated_value), grade: t.estimated_grade ?? '' }, currency: CURRENCY,
   };
 }
 
 /** tech.previewOffer: recomputed from what is stored; takes no grade from the caller. */
 export async function previewOffer(ctx: Ctx, p: { tradeInId: string }) {
-  const t = await loadTradeInScoped<TradeInRow>(ctx, p.tradeInId);
+  const t = await loadForInspection(ctx, p.tradeInId);
   const i = await inspectionOf(ctx, t);
   if (!i) throw fail('No inspection is open for this trade-in.');
   return { ok: true, result: await inspectionResult(ctx, t, i.answers ?? {}, i.battery_health, i.imei_match) };
@@ -253,7 +272,8 @@ export async function previewOffer(ctx: Ctx, p: { tradeInId: string }) {
  * trade-in. `d` carries ONLY an admin's manual adjustment; tech.submitOffer
  * passes nothing.
  */
-export async function submitFinalOffer(ctx: Ctx, tradeInId: string, d: { manualAdjustment?: unknown; manualAdjustmentReason?: string }) {
+export async function submitFinalOffer(ctx: Ctx, tradeInId: string, d: { manualAdjustment?: unknown; manualAdjustmentReason?: string },
+  opts: { kiosk?: boolean } = {}) {
   // Already scoped by the caller (completeInspection → loadTradeInScoped); lock and read fresh.
   const t = (await ctx.db.query<TradeInRow>('select * from public.trade_ins where id = $1 for update', [tradeInId])).rows[0];
   if (!t) throw fail('Trade-in not found.');
@@ -277,9 +297,11 @@ export async function submitFinalOffer(ctx: Ctx, tradeInId: string, d: { manualA
   let adjustment = 0; let adjustmentReason = ''; let adjustedBy = '';
   const rawAdj = d.manualAdjustment;
   if (rawAdj !== undefined && rawAdj !== '' && rawAdj !== null && Number(rawAdj) !== 0) {
-    if (!ADMIN_ONLY.includes(ctx.p.role)) {
+    // At a kiosk, the kiosk admin may change the value with a reason (owner decision 2026-12-17).
+    const mayAdjust = ADMIN_ONLY.includes(ctx.p.role) || (opts.kiosk === true && ctx.p.role === 'KIOSK_ADMIN');
+    if (!mayAdjust) {
       deny(ctx, 'tradein.manualAdjustment', t.id);
-      throw fail('Only a Qatar Mobile administrator can adjust an offer.');
+      throw fail(opts.kiosk ? 'Only the kiosk admin can change the value.' : 'Only a Qatar Mobile administrator can adjust an offer.');
     }
     try { adjustment = toCents(rawAdj); } catch { throw invalid('Enter an adjustment amount.'); }
     adjustmentReason = trim(d.manualAdjustmentReason);
@@ -315,11 +337,11 @@ export async function submitFinalOffer(ctx: Ctx, tradeInId: string, d: { manualA
     oldValue: 'INSPECTION_COMPLETED', newValue: 'AWAITING_OWNER_APPROVAL', vendorId: t.vendor_id, branchId: t.branch_id,
     details: { finalValue: centsToNumber(finalCents), grade: grade.code },
   });
-  await emit.ownerApprovalNeeded(ctx.db, t.id, deviceLabel(t), finalCents);
+  if (!opts.kiosk) await emit.ownerApprovalNeeded(ctx.db, t.id, deviceLabel(t), finalCents);
   if (adjustment !== 0) {
     await audit(ctx, ACTIONS.MANUAL_OVERRIDE, 'TRADEIN', t.id, {
       oldValue: centsToNumber(priced.q.valueCents), newValue: centsToNumber(finalCents), vendorId: t.vendor_id, branchId: t.branch_id,
-      details: { reason: adjustmentReason },
+      details: { reason: adjustmentReason, ...(opts.kiosk ? { kiosk: true } : {}) },
     });
   }
   return {
@@ -354,7 +376,7 @@ export async function techSubmitOffer(ctx: Ctx, p: { tradeInId: string }) {
 
 /** uploadInspectionPhotos_: bytes validated, stored privately, one row per photo. */
 export async function uploadPhotos(ctx: Ctx, p: { tradeInId: string; photos: { category?: string; label?: string; dataUrl: string }[] }) {
-  const t = await loadTradeInScoped<TradeInRow>(ctx, p.tradeInId, { lock: true });
+  const t = await loadForInspection(ctx, p.tradeInId, { lock: true });
   const i = await inspectionOf(ctx, t, true);
   if (!i) throw fail('No inspection is open for this trade-in.');
   const list = p.photos ?? [];
@@ -393,7 +415,7 @@ export async function uploadPhotos(ctx: Ctx, p: { tradeInId: string; photos: { c
  * unchanged 3.1 screen (which passes it through QM.safeImageUrl) works.
  */
 export async function viewPhoto(ctx: Ctx, p: { tradeInId: string; fileId: string }) {
-  const t = await loadTradeInScoped<TradeInRow>(ctx, p.tradeInId);
+  const t = await loadForInspection(ctx, p.tradeInId);
   if (!t.inspection_id) throw fail('No inspection for this trade-in.');
   const fileId = trim(p.fileId);
   const isUuid = /^[0-9a-f-]{36}$/i.test(fileId);

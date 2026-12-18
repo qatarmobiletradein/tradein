@@ -221,7 +221,7 @@
       section('Trade-in', 'الاستبدال', kv('Trade-in reference', 'مرجع الاستبدال', '<span class="qd-mono">' + esc(d.tradeInId) + '</span>') + kv('Date', 'التاريخ', esc(d.issuedDate)) +
         kv('Location', 'الموقع', esc([d.vendor, d.branch].filter(Boolean).join(' – '))) + kv('Received by', 'استلمه', 'Qatar Mobile · قطر موبايل')) +
       section('Customer and device', 'العميل والجهاز', kv('Customer', 'العميل', esc(d.customerName)) + kv('Mobile', 'الجوال', esc(maskMobile(d.customerMobile))) +
-        kv('Device', 'الجهاز', esc(d.device)) + kv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', esc(maskImei(d.imei)))) +
+        kv('Device', 'الجهاز', esc(d.device)) + kv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', esc(d.imei))) +
       '</div>';
   }
   function maskImei(v) { var s = String(v || ''); return s.length > 8 ? s.slice(0, 4) + '••••••••'.slice(0, Math.max(0, s.length - 7)) + s.slice(-3) : s; }
@@ -366,7 +366,7 @@
       // Qatar Mobile's device receipt for a Carrefour MY CLUB trade-in (owner request 2026-12-15).
       title = 'Trade-In Device Receipt'; titleAr = 'إيصال استلام جهاز للاستبدال';
       rows = tkv('Trade-in ref.', 'المرجع', d.tradeInId) + tkv('Date', 'التاريخ', d.issuedDate) + tkv('Location', 'الموقع', place) + '<hr>' +
-        tkv('Customer', 'العميل', d.customerName) + tkv('Mobile', 'الجوال', maskMobile(d.customerMobile)) + tkv('Device', 'الجهاز', d.device) + tkv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', maskImei(d.imei));
+        tkv('Customer', 'العميل', d.customerName) + tkv('Mobile', 'الجوال', maskMobile(d.customerMobile)) + tkv('Device', 'الجهاز', d.device) + tkv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', d.imei);
       amountLabel = 'Agreed trade-in value'; amountLabelAr = 'قيمة الاستبدال'; amount = d.amount;
       method = '';
       box = '<div class="tr-box">Device received by Qatar Mobile. Take this slip to Carrefour Customer Service to receive your MY CLUB points.' +
