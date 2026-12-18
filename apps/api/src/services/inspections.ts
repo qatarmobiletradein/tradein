@@ -23,7 +23,7 @@ import type { Ctx } from '../context.js';
 import { audit } from '../lib/audit.js';
 import { nextId } from '../lib/ids.js';
 import { emit } from '../lib/notify.js';
-import { deviceTypeOfProduct, loadGradeLadder, loadInspectionRules, partnerFee, quote } from '../lib/rules.js';
+import { deviceTypeOfProduct, loadGradeLadder, loadInspectionRules, partnerFee, quoteTradeIn } from '../lib/rules.js';
 import { objectName, validateImage } from '../lib/storage.js';
 import { updateById } from './sql.js';
 import { Lookups, deviceLabel, m, type TradeInRow } from './views.js';
@@ -69,7 +69,7 @@ async function inspectionResult(
   const r = rules ?? await loadInspectionRules(ctx.db, await deviceTypeOfProduct(ctx.db, t.product_id));
   const l = ladder ?? await loadGradeLadder(ctx.db);
   const graded = computeGrade(answers, { batteryHealth: battery, imeiMatch, imeiRequired: TRADEIN_CONFIG.REQUIRE_IMEI_MATCH }, r, l);
-  const priced = await quote(ctx.db, t.variant_id, graded.gradeCode, t.vendor_id, now(), l);
+  const priced = await quoteTradeIn(ctx.db, t, graded.gradeCode, now(), l);
   const out: LiveResult = {
     ...graded, gradeName: l.find((g) => g.code === graded.gradeCode)?.name ?? graded.gradeCode, currency: CURRENCY,
     priced: priced.ok, customerValue: null,
@@ -291,7 +291,7 @@ export async function submitFinalOffer(ctx: Ctx, tradeInId: string, d: { manualA
   }
   const grade = ladder.find((g) => g.code === computed.gradeCode);
   if (!grade) throw fail('The grade ladder is not configured.');
-  const priced = await quote(ctx.db, t.variant_id, grade.code, t.vendor_id, now(), ladder);
+  const priced = await quoteTradeIn(ctx.db, t, grade.code, now(), ladder);
   if (!priced.ok) throw fail(priced.message);
 
   let adjustment = 0; let adjustmentReason = ''; let adjustedBy = '';
@@ -320,7 +320,7 @@ export async function submitFinalOffer(ctx: Ctx, tradeInId: string, d: { manualA
     condition_score: computed.score, grade_code: grade.code,
     grade_percentage_snapshot: fraction4ToDecimal(priced.q.gradePercentageBp),
     base_price_snapshot: centsToDecimal(priced.q.basePriceCents), price_effective_date: priced.q.priceEffectiveDate,
-    pricing_source: priced.q.source, pricing_rule_id: priced.q.priceId,
+    pricing_source: priced.q.source, pricing_rule_id: priced.q.priceId || null,
     calculated_grade_value: centsToDecimal(priced.q.valueCents),
     manual_adjustment: centsToDecimal(adjustment), manual_adjustment_reason: adjustmentReason || null, manual_adjustment_by: adjustedBy || null,
     final_customer_value: centsToDecimal(finalCents), price_variance: centsToDecimal(v.amount), price_variance_pct: v.percent,

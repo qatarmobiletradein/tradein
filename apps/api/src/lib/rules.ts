@@ -61,7 +61,7 @@ export async function resolvePrice(db: Queryable, variantId: string, vendorId: s
 
 export interface Quote {
   basePriceCents: Cents;
-  source: 'VENDOR_OVERRIDE' | 'MASTER';
+  source: 'VENDOR_OVERRIDE' | 'MASTER' | 'MANUAL';
   priceId: string;
   priceEffectiveDate: Date;
   gradeCode: string;
@@ -86,6 +86,30 @@ export async function quote(
       basePriceCents: price.basePriceCents, source: price.source, priceId: price.priceId,
       priceEffectiveDate: price.effectiveFrom, gradeCode: g.rule.code, gradeName: g.rule.name,
       gradePercentageBp: g.rule.percentageBp, gradeRuleId: g.rule.gradeRuleId, valueCents: g.value, currency: price.currency,
+    },
+  };
+}
+
+/**
+ * The quote for a trade-in: the catalogue price, or, for a kiosk device that is not in the catalogue, the base price the
+ * kiosk admin wrote by hand (owner decision 2026-12-18) — either way times the grade's percentage.
+ */
+export async function quoteTradeIn(
+  db: Queryable, t: { variant_id: string | null; vendor_id: string; manual_device?: boolean | null; manual_base_price?: string | null },
+  gradeCode: string, at: Date, ladder: GradeRule[],
+): Promise<{ ok: true; q: Quote } | { ok: false; message: string }> {
+  if (!t.manual_device) {
+    if (!t.variant_id) return { ok: false, message: 'This trade-in has no device price.' };
+    return quote(db, t.variant_id, gradeCode, t.vendor_id, at, ladder);
+  }
+  const base = toCents(t.manual_base_price ?? '0');
+  const g = gradeValue(base, gradeCode, ladder);
+  if (!g.ok) return { ok: false, message: g.message };
+  return {
+    ok: true,
+    q: {
+      basePriceCents: base, source: 'MANUAL', priceId: '', priceEffectiveDate: at, gradeCode: g.rule.code, gradeName: g.rule.name,
+      gradePercentageBp: g.rule.percentageBp, gradeRuleId: g.rule.gradeRuleId, valueCents: g.value, currency: 'QAR',
     },
   };
 }

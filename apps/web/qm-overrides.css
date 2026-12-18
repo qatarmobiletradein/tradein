@@ -127,3 +127,6 @@ html, body { background: var(--surface, #fff); }
   .modal-scrim { padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)); align-items: flex-end; }
   .modal { border-radius: var(--radius-lg, 16px); max-height: calc(100vh - 24px); }
 }
+
+/* No test/demo label in the portals' top bar. */
+.pill.warn[title^="Test sign-in codes"] { display: none !important; }

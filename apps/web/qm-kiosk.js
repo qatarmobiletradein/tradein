@@ -33,7 +33,8 @@
     '.kq-top .kq-sp{flex:1}.kq-agent{font-size:14px;color:var(--ink-soft)}.kq-top .btn{white-space:nowrap;flex:none}',
     '.kq-main{max-width:980px;margin:0 auto;padding:24px 20px 48px}',
     '.kq-h1{font-size:24px;font-weight:700;color:var(--navy);margin:4px 0 4px}.kq-sub{color:var(--ink-soft);margin:0 0 20px}',
-    '.kq-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:28px}',
+    '.kq-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px}',
+    '@media (max-width:1000px){.kq-tiles{grid-template-columns:repeat(2,1fr)}}',
     '@media (max-width:760px){.kq-tiles{grid-template-columns:1fr}}',
     '.kq-tile{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;border:1px solid var(--line);border-radius:var(--radius-lg,16px);background:#fff;padding:22px;min-height:150px;cursor:pointer;font:inherit;color:inherit}',
     '.kq-tile:hover{border-color:var(--accent,#17B3CF)}.kq-tile:focus-visible{outline:3px solid var(--accent,#17B3CF);outline-offset:2px}',
@@ -141,15 +142,23 @@
     K.customer = null;
     var m = screen('Good to see you' + (QM.state.me && QM.state.me.name ? ', ' + String(QM.state.me.name).split(' ')[0] : ''), 'Choose a service for the customer at the counter.');
     var tiles = el('div', 'kq-tiles');
-    var ti = tile('⇄', 'Trade-in', 'Value the device, receive it and print the receipt.', renderCustomerStep);
+    var ti = tile('⇄', 'Trade-in', 'Inspect the device, receive it and print the receipt.', function () { renderCustomerStep(); });
     ti.setAttribute('data-qm', 'kiosk-tradein'); tiles.appendChild(ti);
-    tiles.appendChild(tile('⚙', 'Repair', 'Job cards, quotes and device collection.', null, 'Coming next'));
-    tiles.appendChild(tile('▣', 'Screen protection', 'Products, fitting and sales.', null, 'Coming soon'));
+    var S = window.QMKioskServices;
+    var tr = tile('⚙', 'Repair', 'Job cards: the problem, the diagnosis, parts and price.', function () { S && S.repairs(); });
+    tr.setAttribute('data-qm', 'kiosk-repair'); tiles.appendChild(tr);
+    var tp = tile('▣', 'Screen protection', 'Protection products, fitting and sale.', function () { S && S.protection(); });
+    tp.setAttribute('data-qm', 'kiosk-protection'); tiles.appendChild(tp);
+    var ts = tile('▤', 'Store', 'Received devices, spare parts, protection and packaging.', function () { S && S.store(); });
+    ts.setAttribute('data-qm', 'kiosk-store'); tiles.appendChild(ts);
     m.appendChild(tiles);
     if (isAdmin()) {
       var adm = el('div', 'kq-actions'); adm.style.margin = '0 0 24px';
       var sb = QM.button('Kiosk staff', renderStaff, 'secondary'); sb.setAttribute('data-qm', 'kiosk-staff');
-      adm.appendChild(sb); m.appendChild(adm);
+      adm.appendChild(sb);
+      var sp = QM.button('Services & prices', function () { S && S.catalogue(); }, 'secondary'); sp.setAttribute('data-qm', 'kiosk-catalogue');
+      adm.appendChild(sp);
+      m.appendChild(adm);
     }
     var card = el('div', 'kq-card');
     card.appendChild(el('h2', 'kq-h2', 'Trade-ins at this kiosk (last 30 days)'));
@@ -179,9 +188,10 @@
   /* ---------------------------------------------------------------- trade-in: 1. the customer */
   function message(host, text, kind) { QM.clear(host); if (text) host.appendChild(el('div', 'notice ' + (kind || 'danger'), text)); }
 
-  function renderCustomerStep() {
+  function renderCustomerStep(next, title) {
     K.customer = null;
-    var m = screen('Trade-in · Customer', 'Ask for the customer’s mobile number.', { label: 'Home', go: renderHome });
+    K.next = typeof next === 'function' ? next : startFlow;
+    var m = screen((typeof title === 'string' ? title : 'Trade-in') + ' · Customer', 'Ask for the customer’s mobile number.', { label: 'Home', go: renderHome });
     var card = el('div', 'kq-card');
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
     var row = el('div', 'kq-row');
@@ -217,7 +227,7 @@
     host.appendChild(el('h3', null, 'Customer found'));
     host.appendChild(kv([['Name', c.name], ['Mobile', c.phone], ['Email', c.email]]));
     var a = el('div', 'kq-actions');
-    var go = QM.button('Continue with ' + c.name, function () { startFlow(c); }); go.setAttribute('data-qm', 'kiosk-continue');
+    var go = QM.button('Continue with ' + c.name, function () { K.customer = c; K.next(c); }); go.setAttribute('data-qm', 'kiosk-continue');
     a.appendChild(go);
     host.appendChild(a);
   }
@@ -235,7 +245,7 @@
       QM.call('kiosk.registerCustomer', { fullName: name.value, phone: phoneText, email: email.value, idempotencyKey: key() }).then(function (res) {
         reg.disabled = false;
         if (!res || !res.ok) { message(msg, (res && res.message) || 'Could not register the customer.'); return; }
-        startFlow(res.customer);
+        K.customer = res.customer; K.next(res.customer);
       });
     });
     reg.setAttribute('data-qm', 'kiosk-register');
@@ -251,7 +261,13 @@
   /* ---------------------------------------------------------------- trade-in: 2. the device (the website's screens) */
   function startFlow(c) {
     K.customer = c;
-    var m = screen('Trade-in · ' + c.name, c.phone + ' · enter the device the customer hands over.', { label: 'Change customer', go: renderCustomerStep });
+    var m = screen('Trade-in · ' + c.name, c.phone + ' · enter the device the customer hands over.', { label: 'Change customer', go: function () { renderCustomerStep(); } });
+    // A device that is not in the list (owner decisions 2026-12-17/18): the kiosk admin writes it and its base price.
+    if (isAdmin()) {
+      var mb = el('div', 'kq-actions'); mb.style.margin = '0 0 8px';
+      var manual = QM.button('Device not in the list? Enter it by hand', function () { manualDevice(c); }, 'secondary small');
+      manual.setAttribute('data-qm', 'kiosk-manual-device'); mb.appendChild(manual); m.appendChild(mb);
+    }
     var cx = el('div', 'cx qs-flow'); var content = el('main', 'cx-main'); content.id = 'content';
     cx.appendChild(content); m.appendChild(cx);
     QM.go('c-new');
@@ -376,6 +392,33 @@
   }
 
   /* ---------------------------------------------------------------- trade-in: 5. done, print */
+  function manualDevice(c) {
+    K.customer = c;
+    var m = screen('Device not in the list · ' + c.name, 'Write the device and its base price (its value in perfect condition). The inspection grades it as usual.',
+      { label: 'Back to the list', go: function () { startFlow(c); } });
+    var card = el('div', 'kq-card');
+    var f = {};
+    [['brand', 'Brand', 'e.g. Nothing'], ['model', 'Model', 'e.g. Phone (3)'], ['storage', 'Storage', 'e.g. 256GB'], ['color', 'Colour', 'Optional'],
+     ['imei', 'IMEI or serial number', '15 digits (dial *#06#) or the serial'], ['basePrice', 'Base price (QAR)', 'Value in perfect condition']].forEach(function (x) {
+      var i = QM.input(x[0] === 'basePrice' ? 'number' : 'text', '', x[2]); i.setAttribute('data-qm', 'manual-' + x[0]); f[x[0]] = i;
+      card.appendChild(QM.field(x[1], i));
+    });
+    var msg = el('div', 'kq-msg'); card.appendChild(msg);
+    var a = el('div', 'kq-actions');
+    var go = QM.button('Start inspection', function () {
+      go.disabled = true;
+      QM.call('kiosk.submitTradeIn', { customerId: c.customerId, imei: f.imei.value, idempotencyKey: key(),
+        manual: { brand: f.brand.value, model: f.model.value, storage: f.storage.value, color: f.color.value, basePrice: f.basePrice.value } }).then(function (res) {
+        go.disabled = false;
+        if (!res || !res.ok) { message(msg, (res && res.message) || 'The trade-in could not be opened.'); return; }
+        startInspection(res.tradeInId, f.imei.value, null);
+      });
+    });
+    go.setAttribute('data-qm', 'manual-start'); a.appendChild(go); card.appendChild(a);
+    m.appendChild(card);
+    f.brand.focus();
+  }
+
   function renderDone(res) {
     var c = K.customer || {};
     var m = screen('Trade-in complete', null, null);
@@ -390,13 +433,10 @@
       ['Value', QM.money(res.finalValue) + ' ' + (res.currency || '')], ['Grade', res.gradeName || res.grade], ['Inspected by', res.inspectedBy]
     ]));
     var a = el('div', 'kq-actions');
-    var both = QM.button('Print report and receipt', function () { printDocs(res.tradeInId, ['EVALUATION', 'PAYOUT']); }); both.setAttribute('data-qm', 'kiosk-print');
+    // One print: the technical report and the receipt together.
+    var both = QM.button('Print', function () { printDocs(res.tradeInId, ['EVALUATION', 'PAYOUT']); }); both.setAttribute('data-qm', 'kiosk-print');
     a.appendChild(both);
-    var rep = QM.button('Technical report', function () { printDocs(res.tradeInId, ['EVALUATION']); }, 'secondary'); rep.setAttribute('data-qm', 'kiosk-print-report');
-    a.appendChild(rep);
-    var rc = QM.button('Receipt', function () { printDocs(res.tradeInId, ['PAYOUT']); }, 'secondary'); rc.setAttribute('data-qm', 'kiosk-print-receipt');
-    a.appendChild(rc);
-    var again = QM.button('New trade-in', renderCustomerStep, 'secondary'); again.setAttribute('data-qm', 'kiosk-again');
+    var again = QM.button('New trade-in', function () { renderCustomerStep(); }, 'secondary'); again.setAttribute('data-qm', 'kiosk-again');
     a.appendChild(again);
     a.appendChild(QM.button('Home', renderHome, 'secondary'));
     det.appendChild(a);
@@ -475,6 +515,13 @@
       QM.call('kiosk.setStaffPassword', { userId: u.userId, password: x.password }).then(function (r) { QM.report(r); });
     });
   }
+
+  // For the other services (qm-kiosk-services.js): the same screens, customer step and helpers.
+  window.QMKiosk = {
+    screen: function (t, s, b) { return screen(t, s, b); }, home: function () { renderHome(); }, customerStep: renderCustomerStep,
+    key: key, kv: kv, el: el, message: message, isAdmin: isAdmin, isKiosk: isKiosk, ctx: function () { return K.ctx; },
+    customer: function () { return K.customer; }
+  };
 
   var call = QM.call;
   QM.call = function (action, params) {

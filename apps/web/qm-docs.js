@@ -255,7 +255,9 @@
         return '<tr><td>' + esc(c.question) + '</td><td>' + esc(c.result) + '</td><td class="num">' + (c.pass ? '<span class="qd-pass">✓</span>' : '<span class="qd-fail">✗</span>') + '</td></tr>';
       }).join('');
     }).join('');
+    var eqr = qrSvg(verifyUrl(d.verifyPath), 22);
     var body = header('Technical Evaluation Report', 'تقرير الفحص الفني', d.tradeInId, '<div class="qd-sub">' + esc(ev.inspectionId) + '</div>') +
+      (eqr ? '<div class="qd-qrbox" style="justify-content:flex-end">' + eqr + '<div class="qd-qrcap">Scan to verify<br><small>' + esc(d.tradeInId) + '</small></div></div>' : '') +
       '<div class="qd-grid3">' +
       '<div class="qd-tile"><div class="k">' + bi('Grade', 'التصنيف') + '</div><div class="v big">' + esc(ev.grade) + '</div><div class="s">' + esc(ev.gradeName) + '</div></div>' +
       '<div class="qd-tile"><div class="k">' + bi('Condition score', 'درجة الحالة') + '</div><div class="v big">' + esc(ev.conditionScore === null || ev.conditionScore === undefined ? '—' : ev.conditionScore) + '</div><div class="s">of 100</div></div>' +
