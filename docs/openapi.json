@@ -10792,6 +10792,266 @@
         }
       }
     },
+    "/v1/actions/kiosk.handover": {
+      "post": {
+        "tags": [
+          "kiosk"
+        ],
+        "operationId": "kiosk_handover",
+        "summary": "kiosk.handover",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN"
+        ],
+        "x-idempotent": false,
+        "x-read-only": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "tradeInIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "minItems": 1,
+                        "maxItems": 500
+                      },
+                      "storekeeper": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "note": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    },
+                    "required": [
+                      "tradeInIds",
+                      "storekeeper"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/kiosk.handoverDoc": {
+      "post": {
+        "tags": [
+          "kiosk"
+        ],
+        "operationId": "kiosk_handoverDoc",
+        "summary": "kiosk.handoverDoc (read)",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "handoverId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "handoverId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/kiosk.handovers": {
+      "post": {
+        "tags": [
+          "kiosk"
+        ],
+        "operationId": "kiosk_handovers",
+        "summary": "kiosk.handovers (read)",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/actions/kiosk.inspectionDone": {
       "post": {
         "tags": [

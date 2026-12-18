@@ -222,6 +222,14 @@ async function main() {
     await p.getByRole('button', { name: 'Save', exact: true }).last().click();
     await p.waitForTimeout(800);
     await p.screenshot({ path: `${OUT}/store.png`, fullPage: true });
+    // The three store tabs sit side by side on a phone too.
+    const vp = p.viewportSize();
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.waitForTimeout(300);
+    const tops = await p.locator('.ks-tabs .btn').evaluateAll((bs: { getBoundingClientRect(): { top: number } }[]) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
+    check(tops.length === 3 && new Set(tops).size === 1, `390px: the three store tabs side by side (${tops})`);
+    await p.screenshot({ path: `${OUT}/store-390.png` });
+    if (vp) await p.setViewportSize(vp);
     const lv = (await t.deps.pool.query(`select s.name, l.quantity from public.kiosk_stock_levels l join public.kiosk_stock_items s on s.id = l.stock_item_id where l.branch_id = 'BR-0001' order by l.quantity`)).rows;
     check(JSON.stringify(lv) === JSON.stringify([{ name: 'iPhone 13 screen', quantity: 2 }, { name: 'Tempered glass', quantity: 5 }]), `store: a spare part added, stock received (${JSON.stringify(lv)})`);
 
@@ -239,6 +247,22 @@ async function main() {
     const gc = (await t.deps.pool.query(`select quantity from public.kiosk_stock_levels where stock_item_id = $1`, [glass])).rows[0];
     const gm = (await t.deps.pool.query(`select change, note from public.kiosk_stock_moves where stock_item_id = $1 order by id desc limit 1`, [glass])).rows[0];
     check(gc.quantity === 6 && gm.change === 1 && gm.note === 'Stock count', `stock count applied by the kiosk admin as a recorded correction (${gc.quantity} / ${JSON.stringify(gm)})`);
+
+    // Handover to Qatar Mobile (owner request 2026-12-18): confirm, receipt with the storekeeper's name and a QR code.
+    await p.locator('[data-qm="store-received_devices"]').click();
+    await p.locator('[data-qm="store-handover"]').click();
+    await p.locator('[data-qm="handover-storekeeper"]').fill('Rauf Store');
+    await p.locator('[data-qm="handover-confirm"]').click();
+    await p.getByRole('button', { name: 'Confirm', exact: true }).last().click();
+    await p.locator('[data-qm="kiosk-print-handover"]').waitFor({ timeout: 10_000 });
+    const hf = p.frameLocator('[data-qm="kiosk-print-handover"] iframe');
+    const hText = await hf.locator('body').textContent();
+    const hQr = await hf.locator('[data-qm="handover-qr"] svg').count();
+    check(/Stock handover receipt/.test(hText ?? '') && /Rauf Store/.test(hText ?? '') && hQr === 1, `handover receipt: storekeeper to sign, reference QR (${hQr})`);
+    await p.screenshot({ path: `${OUT}/handover-receipt.png` });
+    await p.getByRole('button', { name: 'Close', exact: true }).last().click();
+    const left = (await t.deps.pool.query(`select count(*)::int as n from public.trade_ins where branch_id = 'BR-0001' and device_received and collected_at is null`)).rows[0].n;
+    check(left === 0, `handed over: no device left in the kiosk store (${left})`);
 
     // Repair job card.
     await p.locator('.kq-back').first().click();

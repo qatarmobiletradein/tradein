@@ -24,6 +24,7 @@ import { fmtDateTime } from '../../../../packages/shared/src/time.js';
 import type { Ctx } from '../context.js';
 import { audit } from '../lib/audit.js';
 import { nextId } from '../lib/ids.js';
+import { createBatch, markCollected } from './collections.js';
 
 export const KIOSK_SERVICES = ['REPAIR', 'SCREEN_PROTECTION'] as const;
 export type KioskService = (typeof KIOSK_SERVICES)[number];
@@ -527,7 +528,7 @@ export async function kioskStock(ctx: Ctx, p: { section?: string }) {
     const rows = (await ctx.db.query<{ id: string; brand_snapshot: string | null; model_snapshot: string | null; storage_snapshot: string | null;
       color_snapshot: string | null; imei: string | null; status: string; device_received_at: Date | null; final_customer_value: string | null; customer_name: string | null }>(
       `select id, brand_snapshot, model_snapshot, storage_snapshot, color_snapshot, imei, status, device_received_at, final_customer_value, customer_name
-         from public.trade_ins where branch_id = $1 and device_received
+         from public.trade_ins where branch_id = $1 and device_received and collected_at is null
         order by device_received_at desc nulls last limit 300`, [k.branchId])).rows;
     return {
       ok: true, section, sectionLabel: SECTION_LABEL[section], currency: CURRENCY,
@@ -678,6 +679,78 @@ export async function kioskStockCount(ctx: Ctx, p: { section?: string; counts?: 
   }
   return { ok: true, section, sectionLabel: SECTION_LABEL[section], lines, differences: diffs.length, applied: true,
     message: diffs.length ? `Stock count applied: ${diffs.length} item${diffs.length === 1 ? '' : 's'} corrected.` : 'Stock count matches the store. Nothing to correct.' };
+}
+
+/* ---------- handover of received devices to Qatar Mobile (owner request 2026-12-18) ----------
+   The kiosk hands its received devices to Qatar Mobile's storekeeper: one confirmation creates the
+   collection note and marks every device on it collected (the existing collection records), and the
+   handover receipt is printed for the storekeeper to sign. */
+const HANDOVER_ELIGIBLE = `t.branch_id = $1 and t.voucher_id is not null and t.collected_at is null and t.status = 'READY_FOR_COLLECTION'
+  and not exists (select 1 from public.collection_items i join public.collections c on c.id = i.batch_id
+                   where i.trade_in_id = t.id and i.item_status = 'PENDING' and c.status in ('DRAFT','READY_FOR_COLLECTION','PARTIALLY_COLLECTED','COLLECTION_EXCEPTION'))`;
+
+/** kiosk.handovers: the devices ready to hand over, and this kiosk's past handovers. */
+export async function kioskHandovers(ctx: Ctx) {
+  const k = kioskOf(ctx);
+  const ready = (await ctx.db.query<{ id: string; brand_snapshot: string | null; model_snapshot: string | null; storage_snapshot: string | null; imei: string | null;
+    final_customer_value: string | null; device_received_at: Date | null }>(
+    `select t.id, t.brand_snapshot, t.model_snapshot, t.storage_snapshot, t.imei, t.final_customer_value, t.device_received_at
+       from public.trade_ins t where ${HANDOVER_ELIGIBLE} order by t.device_received_at nulls last, t.id`, [k.branchId])).rows;
+  const past = (await ctx.db.query<{ id: string; device_count: number; collected_device_count: number; customer_value_total: string; collected_at: Date | null; created_at: Date; notes: string | null }>(
+    `select id, device_count, collected_device_count, customer_value_total, collected_at, created_at, notes from public.collections
+      where branch_id = $1 order by created_at desc limit 50`, [k.branchId])).rows;
+  return {
+    ok: true, currency: CURRENCY,
+    devices: ready.map((r) => ({ tradeInId: r.id, device: [r.brand_snapshot, r.model_snapshot, r.storage_snapshot].filter(Boolean).join(' '), imei: r.imei ?? '',
+      value: centsToNumber(toCentsOrNull(r.final_customer_value) ?? 0), receivedAt: fmtDateTime(r.device_received_at) })),
+    handovers: past.map((b) => ({ handoverId: b.id, devices: b.collected_device_count || b.device_count, value: centsToNumber(toCentsOrNull(b.customer_value_total) ?? 0),
+      at: fmtDateTime(b.collected_at ?? b.created_at), storekeeper: storekeeperOf(b.notes) })),
+  };
+}
+
+function storekeeperOf(notes: string | null): string {
+  const m = /Qatar Mobile storekeeper: ([^\n·]+)/.exec(notes ?? '');
+  return m ? m[1].trim() : '';
+}
+
+/** kiosk.handover: confirm the transfer of the chosen devices to Qatar Mobile's storekeeper. */
+export async function kioskHandover(ctx: Ctx, p: { tradeInIds?: string[]; storekeeper?: string; note?: string }) {
+  const k = kioskOf(ctx);
+  const storekeeper = trim(p.storekeeper);
+  if (storekeeper.length < 2) throw fail('Enter the name of Qatar Mobile\u2019s storekeeper who receives the devices.');
+  const ids = (p.tradeInIds ?? []).map((x) => trim(x)).filter(Boolean);
+  if (!ids.length) throw fail('Choose the devices to hand over.');
+  const ok = (await ctx.db.query<{ id: string }>(`select t.id from public.trade_ins t where ${HANDOVER_ELIGIBLE} and t.id = any($2::text[])`, [k.branchId, ids])).rows;
+  if (ok.length !== new Set(ids).size) throw fail('Some of those devices are not in this kiosk\u2019s store or are already handed over. Refresh and try again.');
+  const note = `Handed over at the kiosk by ${ctx.p.name} · Qatar Mobile storekeeper: ${storekeeper}` + (trim(p.note) ? ` · ${trim(p.note)}` : '');
+  const made = await createBatch(ctx, { vendorId: k.vendorId, branchId: k.branchId, tradeInIds: ids, notes: note });
+  await markCollected(ctx, made.batchId, { items: [] });
+  await ctx.db.query(`update public.trade_ins set collected_by = $2 where collection_batch_id = $1 and collected_at is not null`,
+    [made.batchId, `${storekeeper} (Qatar Mobile storekeeper) · handed over by ${ctx.p.name} (${ctx.p.principalId})`]);
+  const doc = await kioskHandoverDoc(ctx, { handoverId: made.batchId });
+  return { ...doc, message: `${made.deviceCount} device${made.deviceCount === 1 ? '' : 's'} handed over to Qatar Mobile. Print the receipt for the storekeeper to sign.` };
+}
+
+/** kiosk.handoverDoc: the handover receipt (reprint). */
+export async function kioskHandoverDoc(ctx: Ctx, p: { handoverId?: string }) {
+  const k = kioskOf(ctx);
+  const b = (await ctx.db.query<{ id: string; branch_id: string | null; notes: string | null; collected_at: Date | null; created_at: Date; customer_value_total: string;
+    vendor_name: string; branch_name: string | null }>(
+    `select c.id, c.branch_id, c.notes, c.collected_at, c.created_at, c.customer_value_total, v.name as vendor_name, br.name as branch_name
+       from public.collections c join public.vendors v on v.id = c.vendor_id left join public.branches br on br.id = c.branch_id where c.id = $1`, [trim(p.handoverId)])).rows[0];
+  if (!b || b.branch_id !== k.branchId) throw notFound('Handover not found.');
+  const lines = (await ctx.db.query<{ trade_in_id: string; device_snapshot: string | null; imei: string | null; grade_code: string | null; customer_value: string; item_status: string }>(
+    `select trade_in_id, device_snapshot, imei, grade_code, customer_value, item_status from public.collection_items where batch_id = $1 order by trade_in_id`, [b.id])).rows;
+  const by = /Handed over at the kiosk by ([^·]+)/.exec(b.notes ?? '');
+  return {
+    ok: true, handover: {
+      handoverId: b.id, at: fmtDateTime(b.collected_at ?? b.created_at), vendorName: b.vendor_name, branchName: b.branch_name ?? '',
+      handedOverBy: by ? by[1].trim() : '', storekeeper: storekeeperOf(b.notes), currency: CURRENCY,
+      total: centsToNumber(toCentsOrNull(b.customer_value_total) ?? 0),
+      lines: lines.map((l) => ({ tradeInId: l.trade_in_id, device: l.device_snapshot ?? '', imei: l.imei ?? '', grade: l.grade_code ?? '',
+        value: centsToNumber(toCentsOrNull(l.customer_value) ?? 0), status: l.item_status })),
+    },
+  };
 }
 
 /** kiosk.stockMoves: the last movements of this kiosk's store (one item, or all). */

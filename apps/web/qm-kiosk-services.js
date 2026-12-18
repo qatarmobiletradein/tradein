@@ -18,7 +18,11 @@
 
   var css = [
     '.ks-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}',
-    '.ks-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}.ks-tabs .btn.on{background:var(--accent,#16BCDC);color:#fff;border-color:var(--accent,#16BCDC)}',
+    // The three store tabs side by side at every width (owner request 2026-12-18).
+    '.ks-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:16px}' +
+    '.ks-tabs .btn{width:100%;min-width:0;white-space:normal;line-height:1.2;padding:10px 6px;font-size:14px;text-align:center}' +
+    '@media (max-width:520px){.ks-tabs{gap:6px}.ks-tabs .btn{font-size:12.5px;padding:9px 4px}}' +
+    '.ks-tabs .btn.on{background:#0E7C93 !important;color:#fff !important;border-color:#0E7C93 !important;opacity:1 !important;box-shadow:none}',
     '.ks-lines{width:100%;border-collapse:collapse;font-size:15px}.ks-lines th,.ks-lines td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:start}',
     '.ks-lines td.num,.ks-lines th.num{text-align:end;white-space:nowrap}.ks-lines tfoot td{font-weight:700;border-bottom:0}',
     '.ks-line{display:grid;grid-template-columns:1fr 90px 120px 40px;gap:8px;align-items:end;margin-bottom:8px}',
@@ -70,7 +74,7 @@
     }).join('');
     var kv = function (k, v) { return v ? '<tr><th>' + esc(k) + '</th><td>' + esc(v) + '</td></tr>' : ''; };
     var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' +
-      'body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1F2024;margin:28px;font-size:14px}h1{font-size:20px;margin:0}' +
+      'body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1F2024;margin:28px;font-size:14px}h1{font-size:20px;margin:0 0 4px;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif}' +
       '.top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #16BCDC;padding-bottom:12px;margin-bottom:16px}' +
       '.brand{font-weight:800;font-size:18px;color:#0E7C93}.ref{font-family:monospace;font-size:15px;text-align:end}' +
       'table{width:100%;border-collapse:collapse;margin:8px 0 14px}th,td{padding:6px 4px;border-bottom:1px solid #E2E8F0;text-align:start;vertical-align:top}' +
@@ -90,7 +94,10 @@
       (repair && !o.paymentMethod ? '<p><small>The final price is confirmed when the customer agrees to the diagnosis. Keep this card to collect the device.</small></p>' : '') +
       '<div class="sig"><div>Customer signature · توقيع العميل</div><div>Staff · الموظف</div></div>' +
       (qr ? '<div class="qr" data-qm="order-qr">' + qr + '<div>Reference · المرجع<br><small>' + esc(o.orderId) + '</small></div></div>' : '') + '</body></html>';
-    var o2 = el('div', 'ks-print'); o2.setAttribute('data-qm', 'kiosk-print-order');
+    showPrint(html, 'kiosk-print-order');
+  }
+  function showPrint(html, tag) {
+    var o2 = el('div', 'ks-print'); o2.setAttribute('data-qm', tag);
     var bar = el('div', 'ks-pbar');
     var f = document.createElement('iframe'); f.setAttribute('title', 'Print preview');
     bar.appendChild(QM.button('Print', function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { /* the browser refused */ } }));
@@ -365,10 +372,17 @@
       if (!QM.report(res)) return;
       var sc = el('div', 'kq-scroll');
       if (section === 'RECEIVED_DEVICES') {
-        if (!res.devices.length) { card.appendChild(el('p', 'soft', 'No devices received here yet.')); return; }
+        if (!res.devices.length) {
+          card.appendChild(el('p', 'soft', 'No devices in the store. Devices handed over to Qatar Mobile are listed under Handovers.'));
+          var eb = QM.button('Handovers', handoverList, 'secondary'); eb.setAttribute('data-qm', 'store-handovers'); card.appendChild(eb);
+          return;
+        }
         var dbar = el('div', 'kq-actions'); dbar.style.margin = '0 0 12px';
+        var ho = QM.button('Hand over to Qatar Mobile', handover); ho.setAttribute('data-qm', 'store-handover'); dbar.appendChild(ho);
         var dc = QM.button('Stock count (barcode)', function () { deviceCount(res.devices); }, 'secondary'); dc.setAttribute('data-qm', 'store-count');
-        dbar.appendChild(dc); card.appendChild(dbar);
+        dbar.appendChild(dc);
+        var hl = QM.button('Handovers', handoverList, 'secondary'); hl.setAttribute('data-qm', 'store-handovers'); dbar.appendChild(hl);
+        card.appendChild(dbar);
         card.appendChild(sc);
         sc.appendChild(QM.table([
           { key: 'tradeInId', label: 'Trade-in' }, { key: 'receivedAt', label: 'Received' }, { key: 'device', label: 'Device' },
@@ -402,6 +416,104 @@
         } }
       ], res.items));
     });
+  }
+
+  /* ---------- handover to Qatar Mobile (owner request 2026-12-18) ----------
+     The staff choose the devices, enter the name of Qatar Mobile's storekeeper and confirm: the devices
+     leave the kiosk store and the handover receipt prints for the storekeeper to sign. */
+  function handover() {
+    var m = Q.screen('Hand over to Qatar Mobile', 'Devices that leave this kiosk with Qatar Mobile\u2019s storekeeper.', back('Store', function () { store('RECEIVED_DEVICES'); }));
+    var card = el('div', 'kq-card'); m.appendChild(card);
+    card.appendChild(QM.loadingBlock());
+    QM.call('kiosk.handovers', {}).then(function (res) {
+      QM.clear(card);
+      if (!QM.report(res)) return;
+      if (!res.devices.length) { card.appendChild(el('p', 'soft', 'No device is ready to hand over. A device is ready once its trade-in is completed and paid out.')); return; }
+      var picked = {}; res.devices.forEach(function (d) { picked[d.tradeInId] = true; });
+      var status = el('p', 'soft');
+      var sc = el('div', 'kq-scroll');
+      function total() {
+        var n = 0, v = 0; res.devices.forEach(function (d) { if (picked[d.tradeInId]) { n++; v += d.value; } });
+        status.textContent = n + ' of ' + res.devices.length + ' devices · ' + money(v); return n;
+      }
+      sc.appendChild(QM.table([
+        { key: 'x', label: '', render: function (d) {
+          var c = document.createElement('input'); c.type = 'checkbox'; c.checked = true; c.setAttribute('data-qm', 'handover-pick');
+          c.onchange = function () { picked[d.tradeInId] = c.checked; total(); }; return c; } },
+        { key: 'tradeInId', label: 'Trade-in' }, { key: 'device', label: 'Device' }, { key: 'imei', label: 'IMEI' },
+        { key: 'value', label: 'Value', render: function (d) { return money(d.value); } }
+      ], res.devices));
+      card.appendChild(sc); card.appendChild(status); total();
+      var who = QM.input('text', '', 'Full name'); who.setAttribute('data-qm', 'handover-storekeeper');
+      var note = QM.input('text', '', 'Optional'); note.setAttribute('data-qm', 'handover-note');
+      card.appendChild(QM.field('Qatar Mobile storekeeper', who)); card.appendChild(QM.field('Note', note));
+      var a = el('div', 'kq-actions');
+      var go = QM.button('Confirm the handover', function () {
+        var ids = res.devices.filter(function (d) { return picked[d.tradeInId]; }).map(function (d) { return d.tradeInId; });
+        if (!ids.length) { QM.toast('Choose the devices to hand over.', 'danger'); return; }
+        if (who.value.trim().length < 2) { QM.toast('Enter the storekeeper\u2019s name.', 'danger'); who.focus(); return; }
+        QM.modal({ title: 'Confirm the handover', body: el('p', null, ids.length + ' device' + (ids.length === 1 ? '' : 's') + ' leave this kiosk with ' + who.value.trim() +
+          ' (Qatar Mobile). They are removed from the kiosk store.'), confirmLabel: 'Confirm' }).then(function (ok) {
+          if (!ok) return;
+          QM.call('kiosk.handover', { tradeInIds: ids, storekeeper: who.value.trim(), note: note.value.trim() }).then(function (r) {
+            if (!QM.report(r)) return;
+            store('RECEIVED_DEVICES'); printHandover(r.handover);
+          });
+        });
+      });
+      go.setAttribute('data-qm', 'handover-confirm'); a.appendChild(go); card.appendChild(a);
+    });
+  }
+
+  function handoverList() {
+    var m = Q.screen('Handovers to Qatar Mobile', null, back('Store', function () { store('RECEIVED_DEVICES'); }));
+    var card = el('div', 'kq-card'); m.appendChild(card);
+    QM.call('kiosk.handovers', {}).then(function (res) {
+      if (!QM.report(res)) return;
+      if (!res.handovers.length) { card.appendChild(el('p', 'soft', 'No handovers yet.')); return; }
+      var sc = el('div', 'kq-scroll'); card.appendChild(sc);
+      sc.appendChild(QM.table([
+        { key: 'handoverId', label: 'Reference' }, { key: 'at', label: 'Date' }, { key: 'devices', label: 'Devices' },
+        { key: 'storekeeper', label: 'Storekeeper' }, { key: 'value', label: 'Value', render: function (h) { return money(h.value); } },
+        { key: 'x', label: '', render: function (h) {
+          var b = QM.button('Receipt', function () { QM.call('kiosk.handoverDoc', { handoverId: h.handoverId }).then(function (r) { if (QM.report(r)) printHandover(r.handover); }); }, 'secondary small');
+          b.setAttribute('data-qm', 'handover-reprint'); return b; } }
+      ], res.handovers));
+    });
+  }
+
+  function printHandover(h) {
+    if (typeof window.qrcode !== 'function' && !printHandover.loading) {
+      printHandover.loading = true;
+      var sc = document.createElement('script'); sc.src = '/vendor/qrcode-generator-1.4.4.min.js';
+      sc.onload = sc.onerror = function () { printHandover.loading = false; printHandover(h); };
+      document.head.appendChild(sc); return;
+    }
+    var qr = orderQr(h.handoverId);
+    var rows = (h.lines || []).map(function (l, i) {
+      return '<tr><td class="n">' + (i + 1) + '</td><td>' + esc(l.tradeInId) + '</td><td>' + esc(l.device) + '</td><td class="mono">' + esc(l.imei) + '</td><td>' + esc(l.grade) +
+        '</td><td class="n">' + esc(QM.money(l.value)) + '</td></tr>';
+    }).join('');
+    var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(h.handoverId) + '</title><style>' +
+      'body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1F2024;margin:28px;font-size:13px}h1{font-size:19px;margin:0 0 4px;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif}' +
+      '.top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #16BCDC;padding-bottom:12px;margin-bottom:14px}' +
+      '.brand{font-weight:800;font-size:18px;color:#0E7C93}.ref{text-align:end;font-family:monospace;font-size:14px}' +
+      'table{width:100%;border-collapse:collapse;margin:8px 0 14px}th,td{padding:6px 4px;border-bottom:1px solid #E2E8F0;text-align:start;vertical-align:top}' +
+      '.kv th{width:34%;color:#56606B;font-weight:600}.lines th{background:#1F2024;color:#fff}.n{text-align:end;white-space:nowrap}.mono{font-family:monospace}' +
+      '.tot td{font-weight:800;font-size:15px;border-bottom:0}.box{border:1px solid #E2E8F0;border-radius:8px;padding:10px;margin:10px 0}' +
+      '.sig{display:flex;gap:40px;margin-top:46px}.sig div{flex:1;border-top:1px solid #999;padding-top:6px;color:#56606B}' +
+      '.qr{display:flex;align-items:center;gap:12px;margin-top:20px}.qr svg{width:28mm;height:28mm}.qr small{font-family:monospace}' +
+      '</style></head><body><div class="top"><div><div class="brand">Qatar Mobile · قطر موبايل</div><div>' + esc([h.vendorName, h.branchName].filter(Boolean).join(' – ')) +
+      '</div></div><div class="ref"><h1>Stock handover receipt · إيصال تسليم مخزون</h1>' + esc(h.handoverId) + '<br>' + esc(h.at) + '</div></div>' +
+      '<table class="kv"><tr><th>From · من</th><td>' + esc([h.vendorName, h.branchName].filter(Boolean).join(' – ')) + ' kiosk</td></tr>' +
+      '<tr><th>Handed over by · سلّمه</th><td>' + esc(h.handedOverBy) + '</td></tr><tr><th>Received by · استلمه</th><td>' + esc(h.storekeeper) + ' (Qatar Mobile storekeeper · أمين مخزن قطر موبايل)</td></tr>' +
+      '<tr><th>Devices · عدد الأجهزة</th><td>' + esc((h.lines || []).length) + '</td></tr></table>' +
+      '<table class="lines"><thead><tr><th class="n">#</th><th>Trade-in</th><th>Device · الجهاز</th><th>IMEI</th><th>Grade</th><th class="n">Value</th></tr></thead><tbody>' + rows +
+      '</tbody><tfoot><tr class="tot"><td colspan="5">Total · الإجمالي</td><td class="n">' + esc(QM.money(h.total)) + ' ' + esc(h.currency || CUR) + '</td></tr></tfoot></table>' +
+      '<div class="box">Qatar Mobile\u2019s storekeeper has received the devices listed above in the condition recorded at inspection.<div dir="rtl" lang="ar">استلم أمين مخزن قطر موبايل الأجهزة المذكورة أعلاه بالحالة المسجلة عند الفحص.</div></div>' +
+      '<div class="sig"><div>Kiosk staff · موظف الكشك<br>' + esc(h.handedOverBy) + '</div><div>Qatar Mobile storekeeper · أمين المخزن<br>' + esc(h.storekeeper) + '</div></div>' +
+      (qr ? '<div class="qr" data-qm="handover-qr">' + qr + '<div>Reference · المرجع<br><small>' + esc(h.handoverId) + '</small></div></div>' : '') + '</body></html>';
+    showPrint(html, 'kiosk-print-handover');
   }
 
   /* ---------- barcode stock count (owner request 2026-12-18) ----------
