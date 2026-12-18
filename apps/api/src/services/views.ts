@@ -21,7 +21,7 @@ import { ACK_LABEL, PAYOUT_INFO, type PayoutMethod } from '../../../../packages/
 const VOUCHER_DONE: readonly string[] = ['VOUCHER_ISSUED', 'READY_FOR_COLLECTION', 'COLLECTED', 'SETTLED', 'PAYMENT_SENT', 'VENDOR_CONFIRMED', 'CLOSED'];
 
 export interface TradeInRow {
-  id: string; customer_id: string; vendor_id: string; branch_id: string; product_id: string; variant_id: string; color_id: string | null;
+  id: string; customer_id: string; vendor_id: string; branch_id: string; product_id: string | null; variant_id: string | null; color_id: string | null; manual_device?: boolean; manual_base_price?: string | null;
   brand_snapshot: string | null; category_snapshot: string | null; model_snapshot: string | null; storage_snapshot: string | null; color_snapshot: string | null;
   imei: string | null; serial_number: string | null; identifier_type?: string | null; customer_name: string | null; customer_phone: string | null;
   condition_answers: Record<string, unknown>; estimated_score: string | null; estimated_grade: string | null; estimated_value: string | null;

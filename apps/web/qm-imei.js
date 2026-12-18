@@ -194,7 +194,9 @@
    * Opens the camera full-screen and resolves with the valid IMEI candidates of the first barcode that
    * holds any. Rejects with .code = CANCELLED | DENIED | NO_CAMERA | FAILED (never throws to the page).
    */
-  function scan() {
+  function scan(opts) {
+    // opts.raw (stock count, owner request 2026-12-18): resolve with the first barcode's text, any kind.
+    var raw = !!(opts && opts.raw);
     var md = root.navigator && root.navigator.mediaDevices;
     if (!md || typeof md.getUserMedia !== 'function') {
       return Promise.reject(scanError('NO_CAMERA', 'No camera is available here. Enter the IMEI manually.'));
@@ -203,7 +205,7 @@
     overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-label', 'Scan IMEI');
     var video = el('video'); video.setAttribute('playsinline', ''); video.muted = true; video.autoplay = true;
     var frame = el('div', 'qm-scan-frame');
-    var tip = el('div', 'qm-scan-tip', 'Point the camera at the IMEI barcode');
+    var tip = el('div', 'qm-scan-tip', raw ? 'Point the camera at the barcode' : 'Point the camera at the IMEI barcode');
     var sub = el('small', null, 'On the box label, or under Settings › About. Hold steady about 15 cm away.');
     tip.appendChild(sub);
     var bar = el('div', 'qm-scan-bar');
@@ -261,6 +263,7 @@
             detector.detect(video).then(function (values) {
               if (stopped) return;
               for (var i = 0; i < values.length; i++) {
+                if (raw && values[i] && String(values[i]).trim()) { stop(); resolve([String(values[i]).trim()]); return; }
                 var found = extract(values[i]);
                 if (found.valid.length) { stop(); resolve(found.valid); return; }
                 if (values[i] && Date.now() - lastHint > 2500) {

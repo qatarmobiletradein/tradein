@@ -21,6 +21,7 @@ import * as orders from './services/orders.js';
 import * as customerAuth from './services/customer-auth.js';
 import * as staffAuth from './services/staff-auth.js';
 import * as kiosk from './services/kiosk.js';
+import * as ksvc from './services/kiosk-services.js';
 import { S } from '../../../packages/validation/src/index.js';
 import { APP_VERSION, ROLES as R } from '../../../packages/domain/src/constants.js';
 
@@ -32,6 +33,15 @@ const reportSchema = loose({
 const staffSchema = loose({
   mode: optText(20), userId: optId, phone: optText(32), fullName: optText(120), role: optText(30), vendorId: z.string().trim().max(64).optional(),
   branchId: z.string().trim().max(64).optional(), status: optText(30), email: optText(200), username: optText(40), notes: optText(1000), reason: optText(500), decision: optText(20),
+});
+const serviceItemSchema = loose({
+  itemId: optId, service: optText(30), name: optText(120), nameAr: optText(120), category: optText(60), description: optText(500),
+  price: z.union([z.number(), z.string().max(20)]).optional(), priceEditable: flag, warrantyDays: z.union([z.number(), z.string().max(20)]).optional(), branchId: z.string().trim().max(64).optional(), active: flag,
+  displayOrder: z.union([z.number(), z.string().max(20)]).optional(), stockItemId: z.string().trim().max(64).optional(),
+});
+const stockItemSchema = loose({
+  stockItemId: optId, section: optText(30), name: optText(120), sku: optText(60), category: optText(60), unitCost: z.union([z.number(), z.string().max(20)]).optional(), sellPrice: z.union([z.number(), z.string().max(20)]).optional(),
+  lowStockLevel: z.union([z.number(), z.string().max(20)]).optional(), branchId: z.string().trim().max(64).optional(), active: flag,
 });
 const importRows = z.array(z.record(z.string().max(40), z.union([z.string().max(300), z.number(), z.null()]))).max(5000);
 const dataUrl = z.string().max(4_000_000);
@@ -273,7 +283,8 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
   'kiosk.registerCustomer': { roles: KIOSK, schema: loose({ fullName: text(120), phone: text(32), email: optText(200) }), idem: ['phone'], run: (ctx, p) => kiosk.registerCustomer(ctx, p) },
   // The customer answers no questions: the staff member inspects at the counter (owner decision 2026-12-18).
   'kiosk.submitTradeIn': {
-    roles: KIOSK, schema: S.submitTradeIn.omit({ conditionAnswers: true }).partial({ vendorId: true, branchId: true }).extend({ customerId: id }), idem: ['imei'],
+    roles: KIOSK, schema: S.submitTradeIn.omit({ conditionAnswers: true }).partial({ vendorId: true, branchId: true, variantId: true }).extend({ customerId: id,
+      manual: loose({ brand: optText(60), model: optText(120), storage: optText(40), color: optText(40), basePrice: z.union([z.number(), z.string().max(20)]).optional() }).optional() }), idem: ['imei'],
     run: (ctx, p) => kiosk.submitTradeIn(ctx, p),
   },
   'kiosk.inspectionDone': { roles: KIOSK, schema: S.tradeInId, idem: ['tradeInId'], run: (ctx, p) => kiosk.inspectionDone(ctx, p) },
@@ -284,6 +295,38 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
     run: (ctx, p) => kiosk.finishTradeIn(ctx, p),
   },
   'kiosk.cancelTradeIn': { roles: KIOSK, schema: loose({ tradeInId: id, reason: optText(500) }), idem: ['tradeInId'], run: (ctx, p) => kiosk.cancelAtCounter(ctx, p) },
+  // Phase 2 (owner request 2026-12-18): Repair and Screen protection on a configurable catalogue, and the kiosk's store.
+  'kiosk.serviceItems': { roles: KIOSK, schema: loose({ service: optText(30), includeInactive: flag }), readOnly: true, run: (ctx, p) => ksvc.kioskServiceItems(ctx, p) },
+  'kiosk.saveServiceItem': { roles: [R.KIOSK_ADMIN], schema: serviceItemSchema, run: (ctx, p) => ksvc.saveServiceItem(ctx, p) },
+  'admin.kioskServiceItems': { roles: ADMIN_ONLY, schema: loose({ service: optText(30) }), readOnly: true, run: (ctx, p) => ksvc.adminServiceItems(ctx, p) },
+  'admin.saveKioskServiceItem': { roles: ADMIN_ONLY, schema: serviceItemSchema, run: (ctx, p) => ksvc.saveServiceItem(ctx, p) },
+  'kiosk.createOrder': {
+    roles: KIOSK, idem: ['customerId', 'service'],
+    schema: loose({ service: optText(30), customerId: id, device: optText(160), imei: optText(40), notes: optText(1000), paymentMethod: optText(10), complaint: optText(2000),
+      lines: z.array(loose({ itemId: id, quantity: z.union([z.number(), z.string().max(20)]).optional(), price: z.union([z.number(), z.string().max(20)]).optional() })).max(20).optional() }),
+    run: (ctx, p) => ksvc.createOrder(ctx, p),
+  },
+  'kiosk.diagnoseOrder': {
+    roles: KIOSK, schema: loose({ orderId: id, diagnosis: optText(2000), labourDescription: optText(200), labourPrice: z.union([z.number(), z.string().max(20)]).optional(),
+      parts: z.array(loose({ stockItemId: id, quantity: z.union([z.number(), z.string().max(20)]).optional() })).max(30).optional(),
+      items: z.array(loose({ itemId: id, quantity: z.union([z.number(), z.string().max(20)]).optional(), price: z.union([z.number(), z.string().max(20)]).optional() })).max(20).optional() }),
+    run: (ctx, p) => ksvc.diagnoseOrder(ctx, p),
+  },
+  'kiosk.orders': { roles: KIOSK, schema: loose({ service: optText(30) }), readOnly: true, run: (ctx, p) => ksvc.kioskOrders(ctx, p) },
+  'kiosk.order': { roles: KIOSK, schema: loose({ orderId: id }), readOnly: true, run: (ctx, p) => ksvc.kioskOrder(ctx, p) },
+  'kiosk.updateOrder': {
+    roles: KIOSK, idem: ['orderId', 'status'],
+    schema: loose({ orderId: id, status: optText(20), note: optText(500), paymentMethod: optText(10), finalPrice: z.union([z.number(), z.string().max(20)]).optional() }),
+    run: (ctx, p) => ksvc.updateOrder(ctx, p),
+  },
+  'kiosk.stock': { roles: KIOSK, schema: loose({ section: optText(30) }), readOnly: true, run: (ctx, p) => ksvc.kioskStock(ctx, p) },
+  'kiosk.saveStockItem': { roles: [R.KIOSK_ADMIN], schema: stockItemSchema, run: (ctx, p) => ksvc.saveStockItem(ctx, p) },
+  'admin.kioskStockItems': { roles: ADMIN_ONLY, schema: loose({ section: optText(30) }), readOnly: true, run: (ctx, p) => ksvc.adminStockItems(ctx, p) },
+  'admin.saveKioskStockItem': { roles: ADMIN_ONLY, schema: stockItemSchema, run: (ctx, p) => ksvc.saveStockItem(ctx, p) },
+  'kiosk.moveStock': { roles: KIOSK, schema: loose({ stockItemId: id, quantity: z.union([z.number(), z.string().max(20)]).optional(), reason: optText(20), note: optText(500) }), run: (ctx, p) => ksvc.kioskMoveStock(ctx, p) },
+  'kiosk.stockCount': { roles: KIOSK, schema: loose({ section: optText(30), note: optText(300), apply: z.boolean().optional(),
+    counts: z.array(z.object({ stockItemId: id, counted: z.union([z.number(), z.string().max(20)]) })).max(2000).optional() }), run: (ctx, p) => ksvc.kioskStockCount(ctx, p) },
+  'kiosk.stockMoves': { roles: KIOSK, schema: loose({ stockItemId: optId }), readOnly: true, run: (ctx, p) => ksvc.kioskStockMoves(ctx, p) },
   'kiosk.tradeIns': { roles: KIOSK, schema: empty, readOnly: true, run: (ctx) => kiosk.kioskTradeIns(ctx) },
   // A kiosk admin's own kiosk staff.
   'kiosk.staff': { roles: [R.KIOSK_ADMIN], schema: empty, readOnly: true, run: (ctx) => kiosk.kioskStaff(ctx) },

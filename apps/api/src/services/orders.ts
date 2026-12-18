@@ -513,7 +513,8 @@ export async function getDocument(ctx: Ctx, p: { type: string; id?: string; vend
   if (type === 'EVALUATION') {
     const ev = await evaluationData(ctx, t);
     if (!ev) throw fail('This trade-in has not been evaluated yet.');
-    return { ok: true, document: { type: 'EVALUATION', ...orderView(ctx, t), imei: t.imei ?? '', evaluation: ev } };
+    // Every printed document carries a reference QR code (owner request 2026-12-18): the trade-in's verification token.
+    return { ok: true, document: { type: 'EVALUATION', ...orderView(ctx, t), imei: t.imei ?? '', evaluation: ev, verifyPath: `/?verify=${await ensureVerifyToken(ctx, t)}` } };
   }
   if (type === 'PAYOUT') return { ok: true, document: await payoutDocument(ctx, t, false) };
   throw fail('Unknown document type.');

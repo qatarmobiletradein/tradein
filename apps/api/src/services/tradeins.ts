@@ -25,7 +25,7 @@ import type { Queryable } from '../../../../packages/database/src/db.js';
 import { audit } from '../lib/audit.js';
 import { nextTradeInId } from '../lib/ids.js';
 import { emit } from '../lib/notify.js';
-import { deviceTypeOfProduct, loadGradeLadder, loadInspectionRules, partnerFee, quote } from '../lib/rules.js';
+import { deviceTypeOfProduct, loadGradeLadder, loadInspectionRules, partnerFee, quote, quoteTradeIn } from '../lib/rules.js';
 import { PAYOUT_ACTIONS, PAYOUT_INFO } from '../../../../packages/domain/src/payout.js';
 import { selectPayoutMethod, type PayoutRow } from './payouts.js';
 import { appendNote, clampLimit, updateById } from './sql.js';
@@ -404,7 +404,7 @@ export async function overrideGrade(ctx: Ctx, p: { tradeInId: string; gradeCode:
   if (!computed) throw fail('This trade-in has not been graded yet.');
   if (computed === wanted) return { ok: true, message: 'That is already the grade. Nothing changed.', unchanged: true };
 
-  const priced = await quote(ctx.db, t.variant_id, wanted, t.vendor_id, now(), ladder);
+  const priced = await quoteTradeIn(ctx.db, t, wanted, now(), ladder);
   if (!priced.ok) throw fail(priced.message);
   const adjustment = toCentsOrNull(t.manual_adjustment) ?? 0;
   const finalCents = clampCents(priced.q.valueCents + adjustment);

@@ -182,6 +182,22 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
     expect((ev.document as { evaluation: { technician: string; photos: number } }).evaluation).toMatchObject({ technician: 'Agent Mall', photos: 2 });
   });
 
+  it('a device that is not in the list: the kiosk admin writes it and its base price; graded and valued as usual', async () => {
+    const manual = { brand: 'Nothing', model: 'Phone (3)', storage: '256GB', color: 'White', basePrice: 1500 };
+    expect((await t.call('kiosk.submitTradeIn', agent, { customerId: cid, imei: makeImei(), manual }, idemKey())).body.message).toMatch(/Only the kiosk admin/);
+    expect((await t.call('kiosk.submitTradeIn', admin, { customerId: cid, imei: makeImei(), manual: { ...manual, basePrice: '' } }, idemKey())).body.message).toMatch(/base price/);
+    const imei = makeImei();
+    const r = await ok(t.call('kiosk.submitTradeIn', admin, { customerId: cid, imei, manual }, idemKey()));
+    const tradeInId = String(r.tradeInId);
+    await inspectAtCounter(t, admin, tradeInId, imei);
+    const done = await ok(t.call('kiosk.inspectionDone', admin, { tradeInId }, idemKey()));
+    const res = await ok(t.call('kiosk.finishTradeIn', admin, { tradeInId, customerAgreed: true }, idemKey()));
+    expect(res.finalValue).toBe((done.result as { customerValue: number }).customerValue);
+    const row = (await t.deps.pool.query(`select manual_device, manual_base_price::text as b, pricing_source, product_id, model_snapshot, device_received from public.trade_ins where id = $1`, [tradeInId])).rows[0];
+    expect(row).toMatchObject({ manual_device: true, b: '1500.00', pricing_source: 'MANUAL', product_id: null, model_snapshot: 'Phone (3)', device_received: true });
+    expect((await ok(t.call('docs.get', admin, { type: 'PAYOUT', id: tradeInId }))).document).toBeTruthy();
+  });
+
   it('only the kiosk admin changes the value, and only with a reason', async () => {
     const one = await counterTradeIn(agent);
     await inspectAtCounter(t, agent, one.tradeInId, one.imei);
