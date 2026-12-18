@@ -18,7 +18,11 @@
 
   var css = [
     '.ks-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}',
-    '.ks-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}.ks-tabs .btn.on{background:var(--accent,#16BCDC);color:#fff;border-color:var(--accent,#16BCDC)}',
+    // The three store tabs side by side at every width (owner request 2026-12-18).
+    '.ks-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:16px}' +
+    '.ks-tabs .btn{width:100%;min-width:0;white-space:normal;line-height:1.2;padding:10px 6px;font-size:14px;text-align:center}' +
+    '@media (max-width:520px){.ks-tabs{gap:6px}.ks-tabs .btn{font-size:12.5px;padding:9px 4px}}' +
+    '.ks-tabs .btn.on{background:#0E7C93 !important;color:#fff !important;border-color:#0E7C93 !important;opacity:1 !important;box-shadow:none}',
     '.ks-lines{width:100%;border-collapse:collapse;font-size:15px}.ks-lines th,.ks-lines td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:start}',
     '.ks-lines td.num,.ks-lines th.num{text-align:end;white-space:nowrap}.ks-lines tfoot td{font-weight:700;border-bottom:0}',
     '.ks-line{display:grid;grid-template-columns:1fr 90px 120px 40px;gap:8px;align-items:end;margin-bottom:8px}',

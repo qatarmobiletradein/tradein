@@ -222,6 +222,14 @@ async function main() {
     await p.getByRole('button', { name: 'Save', exact: true }).last().click();
     await p.waitForTimeout(800);
     await p.screenshot({ path: `${OUT}/store.png`, fullPage: true });
+    // The three store tabs sit side by side on a phone too.
+    const vp = p.viewportSize();
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.waitForTimeout(300);
+    const tops = await p.locator('.ks-tabs .btn').evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
+    check(tops.length === 3 && new Set(tops).size === 1, `390px: the three store tabs side by side (${tops})`);
+    await p.screenshot({ path: `${OUT}/store-390.png` });
+    if (vp) await p.setViewportSize(vp);
     const lv = (await t.deps.pool.query(`select s.name, l.quantity from public.kiosk_stock_levels l join public.kiosk_stock_items s on s.id = l.stock_item_id where l.branch_id = 'BR-0001' order by l.quantity`)).rows;
     check(JSON.stringify(lv) === JSON.stringify([{ name: 'iPhone 13 screen', quantity: 2 }, { name: 'Tempered glass', quantity: 5 }]), `store: a spare part added, stock received (${JSON.stringify(lv)})`);
 

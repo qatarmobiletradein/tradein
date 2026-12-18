@@ -130,3 +130,15 @@ html, body { background: var(--surface, #fff); }
 
 /* No test/demo label in the portals' top bar. */
 .pill.warn[title^="Test sign-in codes"] { display: none !important; }
+
+/* Hover only darkens the button (owner request 2026-12-18): no colour change, no glow. */
+.btn:hover:not(:disabled), .cx-cta:hover:not(:disabled) { box-shadow: none !important; }
+.btn:not(.secondary):not(.ghost):not(.qs-ghost):not(.qs-light):hover:not(:disabled),
+.cx-cta:not(.secondary):not(.ghost):hover:not(:disabled) { filter: brightness(.9); }
+.btn.secondary:hover:not(:disabled), .cx-cta.secondary:hover:not(:disabled) { background: #EEF1F4; border-color: var(--line, #E2E8F0); }
+.btn.ghost:hover:not(:disabled), .cx-cta.ghost:hover:not(:disabled) { background: rgba(0,0,0,.06); }
+.btn.secondary.on:hover:not(:disabled) { background: #0B6A7E !important; border-color: #0B6A7E !important; }
+@media (hover: none) {
+  .btn:hover:not(:disabled), .cx-cta:hover:not(:disabled) { filter: none; }
+  .btn.secondary:hover:not(:disabled), .cx-cta.secondary:hover:not(:disabled) { background: var(--surface, #fff); }
+}
