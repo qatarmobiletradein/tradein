@@ -326,6 +326,9 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
   'kiosk.moveStock': { roles: KIOSK, schema: loose({ stockItemId: id, quantity: z.union([z.number(), z.string().max(20)]).optional(), reason: optText(20), note: optText(500) }), run: (ctx, p) => ksvc.kioskMoveStock(ctx, p) },
   'kiosk.stockCount': { roles: KIOSK, schema: loose({ section: optText(30), note: optText(300), apply: z.boolean().optional(),
     counts: z.array(z.object({ stockItemId: id, counted: z.union([z.number(), z.string().max(20)]) })).max(2000).optional() }), run: (ctx, p) => ksvc.kioskStockCount(ctx, p) },
+  'kiosk.handovers': { roles: KIOSK, schema: empty, readOnly: true, run: (ctx) => ksvc.kioskHandovers(ctx) },
+  'kiosk.handover': { roles: KIOSK, schema: loose({ tradeInIds: z.array(id).min(1).max(500), storekeeper: text(120), note: optText(300) }), run: (ctx, p) => ksvc.kioskHandover(ctx, p) },
+  'kiosk.handoverDoc': { roles: KIOSK, schema: loose({ handoverId: id }), readOnly: true, run: (ctx, p) => ksvc.kioskHandoverDoc(ctx, p) },
   'kiosk.stockMoves': { roles: KIOSK, schema: loose({ stockItemId: optId }), readOnly: true, run: (ctx, p) => ksvc.kioskStockMoves(ctx, p) },
   'kiosk.tradeIns': { roles: KIOSK, schema: empty, readOnly: true, run: (ctx) => kiosk.kioskTradeIns(ctx) },
   // A kiosk admin's own kiosk staff.

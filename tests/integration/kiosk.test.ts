@@ -209,4 +209,27 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
     const audit = (await t.deps.pool.query(`select count(*)::int as n from public.audit_logs where object_id = $1 and action = 'MANUAL_PRICE_OVERRIDE'`, [res.tradeInId])).rows[0].n;
     expect(audit).toBe(1);
   });
+  it('hands the received devices over to Qatar Mobile\'s storekeeper: one confirmation, collected, out of the kiosk store, a receipt to sign', async () => {
+    const h = await ok(t.call('kiosk.handovers', agent, {}));
+    const devs = h.devices as { tradeInId: string; value: number }[];
+    expect(devs.length).toBeGreaterThan(0);
+    const ids = devs.map((d) => d.tradeInId);
+    expect((await t.call('kiosk.handover', agent, { tradeInIds: ids, storekeeper: '' })).status).toBeGreaterThanOrEqual(400);
+    expect((await t.call('kiosk.handover', agent, { tradeInIds: ['TI-NOPE-000001'], storekeeper: 'Rauf Store' })).body.message).toMatch(/not in this kiosk/);
+    const r = await ok(t.call('kiosk.handover', agent, { tradeInIds: ids, storekeeper: 'Rauf Store' }));
+    const doc = r.handover as { handoverId: string; storekeeper: string; handedOverBy: string; lines: { tradeInId: string; imei: string; status: string }[]; total: number };
+    expect(doc.storekeeper).toBe('Rauf Store');
+    expect(doc.handedOverBy).toBe('Agent Mall');
+    expect(doc.lines.map((l) => l.tradeInId).sort()).toEqual([...ids].sort());
+    expect(doc.lines.every((l) => l.status === 'COLLECTED' && l.imei)).toBe(true);
+    expect(doc.total).toBe(devs.reduce((n, d) => n + d.value, 0));
+    const rows = (await t.deps.pool.query(`select collected_at is not null as collected, collected_by from public.trade_ins where id = any($1::text[])`, [ids])).rows as { collected: boolean; collected_by: string }[];
+    expect(rows.every((x) => x.collected && /Rauf Store \(Qatar Mobile storekeeper\)/.test(x.collected_by))).toBe(true);
+    const st = await ok(t.call('kiosk.stock', agent, { section: 'RECEIVED_DEVICES' }));
+    expect((st.devices as { tradeInId: string }[]).some((d) => ids.includes(d.tradeInId))).toBe(false);
+    expect((await t.call('kiosk.handover', agent, { tradeInIds: ids, storekeeper: 'Rauf Store' })).body.message).toMatch(/already handed over/);
+    const again = await ok(t.call('kiosk.handovers', agent, {}));
+    expect((again.handovers as { handoverId: string; storekeeper: string }[])[0]).toMatchObject({ handoverId: doc.handoverId, storekeeper: 'Rauf Store' });
+    expect((await ok(t.call('kiosk.handoverDoc', agent, { handoverId: doc.handoverId }))).handover).toMatchObject({ handoverId: doc.handoverId });
+  });
 });
