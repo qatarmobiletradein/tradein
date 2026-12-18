@@ -5,12 +5,13 @@
  *   portal "kiosk"    what a kiosk agent sees after signing in, wherever they signed in: one home screen with the
  *                     three kiosk services. Trade-in works now; Repair and Screen protection are the next phases.
  *
- * Trade-in at the kiosk: the staff member finds the customer by mobile number (or registers them), then fills
- * the SAME trade-in screens as the website (route c-new) for them. Two calls are pointed elsewhere while the kiosk
- * is open: customer.estimate → public.estimate (same figure), and "Confirm trade-in" → kiosk.completeTradeIn: the
- * customer agrees at the counter, the device is received and the receipt for the partner's counter prints. No owner
- * approval, no action by the customer (owner decision 2026-12-17). The kiosk admin may change the value, with a
- * reason, and manages the kiosk's own staff.
+ * Trade-in at the kiosk (owner decisions 2026-12-17 and 2026-12-18): the staff member finds the customer by mobile
+ * number (or registers them) and enters the device on the website's device screens (brand, model, storage, colour,
+ * IMEI; no customer questions). The customer hands the device over and waits. The staff member is the technician AND
+ * the receiver: the technician's own inspection screen (questions, battery, photographs — required), then the
+ * customer's approval at the counter (kiosk.finishTradeIn: no owner approval, device received, receipt issued) and
+ * the technical report and the receipt print. The kiosk admin may change the value, with a reason, and manages the
+ * kiosk's own staff.
  *
  * A shared tablet: the session ends after 15 minutes without a touch or a key.
  */
@@ -165,7 +166,12 @@
         { key: 'customer', label: 'Customer' },
         { key: 'device', label: 'Device' },
         { key: 'statusLabel', label: 'Status' },
-        { key: 'value', label: 'Value', render: function (r) { return QM.money(r.value) + ' ' + res.currency + (r.valueIsFinal ? '' : ' (est.)'); } }
+        { key: 'value', label: 'Value', render: function (r) { return r.valueIsFinal ? QM.money(r.value) + ' ' + res.currency : '—'; } },
+        { key: 'x', label: '', render: function (r) {
+          if (!/^(PENDING_TECHNICIAN|INSPECTION_IN_PROGRESS|INSPECTION_COMPLETED)$/.test(r.status)) return '';
+          var b = QM.button('Continue', function () { K.customer = { name: r.customer, phone: r.phone }; startInspection(r.tradeInId, null, r.device); }, 'secondary small');
+          b.setAttribute('data-qm', 'kiosk-resume'); return b;
+        } }
       ], res.tradeIns));
     });
   }
@@ -245,7 +251,7 @@
   /* ---------------------------------------------------------------- trade-in: 2. the device (the website's screens) */
   function startFlow(c) {
     K.customer = c;
-    var m = screen('Trade-in · ' + c.name, c.phone + ' · the customer answers, you enter.', { label: 'Change customer', go: renderCustomerStep });
+    var m = screen('Trade-in · ' + c.name, c.phone + ' · enter the device the customer hands over.', { label: 'Change customer', go: renderCustomerStep });
     var cx = el('div', 'cx qs-flow'); var content = el('main', 'cx-main'); content.id = 'content';
     cx.appendChild(content); m.appendChild(cx);
     QM.go('c-new');
@@ -263,66 +269,147 @@
     if (typeof window.flowGoToStep === 'function') window.flowGoToStep(host, 'brand');
   }
 
+  /* ---------------------------------------------------------------- trade-in: 3. start the inspection */
+  // The last step of the kiosk's device screens: the trade-in is created and the inspection opens.
+  window.QMKioskStart = function (body, host) {
+    var F = window.F || {};
+    window.heading(body, 'Ready to inspect', 'The customer hands the device over. You check it now, on the technician\u2019s screen.');
+    var card = el('div', 'cx-card'); card.style.padding = '14px 16px';
+    card.appendChild(kv([['Customer', K.customer && K.customer.name], ['Device', [F.productName || '', F.storage || '', F.colorName || ''].join(' ').replace(/\s+/g, ' ').trim() || null],
+      ['IMEI', F.imei], ['Inspected by', QM.state.me && QM.state.me.name]]));
+    body.appendChild(card);
+    var msg = el('div', 'kq-msg'); body.appendChild(msg);
+    var foot = window.flowFoot(host, { label: 'Start inspection', next: function () {
+      if (!K.customer || !K.customer.customerId) { message(msg, 'Find or register the customer first.'); return; }
+      var btn = foot.querySelector('.cx-cta:not(.back), .btn:not(.back)'); if (btn) btn.disabled = true;
+      QM.call('kiosk.submitTradeIn', { customerId: K.customer.customerId, variantId: F.variantId, colorId: F.colorId, imei: F.imei,
+        serialNumber: F.serial, notes: F.notes, idempotencyKey: key() }).then(function (res) {
+        if (btn) btn.disabled = false;
+        if (!res || !res.ok) { message(msg, (res && res.message) || 'The trade-in could not be created.'); return; }
+        startInspection(res.tradeInId, F.imei, null);
+      });
+    } });
+    foot.setAttribute('data-qm', 'kiosk-start'); body.appendChild(foot);
+  };
+
+  // The technician's inspection screen, inside the kiosk. The IMEI was just typed from the device, so it is confirmed
+  // straight away; a resumed one is confirmed on the screen as a technician would.
+  function startInspection(tradeInId, imei, device) {
+    K.tradeInId = tradeInId;
+    var who = (QM.state.me && QM.state.me.name) || '';
+    var m = screen('Inspection · ' + tradeInId, 'Inspected by ' + who + '. Answer every check, take the photographs, then finish.', { label: 'Home', go: renderHome });
+    m.setAttribute('data-qm', 'kiosk-inspection');
+    var content = el('div'); content.id = 'content'; m.appendChild(content);
+    content.appendChild(QM.loadingBlock());
+    QM.call('tech.openInspection', { tradeInId: tradeInId }).then(function (r) {
+      if (!r || !r.ok) { QM.clear(content); content.appendChild(QM.errorBlock((r && r.message) || 'The inspection could not open.')); return null; }
+      if (r.status === 'INSPECTION_COMPLETED') { QM.clear(content); return showApprovalFor(tradeInId); }
+      var first = imei && !r.inspection.imeiConfirmed ? QM.call('tech.checkImei', { tradeInId: tradeInId, scannedImei: imei }) : Promise.resolve(null);
+      return first.then(function () { if (typeof window.openInspection === 'function') window.openInspection(tradeInId); });
+    });
+  }
+
+  function showApprovalFor(tradeInId) {
+    return QM.call('tech.summary', { tradeInId: tradeInId }).then(function (s) {
+      if (!QM.report(s)) return;
+      renderApproval({ tradeInId: tradeInId, result: s.result, inspectedBy: s.technician, device: s.device, photos: s.photoCount, currency: s.currency });
+    });
+  }
+
+  /* ---------------------------------------------------------------- trade-in: 4. the customer's approval */
+  function renderApproval(r) {
+    var res = r.result || {};
+    var m = screen('Customer approval', 'Show the customer the result and the value. The device is received only when they agree.', null);
+    m.setAttribute('data-qm', 'kiosk-approval');
+    var card = el('div', 'kq-card');
+    var hero = el('div', 'notice ' + (res.blocked ? 'danger' : 'ok'));
+    hero.appendChild(el('strong', null, res.blocked ? 'This device cannot be accepted: ' + (res.blockedReason || '') :
+      'Grade ' + res.gradeCode + (res.gradeName ? ' (' + res.gradeName + ')' : '') + ' — ' + QM.money(res.customerValue) + ' ' + (r.currency || 'QAR')));
+    card.appendChild(hero);
+    card.appendChild(kv([['Reference', r.tradeInId], ['Customer', K.customer && K.customer.name], ['Device', r.device],
+      ['Condition score', res.score !== undefined && res.score !== null ? res.score + ' / 100' : null], ['Inspected by', r.inspectedBy],
+      ['Photographs', r.photos !== undefined ? String(r.photos) : null]]));
+    if (res.faults && res.faults.length) {
+      card.appendChild(el('h3', null, 'Found in the inspection'));
+      var ul = el('ul'); ul.style.margin = '.3rem 0 0'; ul.style.paddingLeft = '1.2rem';
+      res.faults.forEach(function (f) { ul.appendChild(el('li', null, f.question + (f.detail ? ' — ' + f.detail : ''))); });
+      card.appendChild(ul);
+    }
+    var adj = null, why = null;
+    if (isAdmin() && !res.blocked) {
+      adj = QM.input('number', '', 'e.g. -50 or 25'); adj.setAttribute('data-qm', 'kiosk-adjust');
+      why = QM.input('text', '', 'Reason'); why.setAttribute('data-qm', 'kiosk-adjust-reason');
+      var g = el('div', 'kq-result');
+      g.appendChild(QM.field('Change the value (optional)', adj, 'Kiosk admin only. Added to or taken from the value above.'));
+      g.appendChild(QM.field('Reason for the change', why));
+      card.appendChild(g);
+    }
+    var msg = el('div', 'kq-msg'); card.appendChild(msg);
+    var a = el('div', 'kq-actions');
+    if (!res.blocked) {
+      var yes = QM.button('Customer agrees · receive device', function () {
+        var p = { tradeInId: r.tradeInId, customerAgreed: true, idempotencyKey: key() };
+        if (adj && adj.value.trim() && Number(adj.value) !== 0) {
+          if (!why.value.trim()) { message(msg, 'Give a reason for changing the value.'); return; }
+          p.adjustment = adj.value.trim(); p.adjustmentReason = why.value.trim();
+        }
+        yes.disabled = true;
+        call.call(QM, 'kiosk.finishTradeIn', p).then(function (out) {
+          yes.disabled = false;
+          if (!out || !out.ok) { message(msg, (out && out.message) || 'The trade-in could not be completed.'); return; }
+          renderDone(out);
+        });
+      });
+      yes.setAttribute('data-qm', 'kiosk-agree'); a.appendChild(yes);
+    }
+    var no = QM.button(res.blocked ? 'Hand the device back' : 'Customer declines · hand back', function () {
+      QM.modal({ title: 'Hand the device back?', body: el('p', null, 'The trade-in is cancelled and the device goes back to the customer.'), confirmLabel: 'Cancel the trade-in' }).then(function (ok) {
+        if (!ok) return;
+        call.call(QM, 'kiosk.cancelTradeIn', { tradeInId: r.tradeInId, idempotencyKey: key() }).then(function (out) { if (QM.report(out)) renderHome(); });
+      });
+    }, 'secondary');
+    no.setAttribute('data-qm', 'kiosk-decline'); a.appendChild(no);
+    var back = QM.button('Back to the inspection', function () { startInspection(r.tradeInId, null, null); }, 'secondary');
+    a.appendChild(back);
+    card.appendChild(a);
+    m.appendChild(card);
+  }
+
+  /* ---------------------------------------------------------------- trade-in: 5. done, print */
   function renderDone(res) {
     var c = K.customer || {};
     var m = screen('Trade-in complete', null, null);
     var card = el('div', 'kq-card kq-done');
     card.appendChild(el('div', 'tick', '✓'));
-    card.appendChild(el('p', null, 'The device is received. Print the receipt and give it to the customer for the ' + ((K.ctx && K.ctx.vendorName) || 'partner') + ' counter.'));
+    card.appendChild(el('p', null, 'The device is received. Print the technical report and the receipt for the customer (' +
+      ((K.ctx && K.ctx.vendorName) || 'partner') + ' counter).'));
     m.appendChild(card);
     var det = el('div', 'kq-card');
     det.appendChild(kv([
       ['Reference', res.tradeInId], ['Customer', c.name], ['Mobile', c.phone], ['Device', res.device],
-      ['Value', QM.money(res.finalValue) + ' ' + (res.currency || '')], ['Grade', res.gradeName || res.grade]
+      ['Value', QM.money(res.finalValue) + ' ' + (res.currency || '')], ['Grade', res.gradeName || res.grade], ['Inspected by', res.inspectedBy]
     ]));
     var a = el('div', 'kq-actions');
-    var pr = QM.button('Print receipt', function () { printReceipt(res.tradeInId); }); pr.setAttribute('data-qm', 'kiosk-print');
-    a.appendChild(pr);
+    var both = QM.button('Print report and receipt', function () { printDocs(res.tradeInId, ['EVALUATION', 'PAYOUT']); }); both.setAttribute('data-qm', 'kiosk-print');
+    a.appendChild(both);
+    var rep = QM.button('Technical report', function () { printDocs(res.tradeInId, ['EVALUATION']); }, 'secondary'); rep.setAttribute('data-qm', 'kiosk-print-report');
+    a.appendChild(rep);
+    var rc = QM.button('Receipt', function () { printDocs(res.tradeInId, ['PAYOUT']); }, 'secondary'); rc.setAttribute('data-qm', 'kiosk-print-receipt');
+    a.appendChild(rc);
     var again = QM.button('New trade-in', renderCustomerStep, 'secondary'); again.setAttribute('data-qm', 'kiosk-again');
     a.appendChild(again);
     a.appendChild(QM.button('Home', renderHome, 'secondary'));
     det.appendChild(a);
     m.appendChild(det);
-    printReceipt(res.tradeInId);
+    printDocs(res.tradeInId, ['EVALUATION', 'PAYOUT']);
   }
 
-  function printReceipt(id) {
-    if (typeof QM.openDocument === 'function') return QM.openDocument('docs.get', { type: 'PAYOUT', id: id });
-    return QM.call('docs.get', { type: 'PAYOUT', id: id }).then(function (r) { if (QM.report(r) && window.QMDocs) window.QMDocs.open([r.document]); });
-  }
-
-  // "Confirm trade-in": the customer agrees at the counter. The kiosk admin may change the value, with a reason.
-  function confirmAtCounter(params) {
-    return new Promise(function (resolve) {
-      var F = window.F || {};
-      var body = el('div');
-      body.appendChild(el('p', null, (K.customer ? K.customer.name : 'The customer') + ' agrees to trade in the device for ' +
-        QM.money(F.estimate || 0) + ' ' + ((K.ctx && K.ctx.currency) || 'QAR') + '. The device is received now and the receipt prints.'));
-      var adj = null, why = null;
-      if (isAdmin()) {
-        adj = QM.input('number', '', 'e.g. -50 or 25'); adj.setAttribute('data-qm', 'kiosk-adjust');
-        why = QM.input('text', '', 'Reason'); why.setAttribute('data-qm', 'kiosk-adjust-reason');
-        body.appendChild(QM.field('Change the value (optional)', adj, 'Kiosk admin only. Added to or taken from the value above.'));
-        body.appendChild(QM.field('Reason for the change', why));
-      }
-      QM.modal({ title: 'Complete the trade-in', body: body, confirmLabel: 'Customer agrees · receive device', collect: function () {
-        var x = {};
-        if (adj && adj.value.trim() && Number(adj.value) !== 0) {
-          if (!why.value.trim()) { QM.toast('Give a reason for changing the value.', 'danger'); return false; }
-          x.adjustment = adj.value.trim(); x.adjustmentReason = why.value.trim();
-        }
-        return x;
-      } }).then(function (x) {
-        if (!x) { resolve({ ok: false, cancelled: true, message: '' }); return; }
-        var p = {}; Object.keys(params || {}).forEach(function (k) { p[k] = params[k]; });
-        p.customerId = K.customer.customerId;
-        if (x.adjustment) { p.adjustment = x.adjustment; p.adjustmentReason = x.adjustmentReason; }
-        p.idempotencyKey = key();
-        call.call(QM, 'kiosk.completeTradeIn', p).then(function (res) {
-          if (!res || !res.ok) { resolve(res); return; }
-          renderDone(res); // the kiosk draws its own confirmation; the website's must not follow
-        });
-      });
+  // The technical report and the receipt, one print preview (each prints as its own page).
+  function printDocs(id, types) {
+    return Promise.all(types.map(function (t) { return QM.call('docs.get', { type: t, id: id }); })).then(function (rs) {
+      var bad = rs.filter(function (r) { return !r || !r.ok; })[0];
+      if (bad) { QM.report(bad); return; }
+      if (window.QMDocs) window.QMDocs.open(rs.map(function (r) { return r.document; }), { title: 'Trade-in ' + id });
     });
   }
 
@@ -393,15 +480,34 @@
   QM.call = function (action, params) {
     if (isKiosk()) {
       if (action === 'customer.estimate') return call.call(QM, 'public.estimate', params);
-      if (action === 'customer.submitTradeIn') {
-        if (!K.customer) return Promise.resolve({ ok: false, message: 'Find or register the customer first.' });
-        return confirmAtCounter(params).then(function (res) {
-          if (res && res.cancelled) return { ok: false, message: 'Not completed. Nothing was saved.' };
-          return res;
+      // The technician's "Send this offer": at a kiosk the inspection is finished and the customer approves at the
+      // counter (owner decision 2026-12-18); nothing goes to an owner.
+      if (action === 'tech.submitOffer') {
+        return call.call(QM, 'kiosk.inspectionDone', { tradeInId: params.tradeInId, idempotencyKey: key() }).then(function (res) {
+          if (!res || !res.ok) return res;
+          renderApproval({ tradeInId: params.tradeInId, result: res.result, inspectedBy: res.inspectedBy, device: res.device, photos: res.photos, currency: res.currency });
+          return new Promise(function () { /* the kiosk drew the next screen; the technician's must not follow */ });
         });
       }
     }
     return call.apply(QM, arguments);
+  };
+  // The technician's screen goes back to its queue; at a kiosk that is the home screen.
+  var go = QM.go;
+  QM.go = function (name) {
+    if (isKiosk() && /^t-/.test(String(name))) { renderHome(); return; }
+    return go.apply(this, arguments);
+  };
+  // Words on the technician's screens that read differently at a counter.
+  var button = QM.button;
+  QM.button = function (label) {
+    if (isKiosk() && label === 'Back to queue') arguments[0] = 'Back to home';
+    return button.apply(this, arguments);
+  };
+  var modal = QM.modal;
+  QM.modal = function (o) {
+    if (isKiosk() && o && o.title === 'Complete inspection') o.confirmLabel = 'Finish inspection';
+    return modal.apply(this, arguments);
   };
 
   /* ---------------------------------------------------------------- a shared tablet */

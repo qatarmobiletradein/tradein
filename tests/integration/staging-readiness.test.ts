@@ -49,8 +49,10 @@ const PROTECTED: [string, string, Record<string, unknown>][] = [
   ['admin.userLifecycle', 'sa', { userId: 'USR-00006', op: 'DEACTIVATE' }],
   // Kiosk (2026-12-17): the key is checked before the role, so any signed-in actor shows the 428.
   ['kiosk.registerCustomer', 'sa', { fullName: 'Walk In', phone: '55000999' }],
-  ['kiosk.submitTradeIn', 'sa', { customerId: 'CUS-00001', variantId: 'VAR-000001', imei: '356938035643809', conditionAnswers: {} }],
-  ['kiosk.completeTradeIn', 'sa', { customerId: 'CUS-00001', variantId: 'VAR-000001', imei: '356938035643809', conditionAnswers: {} }],
+  ['kiosk.submitTradeIn', 'sa', { customerId: 'CUS-00001', variantId: 'VAR-000001', imei: '356938035643809' }],
+  ['kiosk.inspectionDone', 'sa', { tradeInId: 'TI-0001' }],
+  ['kiosk.finishTradeIn', 'sa', { tradeInId: 'TI-0001', customerAgreed: true }],
+  ['kiosk.cancelTradeIn', 'sa', { tradeInId: 'TI-0001' }],
   ['kiosk.saveStaff', 'sa', { mode: 'CREATE', fullName: 'Agent', phone: '55000998', username: 'agent.x' }],
 ];
 

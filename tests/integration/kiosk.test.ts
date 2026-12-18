@@ -6,7 +6,17 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { HAS_DB } from '../helpers/db.js';
 import { createTestApp, idemKey, makeImei, GOOD_ANSWERS, type TestApp } from '../helpers/app.js';
-import { actors, ok, submit, type Actors } from '../helpers/flow.js';
+import { actors, ok, submit, ALL_GOOD_TECH_ANSWERS, type Actors } from '../helpers/flow.js';
+
+const PNG = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]).toString('base64')}`;
+
+/** The staff member inspects at the counter with the technician's screen and rules (owner decision 2026-12-18). */
+async function inspectAtCounter(t: TestApp, who: string, tradeInId: string, imei: string, photos = 2, answers = ALL_GOOD_TECH_ANSWERS) {
+  await ok(t.call('tech.openInspection', who, { tradeInId }));
+  expect((await ok(t.call('tech.checkImei', who, { tradeInId, scannedImei: imei }))).match).toBe(true);
+  await ok(t.call('tech.saveInspection', who, { tradeInId, answers, batteryHealth: 95 }));
+  if (photos) await ok(t.call('tech.uploadPhotos', who, { tradeInId, photos: Array.from({ length: photos }, (_, i) => ({ category: i ? 'BACK' : 'FRONT', dataUrl: PNG })) }));
+}
 
 describe.skipIf(!HAS_DB)('kiosk agents', () => {
   let t: TestApp; let a: Actors; let agent = ''; let agentId = '';
@@ -57,15 +67,16 @@ describe.skipIf(!HAS_DB)('kiosk agents', () => {
     const imei = makeImei();
     // The screen asks for another branch: the server places it at the kiosk anyway.
     const res = await ok(t.call('kiosk.submitTradeIn', agent, {
-      customerId: cid, vendorId: 'VND-001', branchId: 'BR-0002', variantId: 'VAR-000001', imei, conditionAnswers: GOOD_ANSWERS,
+      customerId: cid, vendorId: 'VND-001', branchId: 'BR-0002', variantId: 'VAR-000001', imei,
     }, idemKey()));
     const row = (await t.deps.pool.query('select customer_id, vendor_id, branch_id, channel, created_by_staff, status from public.trade_ins where id = $1', [res.tradeInId])).rows[0];
     expect(row).toEqual({ customer_id: cid, vendor_id: 'VND-001', branch_id: 'BR-0001', channel: 'KIOSK', created_by_staff: agentId, status: 'PENDING_TECHNICIAN' });
-    // Same estimate as the website for the same device and answers.
-    const est = await ok(t.call('public.estimate', null, { variantId: 'VAR-000001', vendorId: 'VND-001', conditionAnswers: GOOD_ANSWERS }));
-    expect(res.estimate).toBe(est.estimate);
+    // The customer answered nothing: no "customer said", no estimate before the inspection.
+    const q = (await t.deps.pool.query(`select condition_answers, estimated_value from public.trade_ins where id = $1`, [res.tradeInId])).rows[0];
+    expect(q).toEqual({ condition_answers: {}, estimated_value: null });
+    expect(res.estimate).toBeNull();
     // One open trade-in per device, whichever channel.
-    const again = await t.call('kiosk.submitTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei, conditionAnswers: GOOD_ANSWERS }, idemKey());
+    const again = await t.call('kiosk.submitTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei }, idemKey());
     expect(again.body.message).toMatch(/already an open trade-in/);
     const list = await ok(t.call('kiosk.tradeIns', agent));
     expect((list.tradeIns as { tradeInId: string }[]).map((x) => x.tradeInId)).toContain(res.tradeInId);
@@ -120,9 +131,39 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
     expect([403, 404]).toContain((await t.call('kiosk.setStaffPassword', admin, { userId: 'USR-00003', password: 'Whatever-Pass-2026' })).status);
   });
 
-  it('completes the trade-in at the counter: no owner approval, device received, MY CLUB receipt issued, no customer message', async () => {
+  async function counterTradeIn(who: string) {
+    const imei = makeImei();
+    const r = await ok(t.call('kiosk.submitTradeIn', who, { customerId: cid, variantId: 'VAR-000001', imei }, idemKey()));
+    return { tradeInId: String(r.tradeInId), imei };
+  }
+
+  it('the staff member inspects at the counter: kiosk trade-ins only, photographs required, the customer\'s answers never shown', async () => {
+    const { tradeInId, imei } = await counterTradeIn(agent);
+    // Not an online trade-in waiting at the same branch for a technician.
+    const online = await submit(t, a.customer, { branchId: 'BR-0001' });
+    expect((await t.call('tech.openInspection', agent, { tradeInId: online.tradeInId })).status).toBe(404);
+    expect((await t.call('tech.submitOffer', agent, { tradeInId }, idemKey())).status).toBe(403);
+    await inspectAtCounter(t, agent, tradeInId, imei, 1);
+    expect((await t.call('kiosk.inspectionDone', agent, { tradeInId }, idemKey())).body.message).toMatch(/at least 2 photographs/);
+    await ok(t.call('tech.uploadPhotos', agent, { tradeInId, photos: [{ category: 'BACK', dataUrl: PNG }] }));
+    const sum = await ok(t.call('tech.summary', agent, { tradeInId }));
+    expect(sum.comparison).toEqual([]);
+    const done = await ok(t.call('kiosk.inspectionDone', agent, { tradeInId }, idemKey()));
+    expect(done.inspectedBy).toBe('Agent Mall');
+    const ins = (await t.deps.pool.query(`select i.technician, t.status from public.trade_ins t join public.inspections i on i.id = t.inspection_id where t.id = $1`, [tradeInId])).rows[0];
+    expect(ins).toEqual({ technician: 'Agent Mall', status: 'INSPECTION_COMPLETED' });
+    // The customer does not agree: the device goes back, the trade-in is cancelled.
+    await ok(t.call('kiosk.cancelTradeIn', agent, { tradeInId }, idemKey()));
+    expect((await t.deps.pool.query('select status from public.trade_ins where id = $1', [tradeInId])).rows[0].status).toBe('CANCELLED');
+  });
+
+  it('completes the trade-in at the counter: the inspection\'s value, no owner approval, device received, MY CLUB receipt and technical report', async () => {
     const before = Number((await t.deps.pool.query(`select count(*)::int as n from public.notifications where audience_type = 'CUSTOMER' and audience_id = $1`, [cid])).rows[0].n);
-    const res = await ok(t.call('kiosk.completeTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei: makeImei(), conditionAnswers: GOOD_ANSWERS }, idemKey()));
+    const { tradeInId, imei } = await counterTradeIn(agent);
+    await inspectAtCounter(t, agent, tradeInId, imei);
+    const done = await ok(t.call('kiosk.inspectionDone', agent, { tradeInId }, idemKey()));
+    expect((await t.call('kiosk.finishTradeIn', agent, { tradeInId }, idemKey())).body.message).toMatch(/customer agrees/);
+    const res = await ok(t.call('kiosk.finishTradeIn', agent, { tradeInId, customerAgreed: true }, idemKey()));
     const row = (await t.deps.pool.query(`select status, channel, final_customer_value::text as v, owner_approved_at is not null as approved, device_received,
       payout_method, customer_ack_status from public.trade_ins where id = $1`, [res.tradeInId])).rows[0];
     expect(row.channel).toBe('KIOSK');
@@ -132,22 +173,23 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
     expect(row.customer_ack_status).toBe('PENDING');
     expect(['VOUCHER_ISSUED', 'READY_FOR_COLLECTION']).toContain(row.status);
     expect(Number(row.v)).toBe(res.finalValue);
-    const est = await ok(t.call('public.estimate', null, { variantId: 'VAR-000001', vendorId: 'VND-001', conditionAnswers: GOOD_ANSWERS }));
-    expect(res.finalValue).toBe(est.estimate);
+    expect(res.finalValue).toBe((done.result as { customerValue: number }).customerValue);
     const after = Number((await t.deps.pool.query(`select count(*)::int as n from public.notifications where audience_type = 'CUSTOMER' and audience_id = $1`, [cid])).rows[0].n);
     expect(after).toBe(before);
-    // The receipt prints at the kiosk.
-    const doc = await ok(t.call('docs.get', agent, { type: 'PAYOUT', id: String(res.tradeInId) }));
-    expect(doc.document).toBeTruthy();
+    // The receipt and the technical report print at the kiosk, with the staff member's name.
+    expect((await ok(t.call('docs.get', agent, { type: 'PAYOUT', id: tradeInId }))).document).toBeTruthy();
+    const ev = await ok(t.call('docs.get', agent, { type: 'EVALUATION', id: tradeInId }));
+    expect((ev.document as { evaluation: { technician: string; photos: number } }).evaluation).toMatchObject({ technician: 'Agent Mall', photos: 2 });
   });
 
   it('only the kiosk admin changes the value, and only with a reason', async () => {
-    const base = { customerId: cid, variantId: 'VAR-000001', conditionAnswers: GOOD_ANSWERS };
-    expect((await t.call('kiosk.completeTradeIn', agent, { ...base, imei: makeImei(), adjustment: 50, adjustmentReason: 'box' }, idemKey())).body.message).toMatch(/Only the kiosk admin/);
-    expect((await t.call('kiosk.completeTradeIn', admin, { ...base, imei: makeImei(), adjustment: 50 }, idemKey())).body.message).toMatch(/reason/);
-    const est = await ok(t.call('public.estimate', null, { variantId: 'VAR-000001', vendorId: 'VND-001', conditionAnswers: GOOD_ANSWERS }));
-    const res = await ok(t.call('kiosk.completeTradeIn', admin, { ...base, imei: makeImei(), adjustment: -100, adjustmentReason: 'Scratched frame' }, idemKey()));
-    expect(res.finalValue).toBe(Number(est.estimate) - 100);
+    const one = await counterTradeIn(agent);
+    await inspectAtCounter(t, agent, one.tradeInId, one.imei);
+    const done = await ok(t.call('kiosk.inspectionDone', agent, { tradeInId: one.tradeInId }, idemKey()));
+    expect((await t.call('kiosk.finishTradeIn', agent, { tradeInId: one.tradeInId, customerAgreed: true, adjustment: 50, adjustmentReason: 'box' }, idemKey())).body.message).toMatch(/Only the kiosk admin/);
+    expect((await t.call('kiosk.finishTradeIn', admin, { tradeInId: one.tradeInId, customerAgreed: true, adjustment: 50 }, idemKey())).body.message).toMatch(/reason/);
+    const res = await ok(t.call('kiosk.finishTradeIn', admin, { tradeInId: one.tradeInId, customerAgreed: true, adjustment: -100, adjustmentReason: 'Scratched frame' }, idemKey()));
+    expect(res.finalValue).toBe((done.result as { customerValue: number }).customerValue - 100);
     const audit = (await t.deps.pool.query(`select count(*)::int as n from public.audit_logs where object_id = $1 and action = 'MANUAL_PRICE_OVERRIDE'`, [res.tradeInId])).rows[0].n;
     expect(audit).toBe(1);
   });

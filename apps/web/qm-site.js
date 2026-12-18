@@ -39,7 +39,7 @@
     cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h.01M18 12h.01"/><circle cx="12" cy="12" r="2.5"/>',
     chev: '<path d="m9 6 6 6-6 6"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
-    pos: '<rect x="5" y="2" width="14" height="20" rx="2.5"/><rect x="8" y="5" width="8" height="5" rx="1"/><path d="M8.5 14h.01M12 14h.01M15.5 14h.01M8.5 17.5h.01M12 17.5h.01M15.5 17.5h.01"/>',
+    pos: '<path d="M3 9 5 3h14l2 6"/><path d="M3 9a3 3 0 0 0 6 0a3 3 0 0 0 6 0a3 3 0 0 0 6 0"/><path d="M9 9l1-6M15 9l-1-6"/><path d="M5 12.5V21M19 12.5V21M3 21h18"/><path d="M9.5 21v-4.5h5V21"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
     check: '<path d="m5 12 5 5 9-10"/>'
@@ -64,7 +64,7 @@
     '.qs-head.scrolled{border-bottom-color:rgba(15,23,42,.08)}',
     '.qs-tools{display:flex;align-items:center;gap:8px;flex:0 0 auto}',
     '.qs-ibtn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;min-width:40px;padding:0 12px;border-radius:12px;border:1px solid #E2E8F0;background:rgba(255,255,255,.7);color:#1F2024;font:inherit;font-weight:600;font-size:14px;cursor:pointer;text-decoration:none;white-space:nowrap;box-sizing:border-box}',
-    '.qs-ibtn:hover{border-color:#B7E9F5;color:#0E7C93}.qs-ibtn.icon{padding:0;width:40px}',
+    '.qs-ibtn.kiosk svg{color:#0E7C93}.qs-ibtn:hover{border-color:#B7E9F5;color:#0E7C93}.qs-ibtn.icon{padding:0;width:40px}',
     '.qs-ibtn:focus-visible{outline:3px solid rgba(22,188,220,.45);outline-offset:2px}',
     '.qs-head .qs-wrap{display:flex;align-items:center;gap:16px;min-height:68px}',
     '.qs-logo{display:flex;align-items:center;gap:9px;cursor:pointer;flex:0 0 auto}',
@@ -178,7 +178,7 @@
     'html[data-theme=dark] .qs-head{background:rgba(14,18,22,.6)}html[data-theme=dark] .qs-head.scrolled{border-bottom-color:rgba(255,255,255,.08)}',
     'html[data-theme=dark] .qs-logo .qm-wordmark{filter:brightness(0) invert(1)}',
     'html[data-theme=dark] .qs-menu button{color:#E9EDF2}html[data-theme=dark] .qs-menu button:hover,html[data-theme=dark] .qs-menu button.on{background:rgba(22,188,220,.14);color:#5FD6EC}',
-    'html[data-theme=dark] .qs-ibtn{background:rgba(23,28,34,.7);border-color:#2B323B;color:#E9EDF2}html[data-theme=dark] .qs-ibtn:hover{border-color:#16BCDC;color:#5FD6EC}',
+    'html[data-theme=dark] .qs-ibtn{background:rgba(23,28,34,.7);border-color:#2B323B;color:#E9EDF2}html[data-theme=dark] .qs-ibtn.kiosk svg{color:#5FD6EC}html[data-theme=dark] .qs-ibtn:hover{border-color:#16BCDC;color:#5FD6EC}',
     'html[data-theme=dark] .btn.secondary{background:#171C22;color:#E9EDF2;border-color:#2B323B}',
     'html[data-theme=dark] .qs .qs-lead,html[data-theme=dark] .qs .qs-sub{color:#AEB8C4}html[data-theme=dark] .qs-banner .qs-lead{color:rgba(255,255,255,.92)}',
     'html[data-theme=dark] .qs-banner{background:radial-gradient(120% 140% at 100% 0%,#1BA9C8 0%,#0B86B0 40%,#0A5C8C 75%,#0A3C66 100%)}',
@@ -262,7 +262,7 @@
     // The kiosk sign-in for staff at the counter (owner request 2026-12-17).
     var kiosk = el('a', 'qs-ibtn kiosk'); kiosk.href = '/kiosk'; kiosk.setAttribute('data-qm', 'site-kiosk');
     kiosk.setAttribute('aria-label', 'Kiosk'); kiosk.title = 'Kiosk sign-in (staff)';
-    kiosk.innerHTML = icon('pos', 20); kiosk.appendChild(el('span', 'lbl', 'Kiosk'));
+    kiosk.innerHTML = icon('pos', 22); kiosk.appendChild(el('span', 'lbl', 'Kiosk'));
     tools.appendChild(kiosk);
     var tb = el('button', 'qs-ibtn icon'); tb.type = 'button'; tb.setAttribute('data-qm', 'site-theme'); tb.onclick = toggleTheme;
     refs.themeBtn = tb; tools.appendChild(tb);
@@ -407,7 +407,12 @@
   }
 
   // Carrefour first, then the others in their own order (owner request 2026-12-17).
+  // Carrefour's logo (supplied by the owner 2026-12-18), served with the site; a logo set in the admin wins.
+  var CARREFOUR_LOGO = '/catalog/carrefour-logo.webp';
   function partnersFirst(vendors) {
+    (vendors || []).forEach(function (v) {
+      if (!v.logoUrl && /carrefour/i.test(v.name || '') && location.protocol === 'https:') v.logoUrl = location.origin + CARREFOUR_LOGO;
+    });
     return (vendors || []).slice().sort(function (a, b) {
       var ca = /carrefour/i.test(a.name || '') ? 0 : 1, cb = /carrefour/i.test(b.name || '') ? 0 : 1;
       return ca - cb;

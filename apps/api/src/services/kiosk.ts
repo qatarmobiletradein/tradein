@@ -11,29 +11,29 @@
  *   kiosk.submitTradeIn    the trade-in, through the SAME create path as the website (createTradeInFor,
  *                          channel KIOSK): same catalogue checks, IMEI rule, quote and states
  *   kiosk.tradeIns         this kiosk's trade-ins of the last 30 days and where each one stands
- *   kiosk.completeTradeIn  the whole trade-in at the counter (owner decision 2026-12-17): the staff member values
- *                          the device with the condition questions, the customer agrees there and then, the device
- *                          is received and the partner receipt is issued. No owner approval and no customer action:
- *                          the walk runs through the SAME states and the SAME functions as every trade-in
- *                          (createTradeInFor, quote, partnerFee, acceptOffer, receiveDevice, issueVoucher).
+ *   The trade-in at the counter (owner decisions 2026-12-17 and 2026-12-18): the customer answers no questions.
+ *   The staff member is the technician AND the receiver: kiosk.submitTradeIn, then the technician's own inspection
+ *   (tech.openInspection / checkImei / saveInspection / uploadPhotos, kiosk trade-ins only), then
+ *   kiosk.inspectionDone     photographs required, the inspection completed by the same completeInspection
+ *   kiosk.finishTradeIn      the customer agrees; submitFinalOffer, no owner approval, acceptOffer, receiveDevice,
+ *                            issueVoucher — the SAME states and functions as every trade-in
+ *   kiosk.cancelTradeIn      the customer does not agree; the device is handed back
  *   kiosk.staff / saveStaff / setStaffPassword   a kiosk admin's own kiosk staff
  */
-import { ACTIONS, CURRENCY, CUSTOMER_STATUS_TEXT, KIOSK_ROLES, ROLES, TRADEIN_CONFIG, type TradeInStatus } from '../../../../packages/domain/src/constants.js';
-import {
-  centsToDecimal, centsToNumber, clampCents, formatMoney, fraction4ToDecimal, microToDecimal, toCents, toCentsOrNull, variance,
-} from '../../../../packages/shared/src/money.js';
-import { fail, forbidden, invalid, notFound } from '../../../../packages/shared/src/errors.js';
-import { deny, requireCanAdministerTarget } from '../../../../packages/auth/src/authz.js';
+import { ACTIONS, CURRENCY, CUSTOMER_STATUS_TEXT, KIOSK_ROLES, ROLES, type TradeInStatus } from '../../../../packages/domain/src/constants.js';
+import { centsToNumber, toCentsOrNull } from '../../../../packages/shared/src/money.js';
+import { fail, forbidden, notFound } from '../../../../packages/shared/src/errors.js';
+import { deny, loadTradeInScoped, requireCanAdministerTarget } from '../../../../packages/auth/src/authz.js';
 import { formatPhone, maskEmail, maskPhone, normalizeEmail, normalizePhone, statusLabel, trim } from '../../../../packages/shared/src/text.js';
 import { fmtDateTime } from '../../../../packages/shared/src/time.js';
 import type { Ctx } from '../context.js';
 import { audit } from '../lib/audit.js';
 import { nextId } from '../lib/ids.js';
-import { loadGradeLadder, partnerFee, quote } from '../lib/rules.js';
-import { acceptOffer, createTradeInFor, receiveDevice, reloadTradeIn, transition, type CreateTradeInParams } from './tradeins.js';
+import { acceptOffer, cancelTradeIn, createTradeInFor, receiveDevice, reloadTradeIn, transition, type CreateTradeInParams } from './tradeins.js';
+import { completeInspection, submitFinalOffer } from './inspections.js';
 import { listStaff, saveStaffByMode } from './people.js';
 import { adminSetStaffPassword } from './staff-auth.js';
-import { deviceLabel } from './views.js';
+import { deviceLabel, type TradeInRow } from './views.js';
 
 const now = (): Date => new Date();
 
@@ -102,16 +102,16 @@ export async function registerCustomer(ctx: Ctx, p: { fullName?: string; phone?:
   return { ok: true, customer: { customerId: id, name, phone: formatPhone(phone), email: email ? maskEmail(email) : '' } };
 }
 
-export async function submitTradeIn(ctx: Ctx, p: Omit<CreateTradeInParams, 'vendorId' | 'branchId'> & { customerId?: string; vendorId?: string; branchId?: string }) {
+export async function submitTradeIn(ctx: Ctx, p: Omit<CreateTradeInParams, 'vendorId' | 'branchId' | 'conditionAnswers'> & { customerId?: string; vendorId?: string; branchId?: string }) {
   const k = kioskOf(ctx);
   const customerId = trim(p.customerId);
   if (!customerId) throw fail('Find or register the customer first.');
   const device: CreateTradeInParams = {
     vendorId: k.vendorId, branchId: k.branchId, variantId: p.variantId, colorId: p.colorId, imei: p.imei,
-    serialNumber: p.serialNumber, conditionAnswers: p.conditionAnswers, notes: p.notes,
+    serialNumber: p.serialNumber, notes: p.notes,
   };
-  return createTradeInFor(ctx, customerId, device,
-    { channel: 'KIOSK', staffId: ctx.p.principalId });
+  // The customer answers no questions: the staff member inspects the device at the counter (owner decision 2026-12-18).
+  return createTradeInFor(ctx, customerId, device, { channel: 'KIOSK', staffId: ctx.p.principalId, inspectAtCounter: true });
 }
 
 export async function kioskTradeIns(ctx: Ctx) {
@@ -136,84 +136,83 @@ export async function kioskTradeIns(ctx: Ctx) {
   };
 }
 
-/* ---------------------------------------------------------------- the whole trade-in at the counter */
+/* ---------------------------------------------------------------- the trade-in at the counter */
 
-export async function completeTradeIn(ctx: Ctx, p: Omit<CreateTradeInParams, 'vendorId' | 'branchId'> & {
-  customerId?: string; vendorId?: string; branchId?: string; adjustment?: unknown; adjustmentReason?: string; payoutMethod?: string;
-}) {
-  kioskOf(ctx);
-  // 1. The trade-in, exactly as the website creates it (catalogue, IMEI rule, the questionnaire's grade and value).
-  const created = await submitTradeIn(ctx, p);
-  let t = await reloadTradeIn(ctx, created.tradeInId);
+/** At least this many photographs before the device is received: the staff member is the technician and the receiver. */
+export const KIOSK_MIN_PHOTOS = 2;
 
-  // 2. The value: the questionnaire's grade, priced by the same quote path as every offer.
-  const ladder = await loadGradeLadder(ctx.db);
-  const grade = ladder.find((g) => g.code === t.estimated_grade);
-  if (!grade) throw fail('The grade ladder is not configured.');
-  const priced = await quote(ctx.db, t.variant_id, grade.code, t.vendor_id, now(), ladder);
-  if (!priced.ok) throw fail(priced.message);
-
-  // A kiosk admin may adjust the value, with a reason (owner decision 2026-12-17); a kiosk agent may not.
-  let adjustment = 0; let adjustmentReason = '';
-  const rawAdj = p.adjustment;
-  if (rawAdj !== undefined && rawAdj !== '' && rawAdj !== null && Number(rawAdj) !== 0) {
-    if (ctx.p.role !== ROLES.KIOSK_ADMIN) {
-      deny(ctx, 'kiosk.adjustment', t.id);
-      throw fail('Only the kiosk admin can change the value.');
-    }
-    try { adjustment = toCents(rawAdj); } catch { throw invalid('Enter the adjustment as an amount, for example -50 or 25.'); }
-    adjustmentReason = trim(p.adjustmentReason);
-    if (!adjustmentReason) throw fail('Give a reason for changing the value.');
+async function kioskTradeIn(ctx: Ctx, tradeInId: string): Promise<TradeInRow> {
+  const k = kioskOf(ctx);
+  const t = await loadTradeInScoped<TradeInRow>(ctx, tradeInId, { lock: true });
+  if ((t as TradeInRow & { channel?: string }).channel !== 'KIOSK' || t.branch_id !== k.branchId) {
+    deny(ctx, 'kiosk.tradein', tradeInId);
+    throw notFound('Trade-in not found.');
   }
-  const finalCents = clampCents(priced.q.valueCents + adjustment);
-  if (finalCents === 0 && !TRADEIN_CONFIG.ALLOW_ZERO_VALUE) throw fail('This device values to zero and cannot be accepted.');
-  const fee = await partnerFee(ctx.db, t.vendor_id, finalCents, t.product_id, now());
-  const v = variance(toCentsOrNull(t.estimated_value) ?? 0, finalCents);
+  return t;
+}
+
+async function photoCount(ctx: Ctx, inspectionId: string | null): Promise<number> {
+  if (!inspectionId) return 0;
+  return (await ctx.db.query<{ n: number }>('select count(*)::int as n from public.inspection_photos where inspection_id = $1', [inspectionId])).rows[0]?.n ?? 0;
+}
+
+/**
+ * kiosk.inspectionDone: the staff member finished the checks (the technician's screen and the technician's rules).
+ * Photographs are required here: nobody else will see the device before it is received.
+ */
+export async function inspectionDone(ctx: Ctx, p: { tradeInId: string }) {
+  const t = await kioskTradeIn(ctx, p.tradeInId);
+  if (await photoCount(ctx, t.inspection_id) < KIOSK_MIN_PHOTOS) {
+    throw fail(`Take at least ${KIOSK_MIN_PHOTOS} photographs of the device (front and back) before you finish.`);
+  }
+  const done = await completeInspection(ctx, { tradeInId: t.id });
+  const r = (done as { result: { blocked: boolean; blockedReason?: string; priced: boolean; customerValue: number | null; gradeCode: string; gradeName: string; score: unknown; faults: unknown[] } }).result;
+  return {
+    ok: true, tradeInId: t.id, inspectedBy: ctx.p.name, result: r, device: deviceLabel(t), photos: await photoCount(ctx, t.inspection_id),
+    value: r.customerValue, currency: CURRENCY, grade: r.gradeCode, gradeName: r.gradeName,
+    message: r.blocked ? `This device cannot be accepted: ${r.blockedReason}` : 'Inspection finished. Show the customer the value.',
+  };
+}
+
+/**
+ * kiosk.finishTradeIn: the customer agrees at the counter. The value is the inspection's, priced by the same
+ * submitFinalOffer as every trade-in (the kiosk admin may change it, with a reason). No owner approval (owner decision
+ * 2026-12-17): the walk runs through the SAME states and functions as every trade-in, then the device is received and
+ * the partner receipt is issued.
+ */
+export async function finishTradeIn(ctx: Ctx, p: { tradeInId: string; adjustment?: unknown; adjustmentReason?: string; payoutMethod?: string; customerAgreed?: boolean }) {
+  let t = await kioskTradeIn(ctx, p.tradeInId);
+  if (p.customerAgreed !== true) throw fail('Confirm that the customer agrees to the value.');
+  if (t.status !== 'INSPECTION_COMPLETED') throw fail('Finish the inspection first.');
+  if (await photoCount(ctx, t.inspection_id) < KIOSK_MIN_PHOTOS) throw fail(`Take at least ${KIOSK_MIN_PHOTOS} photographs of the device first.`);
   const staff = `${ctx.p.name} (${ctx.p.principalId})`;
 
-  // 3. The same states as every trade-in, walked at the counter by the staff member.
-  t = await transition(ctx, t, 'INSPECTION_IN_PROGRESS', { technician: ctx.p.name }, ACTIONS.INSPECTION_STARTED, { kiosk: true, by: staff });
-  t = await transition(ctx, t, 'INSPECTION_COMPLETED', { condition_score: t.estimated_score ?? null }, ACTIONS.GRADE_COMPUTED,
-    { kiosk: true, note: 'Checked at the kiosk counter with the condition questions.' });
-  t = await transition(ctx, t, 'AWAITING_OWNER_APPROVAL', {
-    grade_code: grade.code, grade_percentage_snapshot: fraction4ToDecimal(priced.q.gradePercentageBp),
-    base_price_snapshot: centsToDecimal(priced.q.basePriceCents), price_effective_date: priced.q.priceEffectiveDate,
-    pricing_source: priced.q.source, pricing_rule_id: priced.q.priceId, calculated_grade_value: centsToDecimal(priced.q.valueCents),
-    manual_adjustment: centsToDecimal(adjustment), manual_adjustment_reason: adjustmentReason || null,
-    manual_adjustment_by: adjustment ? ctx.p.principalId : null,
-    final_customer_value: centsToDecimal(finalCents), price_variance: centsToDecimal(v.amount), price_variance_pct: v.percent,
-    commission_rule_id: fee.commissionRuleId || null, commission_type_snapshot: fee.commissionType,
-    commission_rate_snapshot: microToDecimal(fee.commissionRateMicro), commission_value: centsToDecimal(fee.commissionCents),
-    total_settlement: centsToDecimal(fee.totalSettlementCents), currency: CURRENCY,
-  }, ACTIONS.OFFER_SUBMITTED, {
-    kiosk: true, grade: grade.code, basePrice: centsToNumber(priced.q.basePriceCents), gradeValue: centsToNumber(priced.q.valueCents),
-    adjustment: centsToNumber(adjustment), finalValue: centsToNumber(finalCents), commission: centsToNumber(fee.commissionCents),
-  });
-  if (adjustment !== 0) {
-    await audit(ctx, ACTIONS.MANUAL_OVERRIDE, 'TRADEIN', t.id, {
-      oldValue: centsToNumber(priced.q.valueCents), newValue: centsToNumber(finalCents), vendorId: t.vendor_id, branchId: t.branch_id,
-      details: { reason: adjustmentReason, kiosk: true },
-    });
-  }
+  const offer = await submitFinalOffer(ctx, t.id, { manualAdjustment: p.adjustment, manualAdjustmentReason: p.adjustmentReason }, { kiosk: true });
+  t = await reloadTradeIn(ctx, t.id);
   t = await transition(ctx, t, 'FINAL_OFFER_READY', {
     owner_approved_by: staff, owner_approved_at: now(),
-    owner_decision_note: 'Kiosk trade-in: completed at the kiosk, no owner approval needed (owner decision 2026-12-17).',
-  }, ACTIONS.OWNER_APPROVED, { kiosk: true, finalValue: centsToNumber(finalCents), approvedBy: staff });
+    owner_decision_note: 'Kiosk trade-in: inspected and completed at the kiosk, no owner approval needed (owner decision 2026-12-17).',
+  }, ACTIONS.OWNER_APPROVED, { kiosk: true, finalValue: offer.finalValue, approvedBy: staff });
 
-  // 4. The customer agrees at the counter, the device is received, and the partner receipt is issued.
   await acceptOffer(ctx, { tradeInId: t.id, termsAccepted: true, payoutMethod: p.payoutMethod });
-  await receiveDevice(ctx, { tradeInId: t.id, notes: 'Received at the kiosk.' });
+  await receiveDevice(ctx, { tradeInId: t.id, notes: `Inspected and received at the kiosk by ${ctx.p.name}.` });
   const { issueVoucher } = await import('./vouchers.js');
   const issued = await issueVoucher(ctx, { tradeInId: t.id, payoutMethod: p.payoutMethod }) as { voucherNumber?: string };
   await audit(ctx, ACTIONS.KIOSK_TRADEIN_COMPLETED, 'TRADEIN', t.id, {
-    newValue: centsToNumber(finalCents), vendorId: t.vendor_id, branchId: t.branch_id,
-    details: { customerId: t.customer_id, by: staff, adjusted: adjustment !== 0 },
+    newValue: offer.finalValue, vendorId: t.vendor_id, branchId: t.branch_id,
+    details: { customerId: t.customer_id, by: staff, inspectedBy: ctx.p.name, adjusted: !!p.adjustment && Number(p.adjustment) !== 0 },
   });
   return {
-    ok: true, tradeInId: t.id, device: deviceLabel(t), grade: grade.code, gradeName: grade.name,
-    finalValue: centsToNumber(finalCents), currency: CURRENCY, reference: issued.voucherNumber ?? '',
-    message: `Trade-in complete: ${formatMoney(finalCents)} ${CURRENCY}. Give the customer the printed receipt for the partner's counter.`,
+    ok: true, tradeInId: t.id, device: deviceLabel(t), grade: offer.grade, gradeName: offer.gradeName,
+    finalValue: offer.finalValue, currency: CURRENCY, reference: issued.voucherNumber ?? '', inspectedBy: ctx.p.name,
+    message: `Trade-in complete: ${offer.finalValue} ${CURRENCY}. Print the technical report and the receipt for the customer.`,
   };
+}
+
+/** kiosk.cancelTradeIn: the customer does not agree (or the device cannot be accepted); the device goes back to them. */
+export async function cancelAtCounter(ctx: Ctx, p: { tradeInId: string; reason?: string }) {
+  const t = await kioskTradeIn(ctx, p.tradeInId);
+  return cancelTradeIn(ctx, { tradeInId: t.id, reason: trim(p.reason) || 'The customer did not agree to the value at the kiosk. The device was handed back.' });
 }
 
 /* ---------------------------------------------------------------- a kiosk admin's own staff */

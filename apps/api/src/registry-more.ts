@@ -271,16 +271,19 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
   'kiosk.context': { roles: KIOSK, schema: empty, readOnly: true, run: (ctx) => kiosk.kioskContext(ctx) },
   'kiosk.findCustomer': { roles: KIOSK, schema: loose({ phone: text(32) }), run: (ctx, p) => kiosk.findCustomer(ctx, p) },
   'kiosk.registerCustomer': { roles: KIOSK, schema: loose({ fullName: text(120), phone: text(32), email: optText(200) }), idem: ['phone'], run: (ctx, p) => kiosk.registerCustomer(ctx, p) },
+  // The customer answers no questions: the staff member inspects at the counter (owner decision 2026-12-18).
   'kiosk.submitTradeIn': {
-    roles: KIOSK, schema: S.submitTradeIn.partial({ vendorId: true, branchId: true }).extend({ customerId: id }), idem: ['imei'],
+    roles: KIOSK, schema: S.submitTradeIn.omit({ conditionAnswers: true }).partial({ vendorId: true, branchId: true }).extend({ customerId: id }), idem: ['imei'],
     run: (ctx, p) => kiosk.submitTradeIn(ctx, p),
   },
-  // The whole trade-in at the counter, no owner approval (owner decision 2026-12-17).
-  'kiosk.completeTradeIn': {
-    roles: KIOSK, idem: ['imei'],
-    schema: S.submitTradeIn.partial({ vendorId: true, branchId: true }).extend({ customerId: id, adjustment: money.optional(), adjustmentReason: optText(500), payoutMethod: optText(30) }),
-    run: (ctx, p) => kiosk.completeTradeIn(ctx, p),
+  'kiosk.inspectionDone': { roles: KIOSK, schema: S.tradeInId, idem: ['tradeInId'], run: (ctx, p) => kiosk.inspectionDone(ctx, p) },
+  // The customer agrees at the counter; no owner approval (owner decision 2026-12-17).
+  'kiosk.finishTradeIn': {
+    roles: KIOSK, idem: ['tradeInId'],
+    schema: loose({ tradeInId: id, adjustment: money.optional(), adjustmentReason: optText(500), payoutMethod: optText(30), customerAgreed: z.boolean().optional() }),
+    run: (ctx, p) => kiosk.finishTradeIn(ctx, p),
   },
+  'kiosk.cancelTradeIn': { roles: KIOSK, schema: loose({ tradeInId: id, reason: optText(500) }), idem: ['tradeInId'], run: (ctx, p) => kiosk.cancelAtCounter(ctx, p) },
   'kiosk.tradeIns': { roles: KIOSK, schema: empty, readOnly: true, run: (ctx) => kiosk.kioskTradeIns(ctx) },
   // A kiosk admin's own kiosk staff.
   'kiosk.staff': { roles: [R.KIOSK_ADMIN], schema: empty, readOnly: true, run: (ctx) => kiosk.kioskStaff(ctx) },

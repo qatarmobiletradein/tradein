@@ -2,9 +2,10 @@
  * The kiosk (Kiosk Management System, phase 1, 2026-12-17), against a throwaway local API:
  *   - /kiosk shows the kiosk sign-in (staff only: no website, no way to customer sign-in);
  *   - the kiosk admin signs in with a username and a password and lands on the kiosk home (three services);
- *   - Trade-in: register the walk-in customer by mobile number, walk the website's screens (shop and branch are
- *     skipped: the kiosk is the place), confirm with the customer at the counter (the admin lowers the value with a
- *     reason); the device is received, the receipt opens for printing, no owner approval;
+ *   - Trade-in: register the walk-in customer by mobile number, enter the device (no customer questions, no shop or
+ *     branch), inspect it on the technician's screen with the staff member's name (photographs required), the
+ *     customer approves at the counter (the admin lowers the value with a reason); the device is received, the
+ *     technical report and the receipt open for printing, no owner approval;
  *   - Kiosk staff: the admin adds a kiosk agent and sets the password; the agent signs in and has no staff screen;
  *   - the home list shows it; every width from a phone to a desktop has no sideways scroll; sign-out returns to
  *     the kiosk sign-in.
@@ -88,20 +89,21 @@ async function main() {
     await p.locator('[data-qm="kiosk-register"]').click();
     await p.locator('#flow').waitFor({ timeout: 10_000 });
 
-    let reviewed = false; let sawShop = false;
-    for (let i = 0; i < 50 && !reviewed; i++) {
+    // The device screens only (no customer questions, no estimate, no shop or branch), then "Start inspection".
+    let ready = false; let sawShop = false; let sawQuestions = false;
+    for (let i = 0; i < 50 && !ready; i++) {
       await p.waitForTimeout(250);
       const s = await p.evaluate(`(() => {
         const f = document.querySelector('#flow');
         const h = (f.querySelector('h2, .cx-h, h1') || {}).textContent || '';
-        const btns = [...f.querySelectorAll('button')].map(b => b.textContent.trim());
-        return { h, review: btns.includes('Confirm trade-in'), imei: !!f.querySelector('input.imei-input'),
+        return { h, ready: !!document.querySelector('[data-qm=kiosk-start]'), imei: !!f.querySelector('input.imei-input'),
           choices: f.querySelectorAll('.cx-choice, .cx-pills button, .cx-tile').length,
           on: f.querySelectorAll('.cx-choice.on, .cx-pills button.on, .cx-tile.on, .cx-pills button[aria-pressed=true]').length,
           cont: (() => { const c = [...f.querySelectorAll('.cx-cta:not(.back)')].find(b => !b.disabled && /Continue|See|Next|Get/i.test(b.textContent)); return c ? c.textContent.trim() : ''; })() };
-      })()`) as { h: string; review: boolean; imei: boolean; choices: number; on: number; cont: string };
+      })()`) as { h: string; ready: boolean; imei: boolean; choices: number; on: number; cont: string };
       if (/which shop|branch\?/i.test(s.h)) sawShop = true;
-      if (s.review) { reviewed = true; break; }
+      if (/condition|scratch|screen|battery/i.test(s.h)) sawQuestions = true;
+      if (s.ready) { ready = true; break; }
       if (s.imei && !s.cont) {
         const manual = p.locator('#flow .qm-imei-choice button').first();
         if (await manual.isVisible()) await manual.click();
@@ -114,24 +116,52 @@ async function main() {
       }
       if (s.cont) await p.locator('#flow .cx-cta:not(.back)', { hasText: s.cont }).first().click();
     }
-    check(reviewed, 'the agent reaches the review screen for the customer');
-    check(!sawShop, 'the shop and branch steps are skipped (the kiosk is the place)');
-    check(calls.includes('public.estimate') && !calls.includes('customer.estimate'), 'the estimate is the website\'s figure (public.estimate)');
-    await p.screenshot({ path: `${OUT}/review.png`, fullPage: true });
+    check(ready, 'the staff member enters the device and reaches "Start inspection"');
+    check(!sawShop && !sawQuestions, 'no shop, branch or customer questions at the kiosk');
+    check(!calls.includes('public.estimate') && !calls.includes('customer.estimate'), 'no estimate before the inspection');
+    await p.screenshot({ path: `${OUT}/start.png`, fullPage: true });
 
-    await p.getByRole('button', { name: 'Confirm trade-in' }).click();
-    await p.locator('[data-qm="kiosk-adjust"]').waitFor({ timeout: 10_000 });
-    await p.screenshot({ path: `${OUT}/confirm.png` });
+    // The technician's inspection screen, with the staff member's name; the IMEI typed from the device is confirmed.
+    await p.locator('[data-qm="kiosk-start"] .cx-cta:not(.back), [data-qm="kiosk-start"] .btn:not(.back)').first().click();
+    await p.locator('[data-qm="kiosk-inspection"] .answer').first().waitFor({ timeout: 15_000 });
+    check(await p.getByText('Inspected by Kiosk Admin').count() > 0, 'the inspection shows the staff member\'s name');
+    await p.waitForTimeout(500);
+    const imeiOk = (await t.deps.pool.query(`select i.imei_match from public.inspections i join public.trade_ins t on t.id = i.trade_in_id join public.customers c on c.id = t.customer_id where c.phone like '%55000888'`)).rows[0]?.imei_match;
+    check(imeiOk === true, 'the IMEI typed from the device is confirmed on the inspection');
+    await p.evaluate(`[...document.querySelectorAll('#content .answer')].forEach((r) => { const b = r.querySelector('.seg button'); if (b) b.click(); })`);
+    const bat = p.locator('#content .answer input[type=number]').first();
+    if (await bat.count()) { await bat.fill('95'); await bat.dispatchEvent('change'); }
+    await p.screenshot({ path: `${OUT}/inspection.png`, fullPage: true });
+    // Finishing without photographs is refused: the staff member is also the receiver.
+    await p.waitForTimeout(1200);
+    await p.getByRole('button', { name: 'Review and complete' }).click();
+    await p.getByRole('button', { name: 'Finish inspection' }).click();
+    await p.locator('.toast, .notice.danger', { hasText: 'photographs' } as never).first().waitFor({ timeout: 10_000 });
+    check(true, 'finishing without photographs is refused');
+    const PNG1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    await p.locator('#content input[type=file]').first().setInputFiles([0, 1].map((n) => ({ name: `p${n}.png`, mimeType: 'image/png', buffer: PNG1 })));
+    await p.waitForTimeout(2000);
+    const photos = (await t.deps.pool.query(`select count(*)::int as n from public.inspection_photos ph join public.trade_ins t on t.inspection_id = ph.inspection_id join public.customers c on c.id = t.customer_id where c.phone like '%55000888'`)).rows[0].n;
+    check(photos >= 2, `the photographs are uploaded (${photos})`);
+    await p.getByRole('button', { name: 'Review and complete' }).click();
+    await p.getByRole('button', { name: 'Finish inspection' }).click();
+
+    // The customer's approval at the counter (the admin lowers the value with a reason).
+    await p.locator('[data-qm="kiosk-approval"] [data-qm="kiosk-adjust"]').waitFor({ timeout: 15_000 });
+    check(await p.getByText('Kiosk Admin', { exact: true }).count() > 0, 'the approval shows who inspected');
+    await p.screenshot({ path: `${OUT}/approval.png`, fullPage: true });
     await p.locator('[data-qm="kiosk-adjust"]').fill('-100');
     await p.locator('[data-qm="kiosk-adjust-reason"]').fill('Scratched frame');
-    await p.getByRole('button', { name: 'Customer agrees · receive device' }).click();
+    await p.locator('[data-qm="kiosk-agree"]').click();
     await p.locator('#qmdoc-overlay').waitFor({ timeout: 15_000 });
-    check(true, 'the receipt opens for printing');
+    const pages = await p.evaluate(`document.querySelectorAll('#qmdoc-overlay .qmdoc, #qmdoc-overlay .qd-page, #qmdoc-overlay article').length`) as number;
+    check(true, `the technical report and the receipt open for printing (${pages})`);
     await p.screenshot({ path: `${OUT}/receipt.png` });
     await p.keyboard.press('Escape');
     if (await p.locator('#qmdoc-overlay').count()) await p.evaluate('window.QMDocs && window.QMDocs.close()');
     await p.locator('[data-qm="kiosk-again"]').waitFor({ timeout: 10_000 });
-    check(calls.includes('kiosk.completeTradeIn') && !calls.includes('customer.submitTradeIn'), 'completed through kiosk.completeTradeIn');
+    check(['kiosk.submitTradeIn', 'tech.openInspection', 'kiosk.inspectionDone', 'kiosk.finishTradeIn'].every((c) => calls.includes(c)) && !calls.includes('tech.submitOffer'),
+      'submit → inspection → inspectionDone → finishTradeIn; nothing to an owner');
     const row = (await t.deps.pool.query(`select t.channel, t.branch_id, t.created_by_staff, t.device_received, t.status, t.manual_adjustment::text as adj,
       t.owner_approved_at is not null as approved from public.trade_ins t join public.customers c on c.id = t.customer_id where c.phone like '%55000888'`)).rows;
     check(row.length === 1 && row[0].channel === 'KIOSK' && row[0].branch_id === 'BR-0001' && row[0].created_by_staff === agentId

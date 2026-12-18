@@ -8,7 +8,8 @@
  * routes/auth.ts and routes/public.ts because they run without a principal.
  */
 import { z } from 'zod';
-import { ADMIN_ONLY, ANY_STAFF, ROLES, TECH_ANY, VENDOR_ANY, VENDOR_MGMT } from '../../../packages/domain/src/constants.js';
+import { ADMIN_ONLY, ANY_STAFF, KIOSK_ROLES, ROLES, TECH_ANY, VENDOR_ANY, VENDOR_MGMT } from '../../../packages/domain/src/constants.js';
+const TECH_AND_KIOSK = [...TECH_ANY, ...KIOSK_ROLES];
 import { S, empty } from '../../../packages/validation/src/index.js';
 import type { ActionDef } from './runner.js';
 import * as tradeins from './services/tradeins.js';
@@ -39,16 +40,16 @@ export const REGISTRY: Record<string, ActionDef> = {
   'customer.declineOffer': { roles: CUSTOMER, schema: S.decline, idem: ['tradeInId'], run: (ctx, p) => tradeins.declineOffer(ctx, p) },
   'customer.voucher': { roles: CUSTOMER, schema: S.tradeInId, readOnly: true, run: (ctx, p) => tradeins.customerVoucher(ctx, p) },
 
-  /* ---- technician ------------------------------------------------------ */
+  /* ---- technician (kiosk staff inspect at their own counter: owner decision 2026-12-18) ---- */
   'tech.queues': { roles: TECH_ANY, schema: empty, readOnly: true, run: (ctx) => tradeins.technicianQueues(ctx) },
-  'tech.openInspection': { roles: TECH_ANY, schema: S.tradeInId, run: (ctx, p) => insp.openInspection(ctx, p) },
-  'tech.saveInspection': { roles: TECH_ANY, schema: S.saveInspection, run: (ctx, p) => insp.saveInspection(ctx, p) },
-  'tech.summary': { roles: TECH_ANY, schema: S.tradeInId, readOnly: true, run: (ctx, p) => insp.inspectionSummary(ctx, p) },
+  'tech.openInspection': { roles: TECH_AND_KIOSK, schema: S.tradeInId, run: (ctx, p) => insp.openInspection(ctx, p) },
+  'tech.saveInspection': { roles: TECH_AND_KIOSK, schema: S.saveInspection, run: (ctx, p) => insp.saveInspection(ctx, p) },
+  'tech.summary': { roles: TECH_AND_KIOSK, schema: S.tradeInId, readOnly: true, run: (ctx, p) => insp.inspectionSummary(ctx, p) },
   'tech.complete': { roles: TECH_ANY, schema: S.tradeInId, idem: ['tradeInId'], run: (ctx, p) => insp.completeInspection(ctx, p) },
-  'tech.checkImei': { roles: TECH_ANY, schema: S.checkImei, run: (ctx, p) => insp.checkImei(ctx, p) },
-  'tech.uploadPhotos': { roles: TECH_ANY, schema: S.uploadPhotos, run: (ctx, p) => insp.uploadPhotos(ctx, p) },
-  'tech.viewPhoto': { roles: TECH_ANY, schema: S.viewPhoto, readOnly: true, run: (ctx, p) => insp.viewPhoto(ctx, p) },
-  'tech.previewOffer': { roles: TECH_ANY, schema: S.tradeInId, readOnly: true, run: (ctx, p) => insp.previewOffer(ctx, p) },
+  'tech.checkImei': { roles: TECH_AND_KIOSK, schema: S.checkImei, run: (ctx, p) => insp.checkImei(ctx, p) },
+  'tech.uploadPhotos': { roles: TECH_AND_KIOSK, schema: S.uploadPhotos, run: (ctx, p) => insp.uploadPhotos(ctx, p) },
+  'tech.viewPhoto': { roles: TECH_AND_KIOSK, schema: S.viewPhoto, readOnly: true, run: (ctx, p) => insp.viewPhoto(ctx, p) },
+  'tech.previewOffer': { roles: TECH_AND_KIOSK, schema: S.tradeInId, readOnly: true, run: (ctx, p) => insp.previewOffer(ctx, p) },
   'tech.submitOffer': { roles: TECH_ANY, schema: S.tradeInId, idem: ['tradeInId'], run: (ctx, p) => insp.techSubmitOffer(ctx, p) },
   'tech.receiveDevice': { roles: TECH_ANY, schema: S.receive, idem: ['tradeInId'], run: (ctx, p) => tradeins.receiveDevice(ctx, p) },
   'tech.returnDevice': { roles: TECH_ANY, schema: S.returnDevice, idem: ['tradeInId', 'stage'], run: (ctx, p) => tradeins.returnDevice(ctx, p) },

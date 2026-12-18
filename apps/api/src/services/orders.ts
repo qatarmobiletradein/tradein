@@ -365,7 +365,7 @@ async function evaluationData(ctx: Ctx, t: Joined) {
 
 async function orderDocument(ctx: Ctx, t: Joined) {
   const token = await ensureVerifyToken(ctx, t);
-  const v = orderView(ctx, t);
+  const v = { ...orderView(ctx, t), imei: t.imei ?? '' }; // the full IMEI on the printed order (owner request 2026-12-18)
   const ev = await evaluationData(ctx, t);
   return {
     type: 'ORDER', ...v, verifyToken: token, verifyPath: `/?verify=${token}`, gradeName: ev?.gradeName ?? '',
@@ -393,7 +393,8 @@ async function payoutDocument(ctx: Ctx, t: Joined, forCustomer: boolean) {
     method: v.payout_method, methodLabel: info.label, methodLabelAr: info.labelAr, number: v.voucher_number, tradeInId: t.id,
     amount: m(v.customer_value), currency: v.currency?.trim() || CURRENCY, customerName: t.customer_name ?? '',
     customerMobile: formatPhone(v.customer_mobile ?? t.customer_phone), vendor: vendor?.name ?? '', vendorCode: vendor?.code ?? '',
-    branch: branch?.name ?? '', branchAddress: branch?.address ?? '', device: deviceLabel(t), identifierLabel: (t as { identifier_type?: string | null }).identifier_type === 'SERIAL' ? 'Serial number' : 'IMEI', imei: forCustomer ? maskImei(t.imei) : (seesFullImei(ctx) ? (t.imei ?? '') : maskImei(t.imei)),
+    branch: branch?.name ?? '', branchAddress: branch?.address ?? '', device: deviceLabel(t), identifierLabel: (t as { identifier_type?: string | null }).identifier_type === 'SERIAL' ? 'Serial number' : 'IMEI', // The full IMEI on every printed document: it identifies the device (owner request 2026-12-18).
+    imei: t.imei ?? '',
     issuedDate: fmtDateTime(v.issued_at), issuedDay: fmtDate(v.issued_at), issuedBy: v.issued_by_name ?? '', employeeId: v.issued_by ?? '',
     externalReference: v.external_reference ?? '', remarks: forCustomer ? '' : (v.remarks ?? ''), status: v.status,
     verification: v.issuance_verification, verificationLabel: VERIFICATION_LABEL[v.issuance_verification as keyof typeof VERIFICATION_LABEL] ?? '',
@@ -512,7 +513,7 @@ export async function getDocument(ctx: Ctx, p: { type: string; id?: string; vend
   if (type === 'EVALUATION') {
     const ev = await evaluationData(ctx, t);
     if (!ev) throw fail('This trade-in has not been evaluated yet.');
-    return { ok: true, document: { type: 'EVALUATION', ...orderView(ctx, t), evaluation: ev } };
+    return { ok: true, document: { type: 'EVALUATION', ...orderView(ctx, t), imei: t.imei ?? '', evaluation: ev } };
   }
   if (type === 'PAYOUT') return { ok: true, document: await payoutDocument(ctx, t, false) };
   throw fail('Unknown document type.');
