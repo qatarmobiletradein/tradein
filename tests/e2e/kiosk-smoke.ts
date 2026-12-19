@@ -175,18 +175,28 @@ async function main() {
       writeFileSync(`${OUT}/${name}.pdf`, pdf);
       return (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
     };
+    // The same documents on the 80 mm thermal printer: one continuous strip.
+    const docThermal = async (name: string) => {
+      await p.locator('[data-qm="doc-thermal"]').click();
+      await p.waitForTimeout(300);
+      const html = await p.evaluate(`'<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + document.getElementById('qmdoc-css').textContent.split('@page{size:A4;margin:0}').join('') +
+        '@page{size:80mm auto;margin:0}html,body{margin:0;background:#fff;width:80mm}.qmdoc-page.thermal{box-shadow:none;margin:0}</style></head><body>' +
+        Array.prototype.map.call(document.querySelectorAll('#qmdoc-overlay .qmdoc-page.thermal'), function (x) { return x.outerHTML; }).join('') + '</body></html>'`) as string;
+      dumps.push({ name: `${name}-thermal`, html });
+      await p.locator('[data-qm="doc-thermal"]').click();
+    };
     // The technical report and the receipt print separately (owner request 2026-12-19), and the acknowledgement to sign.
     await p.locator('[data-qm="kiosk-print-receipt"]').waitFor({ timeout: 15_000 });
     await p.locator('[data-qm="kiosk-print-receipt"]').click();
     await p.locator('#qmdoc-overlay').waitFor({ timeout: 15_000 });
     check(true, 'the receipt opens for printing on its own');
     await p.screenshot({ path: `${OUT}/receipt.png` });
-    { const n = await docPdf('tradein-receipt'); check(n === 2, `print the trade-in receipt: ${n} A4 page(s)`); }
+    { const n = await docPdf('tradein-receipt'); check(n === 2, `print the trade-in receipt: ${n} A4 page(s)`); await docThermal('tradein-receipt'); }
     await p.keyboard.press('Escape');
     await p.locator('[data-qm="kiosk-print-report"]').click();
     await p.locator('#qmdoc-overlay').waitFor({ timeout: 15_000 });
     check(true, 'the technical report opens for printing on its own');
-    { const n = await docPdf('tradein-report'); check(n === 2, `print the technical report: ${n} A4 page(s)`); }
+    { const n = await docPdf('tradein-report'); check(n === 2, `print the technical report: ${n} A4 page(s)`); await docThermal('tradein-report'); }
     await p.keyboard.press('Escape');
     if (await p.locator('#qmdoc-overlay').count()) await p.evaluate('window.QMDocs && window.QMDocs.close()');
     await p.locator('[data-qm="kiosk-again"]').waitFor({ timeout: 10_000 });
@@ -294,7 +304,7 @@ async function main() {
     await p.locator('[data-qm="repair-pay-ref"]').fill('POS-1001');
     await p.getByRole('button', { name: 'Paid · hand over the device' }).click();
     await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
-    await p.screenshot({ path: `${OUT}/invoice-print.png` }); await dump(p, 'kiosk-print-order', 'repair-receipt');
+    await p.screenshot({ path: `${OUT}/invoice-print.png` }); await dump(p, 'kiosk-print-order', 'repair-receipt'); await p.locator('[data-qm="print-thermal"]').click(); await dump(p, 'kiosk-print-order', 'repair-receipt-thermal');
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
     const job = (await t.deps.pool.query(`select status, total::text as total, payment_method, payment_reference from public.kiosk_orders where service = 'REPAIR'`)).rows;
     const part = (await t.deps.pool.query(`select l.quantity from public.kiosk_stock_levels l join public.kiosk_stock_items s on s.id = l.stock_item_id where s.name = 'iPhone 13 screen'`)).rows[0];
@@ -333,7 +343,7 @@ async function main() {
       await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
       const rt = (await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('body').textContent()) ?? '';
       check(/Service Receipt/.test(rt) && /Paid at the Carrefour POS/.test(rt), `protection ${replacement ? 'replacement' : 'sale'}: paid at the POS, the service receipt prints`);
-      if (!replacement) { await p.screenshot({ path: `${OUT}/protection-receipt.png` }); await dump(p, 'kiosk-print-order', 'protection-receipt'); }
+      if (!replacement) { await p.screenshot({ path: `${OUT}/protection-receipt.png` }); await dump(p, 'kiosk-print-order', 'protection-receipt'); await p.locator('[data-qm="print-thermal"]').click(); await dump(p, 'kiosk-print-order', 'protection-receipt-thermal'); }
       await p.getByRole('button', { name: 'Close', exact: true }).last().click();
       await p.locator('.kq-top a').first().click();
     };
@@ -455,6 +465,11 @@ async function main() {
     const pp = await (await browser.newContext()).newPage();
     for (const d of dumps) {
       await pp.setContent(d.html, { waitUntil: 'load' });
+      if (d.name.endsWith('-thermal')) {
+        const th = await pp.evaluate('Math.ceil(document.body.scrollHeight)') as number;
+        writeFileSync(`${OUT}/${d.name}.pdf`, await pp.pdf({ width: '80mm', height: `${th + 4}px`, printBackground: true }));
+        check(th > 300, `thermal ${d.name}: one 80 mm strip (${th}px)`); continue;
+      }
       const pdf: Buffer = await pp.pdf({ preferCSSPageSize: true, printBackground: true });
       writeFileSync(`${OUT}/${d.name}.pdf`, pdf);
       const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;

@@ -346,10 +346,11 @@
 
   /* ------------------------------------------------------------- H. 80 mm thermal receipts (owner request 2026-12-14) */
 
-  var THERMAL_TYPES = { QM_VOUCHER: 1, CASH_RECEIPT: 1, EXTERNAL_CONFIRMATION: 1, ORDER: 1 };
+  var THERMAL_TYPES = { QM_VOUCHER: 1, CASH_RECEIPT: 1, EXTERNAL_CONFIRMATION: 1, ORDER: 1, EVALUATION: 1 };
   function tkv(en, ar, v) {
     if (v === '' || v === null || v === undefined) return '';
-    return '<div class="tr-kv"><span>' + esc(en) + (ar ? '<small dir="rtl" lang="ar">' + esc(ar) + '</small>' : '') + '</span><span dir="auto">' + esc(v) + '</span></div>';
+    // English only (owner request 2026-12-19): the Arabic label is ignored.
+    return '<div class="tr-kv"><span>' + esc(en) + '</span><span dir="auto">' + esc(v) + '</span></div>';
   }
   function thermalDoc(d) {
     var club = d.method === 'CARREFOUR_CLUB_CREDIT';
@@ -390,6 +391,17 @@
         : payer + ' issued this voucher in its own systems. It is not a Qatar Mobile voucher. For any question about it, please contact ' + payer + '.';
       noteAr = club ? 'أضافت كارفور هذا الرصيد إلى حساب كارفور ماي كلوب المرتبط برقم الجوال المسجل. لأي استفسار عن الرصيد يرجى التواصل مع كارفور.'
         : 'أصدر ' + payer + ' هذه القسيمة في أنظمته، وهي ليست قسيمة قطر موبايل. لأي استفسار يرجى التواصل مع ' + payer + '.';
+    } else if (d.type === 'EVALUATION') {
+      var ev = d.evaluation || {}; var val = ev.valuation || {};
+      title = 'Technical Evaluation Report'; titleAr = '';
+      rows = tkv('Trade-in', '', d.tradeInId) + tkv('Inspection', '', ev.inspectionId) + tkv('Date', '', ev.evaluationDate) + tkv('Technician', '', ev.technician) + '<hr>' +
+        tkv('Device', '', d.device) + tkv('Colour', '', d.color) + tkv(d.identifierLabel || 'IMEI', '', d.imei) + tkv('IMEI matches', '', ev.imeiMatch ? 'Yes' : 'No') +
+        tkv('Battery health', '', ev.batteryHealth ? ev.batteryHealth + '%' : '') + tkv('Activation lock', '', ev.activationLock ? 'On' : 'Off') + '<hr>' +
+        tkv('Grade', '', [ev.grade, ev.gradeName].filter(Boolean).join(' · ')) + tkv('Condition score', '', ev.conditionScore === null || ev.conditionScore === undefined ? '' : ev.conditionScore + ' / 100') + '<hr>' +
+        '<div class="tr-checks">' + (ev.checks || []).map(function (c) { return '<div class="tr-kv"><span>' + esc(c.question) + '</span><span>' + esc(c.result) + (c.pass ? ' \u2713' : ' \u2717') + '</span></div>'; }).join('') + '</div><hr>' +
+        tkv('Base price', '', qar(val.basePrice, val.currency)) + tkv('Calculated value', '', qar(val.calculatedValue, val.currency)) +
+        (val.manualAdjustment ? tkv('Adjustment' + (val.adjustmentReason ? ' (' + val.adjustmentReason + ')' : ''), '', qar(val.manualAdjustment, val.currency)) : '');
+      amountLabel = 'Final valuation'; amountLabelAr = ''; amount = val.finalValue; method = d.approvalStatus || '';
     } else {
       title = 'Trade-In Order'; titleAr = 'طلب استبدال';
       rows = tkv('Order', 'رقم الطلب', d.tradeInId) + tkv('Status', 'الحالة', d.statusLabel) + tkv('Branch', 'الفرع', place) + '<hr>' +
@@ -401,20 +413,19 @@
     var url = verifyUrl(d.verifyPath);
     var qr = qrSvg(url, 30);
     var A = window.QM_ACK && isCarrefour(d) ? QM_ACK.data : null;
-    var terms = A ? '<div class="tr-terms"><b>Repair &amp; trade-in terms · الشروط والأحكام</b>' + A.sections.map(function (x) {
-      return '<div><b>' + esc(x.n + ' ' + x.en_t) + '</b> ' + x.en.map(esc).join(' ') + '</div><div dir="rtl" lang="ar"><b>' + esc(x.ar_t) + '</b> ' + x.ar.map(esc).join(' ') + '</div>';
-    }).join('') + '</div>' : window.QM_TERMS ? '<div class="tr-terms"><b>Terms and conditions · الشروط والأحكام</b><ol>' + QM_TERMS.en.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
-      '<ol dir="rtl" lang="ar">' + QM_TERMS.ar.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
+    var terms = A ? '<div class="tr-terms"><b>Terms, conditions &amp; policy</b>' + A.sections.map(function (x) {
+      return '<div><b>' + esc(x.n + ' ' + x.en_t) + '</b> ' + x.en.map(esc).join(' ') + '</div>';
+    }).join('') + '</div>' : window.QM_TERMS ? '<div class="tr-terms"><b>Terms and conditions</b><ol>' + QM_TERMS.en.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
       '<div>Accepted by the customer in the app (v' + esc(QM_TERMS.version) + ').</div></div>' : '';
     var body = '<div class="tr-brand">' + logoMark(13) + wordmark(8) + '</div>' +
-      '<div class="tr-title">' + esc(title) + '</div><div class="tr-title" dir="rtl" lang="ar">' + esc(titleAr) + '</div>' +
-      (d.status === 'VOIDED' ? '<div class="tr-box">CANCELLED · ملغاة</div>' : '') +
+      '<div class="tr-title">' + esc(title) + '</div>' +
+      (d.status === 'VOIDED' ? '<div class="tr-box">CANCELLED</div>' : '') +
       rows + '<hr>' +
-      '<div class="tr-sub">' + esc(amountLabel) + ' · <span dir="rtl" lang="ar">' + esc(amountLabelAr) + '</span></div>' +
-      '<div class="tr-amt">' + esc(qar(amount, d.currency)) + '</div>' + (method ? '<div class="tr-sub">' + esc(method) + '</div>' : '') + box +
-      (note ? '<hr><div class="tr-note">' + esc(note) + '</div><div class="tr-note" dir="rtl" lang="ar">' + esc(noteAr) + '</div>' : '') +
-      (sign ? '<div class="tr-sign"><div><span></span>Customer · العميل</div><div><span></span>Employee · الموظف</div></div>' : '') +
-      (qr ? '<hr><div class="tr-qr">' + qr + '<div class="tr-cap">Scan to verify · <span dir="rtl" lang="ar">امسح للتحقق</span></div><div class="tr-url">' + esc(url.replace(/^https?:\/\//, '')) + '</div></div>' : '') +
+      '<div class="tr-sub">' + esc(amountLabel) + '</div>' +
+      '<div class="tr-amt">' + esc(qar(amount, d.currency)) + '</div>' + (method ? '<div class="tr-sub">' + esc(String(method).split(' · ').filter(function (x) { return !/[\u0600-\u06FF]/.test(x); }).join(' · ')) + '</div>' : '') + box +
+      (note ? '<hr><div class="tr-note">' + esc(note) + '</div>' : '') +
+      (sign ? '<div class="tr-sign"><div><span></span>Customer</div><div><span></span>Employee</div></div>' : '') +
+      (qr ? '<hr><div class="tr-qr">' + qr + '<div><div class="tr-cap">Scan to verify</div><div class="tr-url">' + esc(d.tradeInId || d.number || '') + '</div></div></div>' : '') +
       (terms ? '<hr>' + terms : '') +
       '<hr><div class="tr-foot">Recorded through the Qatar Mobile Trade-In platform<br>Printed ' + esc(now()) + ' (Qatar time)</div>';
     return '<div class="qmdoc-page thermal"><div class="qd-inner">' + body + '</div></div>';
@@ -497,7 +508,7 @@
     '.tr-title{text-align:center;font-weight:800;font-size:11pt;line-height:1.25}.tr-box{border:1.5px solid #000;text-align:center;font-weight:800;margin:2mm 0;padding:1mm}' +
     '.tr-kv{display:flex;justify-content:space-between;gap:2mm}.tr-kv span:first-child{white-space:nowrap}.tr-kv span:first-child small{display:block;font-size:7.5pt;text-align:left}.tr-kv span:last-child{text-align:end;font-weight:700;word-break:break-word}' +
     '.tr-sub{text-align:center}.tr-amt{text-align:center;font-size:19pt;font-weight:900;margin:1.5mm 0 .5mm}.tr-note{font-size:8pt;margin:1mm 0}' +
-    '.tr-qr{display:flex;flex-direction:column;align-items:center}.tr-qr .qd-qr{border:0;padding:0}.tr-cap{font-weight:700;margin-top:1.2mm}.tr-url{font-size:7pt;word-break:break-all;text-align:center}' +
+    '.tr-qr{display:flex;align-items:center;gap:3mm}.tr-qr .qd-qr{border:0;padding:0;width:24mm!important;height:24mm!important}.tr-cap{font-weight:700}.tr-url{font-size:7.5pt;word-break:break-all;font-family:monospace}.tr-checks{font-size:7.6pt}' +
     '.tr-terms{font-size:6.6pt;line-height:1.35}.tr-terms ol{margin:.8mm 0 1.5mm;padding-inline-start:4mm}.tr-terms li{margin-bottom:.4mm}' +
     '.tr-sign{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin-top:6mm;font-size:7.5pt}.tr-sign span{display:block;border-bottom:1px solid #000;height:9mm;margin-bottom:1mm}' +
     '.tr-foot{text-align:center;font-size:7pt}',
