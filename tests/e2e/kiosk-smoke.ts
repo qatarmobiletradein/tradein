@@ -14,7 +14,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { setup } from '../helpers/global-setup.js';
@@ -27,6 +27,10 @@ const results: string[] = [];
 const errors: string[] = [];
 const OUT = 'tests/e2e/artifacts/kiosk';
 const check = (okay: boolean, what: string) => { results.push(`${okay ? 'PASS' : 'FAIL'} ${what}`); };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const dumps: { name: string; html: string }[] = [];
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const dump = async (pg: any, tag: string, name: string) => { dumps.push({ name, html: String(await pg.locator(`[data-qm="${tag}"] iframe`).getAttribute('srcdoc')) }); };
 const PW = 'Kiosk-Counter-2026';
 
 async function main() {
@@ -52,7 +56,8 @@ async function main() {
   const agentId = String(made.body.userId);
   const set = await t.call('admin.setStaffPassword', sa, { userId: agentId, password: PW });
   check(made.status === 200 && set.status === 200, `the owner adds the kiosk admin and sets the password (${made.status}/${set.status})`);
-  // The demo partner pays like Carrefour: MY CLUB credit only.
+  // The demo partner is a Carrefour kiosk: its documents carry the Carrefour acknowledgement; MY CLUB credit only.
+  await t.deps.pool.query(`update public.vendors set name = 'Carrefour (test)' where id = 'VND-001'`);
   await t.deps.pool.query(`delete from public.vendor_payout_methods where vendor_id = 'VND-001'`);
   await t.deps.pool.query(`insert into public.vendor_payout_methods (vendor_id, method, enabled, display_order, updated_by) values ('VND-001', 'CARREFOUR_CLUB_CREDIT', true, 1, 'test')`);
 
@@ -159,16 +164,28 @@ async function main() {
     await p.locator('[data-qm="kiosk-adjust"]').fill('-100');
     await p.locator('[data-qm="kiosk-adjust-reason"]').fill('Scratched frame');
     await p.locator('[data-qm="kiosk-agree"]').click();
+    // The real print path of the documents (QMDocs.print without the dialog): the pages as an A4 PDF.
+    const docPdf = async (name: string) => {
+      await p.evaluate(`(function(){var root=document.querySelector('#qmdoc-overlay .qmdoc-root');var flow=root.getAttribute('data-flow')==='1';
+        var pg=document.getElementById('qmdoc-pagecss');if(!pg){pg=document.createElement('style');pg.id='qmdoc-pagecss';document.head.appendChild(pg);}
+        pg.textContent='@page{size:A4 portrait;margin:'+(flow?'12mm 0 14mm':'0')+'}';document.body.classList.add('qmdoc-printing');})()`);
+      const pdf: Buffer = await p.pdf({ preferCSSPageSize: true, printBackground: true });
+      await p.evaluate("document.body.classList.remove('qmdoc-printing')");
+      writeFileSync(`${OUT}/${name}.pdf`, pdf);
+      return (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+    };
     // The technical report and the receipt print separately (owner request 2026-12-19), and the acknowledgement to sign.
     await p.locator('[data-qm="kiosk-print-receipt"]').waitFor({ timeout: 15_000 });
     await p.locator('[data-qm="kiosk-print-receipt"]').click();
     await p.locator('#qmdoc-overlay').waitFor({ timeout: 15_000 });
     check(true, 'the receipt opens for printing on its own');
     await p.screenshot({ path: `${OUT}/receipt.png` });
+    { const n = await docPdf('tradein-receipt'); check(n === 2, `print the trade-in receipt: ${n} A4 page(s)`); }
     await p.keyboard.press('Escape');
     await p.locator('[data-qm="kiosk-print-report"]').click();
     await p.locator('#qmdoc-overlay').waitFor({ timeout: 15_000 });
     check(true, 'the technical report opens for printing on its own');
+    { const n = await docPdf('tradein-report'); check(n === 2, `print the technical report: ${n} A4 page(s)`); }
     await p.keyboard.press('Escape');
     if (await p.locator('#qmdoc-overlay').count()) await p.evaluate('window.QMDocs && window.QMDocs.close()');
     await p.locator('[data-qm="kiosk-again"]').waitFor({ timeout: 10_000 });
@@ -252,7 +269,7 @@ async function main() {
     const jobText = (await jf.locator('body').textContent()) ?? '';
     check(jobQr === 1 && /Repair · job card/.test(jobText) && !/[\u0600-\u06FF]/.test(jobText) && await jf.locator('[data-qm="order-terms"]').count() === 1,
       `the job card: English only, reference QR, terms on the back (${jobQr})`);
-    await p.screenshot({ path: `${OUT}/jobcard-print.png` });
+    await p.screenshot({ path: `${OUT}/jobcard-print.png` }); await dump(p, 'kiosk-print-order', 'jobcard');
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
     await p.locator('[data-qm="repair-diagnose"]').click();
     await p.locator('[data-qm="repair-diagnosis"]').fill('Display assembly damaged');
@@ -270,13 +287,13 @@ async function main() {
     await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
     const slipText = (await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('body').textContent()) ?? '';
     check(/NOT A PAYMENT RECEIPT/.test(slipText) && /Amount to pay at the Carrefour POS/.test(slipText), 'the repair payment slip: not a payment receipt, pay at the Carrefour POS');
-    await p.screenshot({ path: `${OUT}/repair-slip.png` });
+    await p.screenshot({ path: `${OUT}/repair-slip.png` }); await dump(p, 'kiosk-print-order', 'repair-slip');
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
     await p.locator('[data-qm="repair-deliver"]').click();
     await p.locator('[data-qm="repair-pay-ref"]').fill('POS-1001');
     await p.getByRole('button', { name: 'Paid · hand over the device' }).click();
     await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
-    await p.screenshot({ path: `${OUT}/invoice-print.png` });
+    await p.screenshot({ path: `${OUT}/invoice-print.png` }); await dump(p, 'kiosk-print-order', 'repair-receipt');
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
     const job = (await t.deps.pool.query(`select status, total::text as total, payment_method, payment_reference from public.kiosk_orders where service = 'REPAIR'`)).rows;
     const part = (await t.deps.pool.query(`select l.quantity from public.kiosk_stock_levels l join public.kiosk_stock_items s on s.id = l.stock_item_id where s.name = 'iPhone 13 screen'`)).rows[0];
@@ -305,7 +322,7 @@ async function main() {
       if (!replacement) {
         check(/Screen protection · payment slip/.test(text) && /NOT A PAYMENT RECEIPT/.test(text) && /SCREEN PROTECTION PLAN/.test(text) && !/[\u0600-\u06FF]/.test(text),
           'the protection slip: English only, not a payment receipt, the plan policy on the back');
-        await p.screenshot({ path: `${OUT}/protection-slip.png` });
+        await p.screenshot({ path: `${OUT}/protection-slip.png` }); await dump(p, 'kiosk-print-order', 'protection-slip');
       }
       await p.getByRole('button', { name: 'Close', exact: true }).last().click();
       await p.locator('[data-qm="protection-paid"]').click();
@@ -314,7 +331,7 @@ async function main() {
       await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
       const rt = (await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('body').textContent()) ?? '';
       check(/service receipt/.test(rt) && /Paid at the Carrefour POS/.test(rt), `protection ${replacement ? 'replacement' : 'sale'}: paid at the POS, the service receipt prints`);
-      if (!replacement) await p.screenshot({ path: `${OUT}/protection-receipt.png` });
+      if (!replacement) { await p.screenshot({ path: `${OUT}/protection-receipt.png` }); await dump(p, 'kiosk-print-order', 'protection-receipt'); }
       await p.getByRole('button', { name: 'Close', exact: true }).last().click();
       await p.locator('.kq-top a').first().click();
     };
@@ -422,7 +439,7 @@ async function main() {
     const hText = (await hf.locator('body').textContent()) ?? '';
     const hQr = await hf.locator('[data-qm="handover-qr"] svg').count();
     check(/Stock handover receipt/.test(hText) && /Rauf Store/.test(hText) && hQr === 1 && !/[\u0600-\u06FF]/.test(hText), `handover receipt: English only, to the storekeeper, reference QR (${hQr})`);
-    await s.screenshot({ path: `${OUT}/handover-receipt.png` });
+    await s.screenshot({ path: `${OUT}/handover-receipt.png` }); await dump(s, 'stock-print-handover', 'handover');
     const left = (await t.deps.pool.query(`select count(*)::int as n from public.trade_ins where branch_id = 'BR-0001' and device_received and collected_at is null`)).rows[0].n;
     check(left === 0, `handed over: no device left in the store (${left})`);
     for (const w of [390, 1280]) {
@@ -432,6 +449,15 @@ async function main() {
       check(over <= 0, `${w}px: no sideways scroll on the stock dashboard (${over})`);
     }
     await sctx.close();
+    // Every print is checked as an A4 PDF: the slip on one page, the terms on the back (two pages at most).
+    const pp = await (await browser.newContext()).newPage();
+    for (const d of dumps) {
+      await pp.setContent(d.html, { waitUntil: 'load' });
+      const pdf: Buffer = await pp.pdf({ preferCSSPageSize: true, printBackground: true });
+      writeFileSync(`${OUT}/${d.name}.pdf`, pdf);
+      const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+      check(pages === (d.name === 'handover' ? 1 : 2), `print ${d.name}: ${pages} A4 page(s)`);
+    }
   } finally {
     await browser.close();
     await t.close();
