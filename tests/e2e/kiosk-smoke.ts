@@ -57,7 +57,8 @@ async function main() {
   const set = await t.call('admin.setStaffPassword', sa, { userId: agentId, password: PW });
   check(made.status === 200 && set.status === 200, `the owner adds the kiosk admin and sets the password (${made.status}/${set.status})`);
   // The demo partner is a Carrefour kiosk: its documents carry the Carrefour acknowledgement; MY CLUB credit only.
-  await t.deps.pool.query(`update public.vendors set name = 'Carrefour (test)' where id = 'VND-001'`);
+  await t.deps.pool.query(`update public.vendors set name = 'Carrefour' where id = 'VND-001'`);
+  await t.deps.pool.query(`update public.branches set name = 'City Center' where id = 'BR-0001'`);
   await t.deps.pool.query(`delete from public.vendor_payout_methods where vendor_id = 'VND-001'`);
   await t.deps.pool.query(`insert into public.vendor_payout_methods (vendor_id, method, enabled, display_order, updated_by) values ('VND-001', 'CARREFOUR_CLUB_CREDIT', true, 1, 'test')`);
 
@@ -80,17 +81,17 @@ async function main() {
     await p.locator('input[type=password]').fill(PW);
     await p.getByRole('button', { name: 'Sign in' }).click();
     await p.locator('[data-qm="kiosk-tradein"]').waitFor({ timeout: 10_000 });
-    await p.locator('.kq-place b', { hasText: 'Demo Mall Branch' } as never).waitFor({ timeout: 10_000 });
+    await p.locator('.kq-place b', { hasText: 'City Center' } as never).waitFor({ timeout: 10_000 });
     const tiles = await p.locator('.kq-tile').count();
     check(tiles === 4, `the kiosk home shows the four tiles (${tiles})`);
     await p.screenshot({ path: `${OUT}/home.png` });
 
     await p.locator('[data-qm="kiosk-tradein"]').click();
-    await p.locator('[data-qm="kiosk-phone"]').fill('55000888');
+    await p.locator('[data-qm="kiosk-phone"]').fill('70708820');
     await p.locator('[data-qm="kiosk-find"]').click();
     await p.locator('[data-qm="kiosk-name"]').waitFor({ timeout: 10_000 });
     await p.screenshot({ path: `${OUT}/customer.png` });
-    await p.locator('[data-qm="kiosk-name"]').fill('Counter Customer');
+    await p.locator('[data-qm="kiosk-name"]').fill('Hudifah Elfagih');
     await p.locator('[data-qm="kiosk-register"]').click();
     await p.locator('#flow').waitFor({ timeout: 10_000 });
 
@@ -137,7 +138,7 @@ async function main() {
     await p.locator('[data-qm="kiosk-inspection"] .answer').first().waitFor({ timeout: 15_000 });
     check(await p.getByText('Inspected by Kiosk Admin').count() > 0, 'the inspection shows the staff member\'s name');
     await p.waitForTimeout(500);
-    const imeiOk = (await t.deps.pool.query(`select i.imei_match from public.inspections i join public.trade_ins t on t.id = i.trade_in_id join public.customers c on c.id = t.customer_id where c.phone like '%55000888'`)).rows[0]?.imei_match;
+    const imeiOk = (await t.deps.pool.query(`select i.imei_match from public.inspections i join public.trade_ins t on t.id = i.trade_in_id join public.customers c on c.id = t.customer_id where c.phone like '%70708820'`)).rows[0]?.imei_match;
     check(imeiOk === true, 'the IMEI typed from the device is confirmed on the inspection');
     await p.evaluate(`[...document.querySelectorAll('#content .answer')].forEach((r) => { const b = r.querySelector('.seg button'); if (b) b.click(); })`);
     const bat = p.locator('#content .answer input[type=number]').first();
@@ -152,7 +153,7 @@ async function main() {
     const PNG1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     await p.locator('#content input[type=file]').first().setInputFiles([0, 1].map((n) => ({ name: `p${n}.png`, mimeType: 'image/png', buffer: PNG1 })));
     await p.waitForTimeout(2000);
-    const photos = (await t.deps.pool.query(`select count(*)::int as n from public.inspection_photos ph join public.trade_ins t on t.inspection_id = ph.inspection_id join public.customers c on c.id = t.customer_id where c.phone like '%55000888'`)).rows[0].n;
+    const photos = (await t.deps.pool.query(`select count(*)::int as n from public.inspection_photos ph join public.trade_ins t on t.inspection_id = ph.inspection_id join public.customers c on c.id = t.customer_id where c.phone like '%70708820'`)).rows[0].n;
     check(photos >= 2, `the photographs are uploaded (${photos})`);
     await p.getByRole('button', { name: 'Review and complete' }).click();
     await p.getByRole('button', { name: 'Finish inspection' }).click();
@@ -192,7 +193,7 @@ async function main() {
     check(['kiosk.submitTradeIn', 'tech.openInspection', 'kiosk.inspectionDone', 'kiosk.finishTradeIn'].every((c) => calls.includes(c)) && !calls.includes('tech.submitOffer'),
       'submit → inspection → inspectionDone → finishTradeIn; nothing to an owner');
     const row = (await t.deps.pool.query(`select t.channel, t.branch_id, t.created_by_staff, t.device_received, t.status, t.manual_adjustment::text as adj,
-      t.owner_approved_at is not null as approved from public.trade_ins t join public.customers c on c.id = t.customer_id where c.phone like '%55000888'`)).rows;
+      t.owner_approved_at is not null as approved from public.trade_ins t join public.customers c on c.id = t.customer_id where c.phone like '%70708820'`)).rows;
     check(row.length === 1 && row[0].channel === 'KIOSK' && row[0].branch_id === 'BR-0001' && row[0].created_by_staff === agentId
       && row[0].device_received === true && row[0].approved === true && Number(row[0].adj) === -100,
       `completed at the counter: KIOSK, kiosk branch, device received, value lowered by 100 (${JSON.stringify(row)})`);
@@ -212,7 +213,7 @@ async function main() {
 
     // A device that is not in the list: the kiosk admin writes it and its base price, then inspects as usual.
     await p.locator('[data-qm="kiosk-tradein"]').click();
-    await p.locator('[data-qm="kiosk-phone"]').fill('55000888');
+    await p.locator('[data-qm="kiosk-phone"]').fill('70708820');
     await p.locator('[data-qm="kiosk-find"]').click();
     await p.locator('[data-qm="kiosk-continue"]').click();
     await p.locator('[data-qm="kiosk-manual-device"]').click();
@@ -256,7 +257,7 @@ async function main() {
     await p.locator('.kq-back').first().click();
     await p.locator('[data-qm="kiosk-repair"]').click();
     await p.locator('[data-qm="repair-new"]').click();
-    await p.locator('[data-qm="kiosk-phone"]').fill('55000888');
+    await p.locator('[data-qm="kiosk-phone"]').fill('70708820');
     await p.locator('[data-qm="kiosk-find"]').click();
     await p.locator('[data-qm="kiosk-continue"]').click();
     await p.locator('[data-qm="repair-device"]').fill('iPhone 13');
@@ -306,12 +307,13 @@ async function main() {
     const sell = async (replacement: boolean) => {
       await p.locator('[data-qm="kiosk-protection"]').click();
       await p.locator('[data-qm="protection-new"]').click();
-      await p.locator('[data-qm="kiosk-phone"]').fill('55000888');
+      await p.locator('[data-qm="kiosk-phone"]').fill('70708820');
       await p.locator('[data-qm="kiosk-find"]').click();
       await p.locator('[data-qm="kiosk-continue"]').click();
-      await p.locator('[data-qm="protection-product"]').first().click();
+      await p.locator('[data-qm="protection-product"] option:not([disabled])').nth(1).waitFor({ state: 'attached' });
+      await p.locator('[data-qm="protection-product"]').selectOption({ index: 1 });
       await p.locator('[data-qm="protection-manual"]').click();
-      await p.locator('[data-qm="protection-device"]').fill('Orbit One');
+      await p.locator('[data-qm="protection-device"]').fill('Apple iPhone 15 Pro Max');
       await p.locator('[data-qm="protection-imei"]').fill('490154203237518');
       if (replacement) { await p.locator('[data-qm="protection-replacement"]').check({ timeout: 10_000 }); }
       await p.screenshot({ path: `${OUT}/protection-${replacement ? 'replacement' : 'new'}.png`, fullPage: true });

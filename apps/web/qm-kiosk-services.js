@@ -38,7 +38,7 @@
     '.ks-pill.RECEIVED,.ks-pill.DIAGNOSED{background:#FDF4E3;color:#8A5A00}.ks-pill.IN_PROGRESS{background:#E7F1F7;color:#0E5C7A}',
     '.ks-pill.READY{background:#E8F5EE;color:#1E7A47}.ks-pill.DELIVERED,.ks-pill.COMPLETED{background:#E8F5EE;color:#1E7A47}.ks-pill.CANCELLED{background:#FCEAE9;color:#B3261E}',
     '.ks-low{color:#B3261E;font-weight:700}',
-    '.ks-prod{cursor:pointer;border:2px solid var(--line);font:inherit;color:inherit;display:flex;flex-direction:column;gap:4px;padding:14px 16px}.ks-prod b{font-size:15.5px}.ks-prod.on{border-color:#0E7C93;background:#F1FAFC}.ks-prod:disabled{opacity:.55;cursor:not-allowed}',
+    
     '.ks-print{position:fixed;inset:0;z-index:4000;background:rgba(15,19,22,.6);display:flex;flex-direction:column;align-items:center;padding:16px;overflow:auto}',
     '.ks-print .ks-pbar{display:flex;gap:8px;margin-bottom:12px}.ks-print iframe{width:min(820px,100%);height:calc(100vh - 90px);border:0;border-radius:12px;background:#fff}',
     '.kq-card h3{margin:22px 0 10px}.kq-card h3:first-child{margin-top:0}',
@@ -407,7 +407,9 @@
     var st = { stockItemId: '', productId: '', device: '', manual: false, plan: null, replacement: false, items: [] };
 
     card.appendChild(el('h3', null, '1 · The product'));
-    var prodBox = el('div', 'ks-grid'); card.appendChild(prodBox);
+    // A drop-down: the protection products of the store can be many (owner request 2026-12-19).
+    var prodSel = QM.select([{ value: '', label: 'Loading the products…' }], ''); prodSel.setAttribute('data-qm', 'protection-product');
+    var prodBox = el('div'); prodBox.appendChild(QM.field('Protection product', prodSel)); card.appendChild(prodBox);
 
     card.appendChild(el('h3', null, '2 · The customer\u2019s device'));
     var devBox = el('div'); card.appendChild(devBox);
@@ -468,19 +470,14 @@
       if (!QM.report(res)) return;
       st.items = res.items || [];
       if (!st.items.length) { prodBox.appendChild(el('p', 'soft', 'No protection products in this kiosk\u2019s store. The stock manager adds them.')); return; }
+      QM.clear(prodSel);
+      prodSel.appendChild(new Option('Choose the product', ''));
       st.items.forEach(function (i) {
-        var b = el('button', 'kq-card ks-prod'); b.type = 'button'; b.style.margin = '0'; b.style.textAlign = 'start'; b.setAttribute('data-qm', 'protection-product');
-        b.appendChild(el('b', null, i.name));
-        b.appendChild(el('div', null, money(i.sellPrice)));
-        b.appendChild(el('div', i.quantity > 0 ? 'soft' : 'ks-low', i.quantity > 0 ? i.quantity + ' in store' : 'Out of stock'));
-        if (i.quantity < 1) b.disabled = true;
-        b.onclick = function () {
-          st.stockItemId = i.stockItemId;
-          Array.prototype.forEach.call(prodBox.children, function (x) { x.classList.toggle('on', x === b); });
-          recalc();
-        };
-        prodBox.appendChild(b);
+        var o = new Option(i.name + ' \u2014 ' + money(i.sellPrice) + (i.quantity > 0 ? ' \u00b7 ' + i.quantity + ' in store' : ' \u00b7 out of stock'), i.stockItemId);
+        if (i.quantity < 1) o.disabled = true;
+        prodSel.appendChild(o);
       });
+      prodSel.onchange = function () { st.stockItemId = prodSel.value; recalc(); };
     });
     loadCatalog().then(function (cat) {
       var brands = (cat.brands || []).filter(function (b) { return (cat.products || []).some(function (p) { return p.brandId === b.brandId; }); });
