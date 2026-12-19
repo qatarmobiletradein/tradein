@@ -450,8 +450,8 @@
     '#qmdoc-overlay .qmdoc-bar button.pri{background:#16BCDC;border-color:#16BCDC;color:#fff;font-weight:600}',
     '#qmdoc-overlay .qmdoc-scroll{overflow:auto;flex:1;padding:1.2rem 0}',
     '.qmdoc-root{display:flex;flex-direction:column;align-items:center;gap:1rem}',
-    '.qmdoc-page{width:210mm;min-height:297mm;background:#fff;box-shadow:0 2px 10px rgba(16,24,40,.12);color:#1F2024;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Tahoma,"Noto Naskh Arabic",Arial,sans-serif;font-size:9.5pt;line-height:1.4;box-sizing:border-box;position:relative}',
-    '.qmdoc-page.landscape{width:297mm;min-height:210mm}',
+    '.qmdoc-page{width:210mm;min-height:297mm;background:#fff;box-shadow:0 2px 10px rgba(16,24,40,.12);color:#1F2024;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:9.5pt;line-height:1.4;box-sizing:border-box;position:relative}',
+    '.qmdoc-page.landscape{width:297mm;min-height:210mm}.qmdoc-page [lang=ar]{font-family:Arial,"Noto Naskh Arabic",Tahoma,sans-serif}',
     '.qd-checks{column-count:2;column-gap:7mm;font-size:8pt;line-height:1.3}.qd-checks.c3{column-count:3;font-size:7.4pt}' +
     '.qd-ck-g{break-after:avoid;font-weight:700;color:#0E5C7A;text-transform:uppercase;letter-spacing:.04em;font-size:7pt;margin:5px 0 1px;border-bottom:1px solid #DCE3E8}' +
     '.qd-ck{display:flex;gap:6px;break-inside:avoid;padding:1.5px 0;border-bottom:1px dotted #E2E8F0}.qd-ck span{flex:1;color:#3F4752}.qd-ck b{font-weight:600}.qd-ck i{font-style:normal;width:10px;text-align:center}',

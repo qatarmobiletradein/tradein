@@ -150,7 +150,7 @@
     var plan = !repair ? '<div class="plan" data-qm="order-plan">' + planLines(o).map(function (x, i) { return i ? '<div class="sub">' + esc(x) + '</div>' : '<b>' + esc(x) + '</b>'; }).join('') + '</div>' : '';
     var stamp = payable || paid ? '<div class="stamp" data-qm="order-stamp"><span>' + esc(stampNote(o)) + '</span></div>' : '';
     var css = '@page{size:A4;margin:12mm}*{box-sizing:border-box}html,body{margin:0}' +
-      'body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1F2024;font-size:12.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      'body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1F2024;font-size:12.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.sheet{max-width:186mm;margin:0 auto}' +
       '.top{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:10px;border-bottom:3px solid #16BCDC}' +
       '.brand{font-size:22px;font-weight:800;letter-spacing:-.01em;color:#0B1F2A}.brand i{font-style:normal;color:#16BCDC}.brand .qd-brand{display:inline-flex;align-items:center;gap:2.5mm}.brand img{display:block;max-width:none}.where{margin-top:4px}.where{color:#56606B;font-size:12px;margin-top:2px}' +

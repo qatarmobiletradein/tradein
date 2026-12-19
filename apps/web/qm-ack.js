@@ -182,13 +182,13 @@
   }
 
   // One A4 page in small print (owner request 2026-12-19): printed after every report and receipt.
-  var CSS_SMALL = '.qa-sm{font-family:-apple-system,Segoe UI,Roboto,Tahoma,"Noto Naskh Arabic",Arial,sans-serif;color:#1F2024;font-size:6.9px;line-height:9.4px}' +
+  var CSS_SMALL = '.qa-sm{font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#1F2024;font-size:6.9px;line-height:9.4px}' +
     '.qa-sm .qa-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-bottom:1.5px solid #16BCDC;padding-bottom:3px;margin-bottom:4px;font-size:9.5px;line-height:12px;font-weight:700}' +
     '.qa-sm .qa-h small{font-weight:400;font-family:monospace;font-size:8px}' +
     '.qa-sm table{width:100%;border-collapse:collapse;table-layout:fixed}.qa-sm .qa-d{margin:0 0 4px}.qa-sm .qa-d td{border:0.5px solid #CBD5E1;padding:2px 4px;width:25%;font-size:8px;line-height:10px;font-weight:600}' +
     '.qa-sm .qa-d td b{display:block;font-size:6.4px;color:#56606B;font-weight:400;text-transform:uppercase;letter-spacing:.03em}' +
     '.qa-sm .qa-bi td{width:50%;vertical-align:top;padding:0 6px 1.5px;text-align:justify;text-justify:inter-word;hyphens:auto}' +
-    '.qa-sm .qa-bi td.en{border-right:0.5px solid #CBD5E1}.qa-sm .qa-bi td.ar{text-align:justify;font-size:7.1px}' +
+    '.qa-sm .qa-bi td.en{border-right:0.5px solid #CBD5E1}.qa-sm .qa-bi td.ar,.qa-sm [lang=ar]{text-align:justify;font-size:7.1px;font-family:Arial,"Noto Naskh Arabic",Tahoma,sans-serif}' +
     '.qa-sm .qa-bi tr{break-inside:avoid;page-break-inside:avoid}.qa-sm .qa-bi tr.qa-last td{border-bottom:0.5px solid #E2E8F0;padding-bottom:2.5px}' +
     '.qa-sm .qa-bi tr.qa-th td{padding-top:2.5px}.qa-sm .qa-in{font-weight:600;padding-bottom:3px!important;border-bottom:0.5px solid #E2E8F0}' +
     '.qa-sm .qa-t{font-weight:700;color:#0E5C7A}' +
