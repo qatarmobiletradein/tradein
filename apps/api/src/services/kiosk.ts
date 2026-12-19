@@ -108,6 +108,7 @@ export async function submitTradeIn(ctx: Ctx, p: Omit<CreateTradeInParams, 'vend
   const k = kioskOf(ctx);
   const customerId = trim(p.customerId);
   if (!customerId) throw fail('Find or register the customer first.');
+  await refuseOpenTradeIn(ctx, k, trim(p.imei) || trim(p.serialNumber));
   if (p.manual) return manualTradeIn(ctx, k, customerId, p);
   const device: CreateTradeInParams = {
     vendorId: k.vendorId, branchId: k.branchId, variantId: p.variantId, colorId: p.colorId, imei: p.imei,
@@ -115,6 +116,33 @@ export async function submitTradeIn(ctx: Ctx, p: Omit<CreateTradeInParams, 'vend
   };
   // The customer answers no questions: the staff member inspects the device at the counter (owner decision 2026-12-18).
   return createTradeInFor(ctx, customerId, device, { channel: 'KIOSK', staffId: ctx.p.principalId, inspectAtCounter: true });
+}
+
+/** Trade-ins the kiosk can carry on with: opened here, inspection not finished or customer not yet asked. */
+const RESUMABLE = ['PENDING_TECHNICIAN', 'INSPECTION_IN_PROGRESS', 'INSPECTION_COMPLETED'];
+
+/**
+ * A device with an open trade-in (owner request 2026-12-19): when it was opened at this kiosk and is not finished,
+ * the answer names it so the staff carry on with it instead of starting again.
+ */
+async function refuseOpenTradeIn(ctx: Ctx, k: { branchId: string }, typed: string) {
+  if (!typed) return;
+  const asImei = normalizeImei(typed);
+  const key = asImei && /^\d{15}$/.test(asImei) ? asImei : normalizeSerial(typed);
+  if (!key) return;
+  const t = (await ctx.db.query<{ id: string; branch_id: string | null; channel: string | null; status: string; customer_name: string; customer_phone: string;
+    brand_snapshot: string | null; model_snapshot: string | null; storage_snapshot: string | null }>(
+    `select id, branch_id, channel, status, customer_name, customer_phone, brand_snapshot, model_snapshot, storage_snapshot from public.trade_ins
+      where imei = $1 and status <> all($2::text[]) order by created_at desc limit 1`, [key, IMEI_FREE_STATUSES])).rows[0];
+  if (!t) return;
+  if (t.branch_id === k.branchId && t.channel === 'KIOSK' && RESUMABLE.includes(t.status)) {
+    throw fail(`This device already has an open trade-in at this kiosk (${t.id}). Continue it.`, {
+      openTradeInId: t.id, canContinue: true, customer: t.customer_name, phone: maskPhone(t.customer_phone),
+      device: [t.brand_snapshot, t.model_snapshot, t.storage_snapshot].filter(Boolean).join(' '),
+    });
+  }
+  const where = t.branch_id === k.branchId ? `at this kiosk (${t.id}, ${statusLabel(t.status).toLowerCase()})` : 'elsewhere';
+  throw fail(`This device already has an open trade-in ${where}. It cannot be traded in again until that one is finished or cancelled.`);
 }
 
 export async function kioskTradeIns(ctx: Ctx) {
@@ -125,8 +153,8 @@ export async function kioskTradeIns(ctx: Ctx) {
   }>(`select id, customer_name, customer_phone, brand_snapshot, model_snapshot, storage_snapshot, status,
              estimated_value, final_customer_value, created_at
         from public.trade_ins
-       where branch_id = $1 and channel = 'KIOSK' and created_at > now() - interval '30 days'
-       order by created_at desc limit 100`, [k.branchId])).rows;
+       where branch_id = $1 and channel = 'KIOSK' and (created_at > now() - interval '30 days' or status = any($2::text[]))
+       order by created_at desc limit 200`, [k.branchId, RESUMABLE])).rows;
   return {
     ok: true, currency: CURRENCY,
     tradeIns: rows.map((r) => ({

@@ -77,7 +77,7 @@ describe.skipIf(!HAS_DB)('kiosk agents', () => {
     expect(res.estimate).toBeNull();
     // One open trade-in per device, whichever channel.
     const again = await t.call('kiosk.submitTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei }, idemKey());
-    expect(again.body.message).toMatch(/already an open trade-in/);
+    expect(again.body.message).toMatch(/already has an open trade-in/);
     const list = await ok(t.call('kiosk.tradeIns', agent));
     expect((list.tradeIns as { tradeInId: string }[]).map((x) => x.tradeInId)).toContain(res.tradeInId);
   });
@@ -209,6 +209,16 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
     const audit = (await t.deps.pool.query(`select count(*)::int as n from public.audit_logs where object_id = $1 and action = 'MANUAL_PRICE_OVERRIDE'`, [res.tradeInId])).rows[0].n;
     expect(audit).toBe(1);
   });
+  it('a device with an unfinished trade-in at this kiosk: the answer names it to continue, and the home list shows it', async () => {
+    const { tradeInId, imei } = await counterTradeIn(agent);
+    const again = await t.call('kiosk.submitTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei }, idemKey());
+    expect(again.body).toMatchObject({ ok: false, canContinue: true, openTradeInId: tradeInId });
+    expect(String(again.body.message)).toMatch(/Continue it/);
+    const list = await ok(t.call('kiosk.tradeIns', agent, {}));
+    expect((list.tradeIns as { tradeInId: string; status: string }[]).find((r) => r.tradeInId === tradeInId)?.status).toBe('PENDING_TECHNICIAN');
+    await ok(t.call('kiosk.cancelTradeIn', agent, { tradeInId, reason: 'test' }, idemKey()));
+  });
+
   it('hands the received devices over to Qatar Mobile\'s storekeeper: one confirmation, collected, out of the kiosk store, a receipt to sign', async () => {
     const h = await ok(t.call('kiosk.handovers', agent, {}));
     const devs = h.devices as { tradeInId: string; value: number }[];

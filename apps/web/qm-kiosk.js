@@ -160,6 +160,9 @@
       adm.appendChild(sp);
       m.appendChild(adm);
     }
+    // Open trade-ins first, whatever their age (owner request 2026-12-19): the staff carry on where they stopped.
+    var openCard = el('div', 'kq-card'); openCard.setAttribute('data-qm', 'kiosk-open-tradeins'); openCard.hidden = true;
+    m.appendChild(openCard);
     var card = el('div', 'kq-card');
     card.appendChild(el('h2', 'kq-h2', 'Trade-ins at this kiosk (last 30 days)'));
     var list = el('div'); list.appendChild(QM.loadingBlock ? QM.loadingBlock() : el('p', 'soft', 'Loading…'));
@@ -167,6 +170,20 @@
     QM.call('kiosk.tradeIns', {}).then(function (res) {
       QM.clear(list);
       if (!res || !res.ok) { list.appendChild(el('p', 'soft', (res && res.message) || 'The list could not be loaded.')); return; }
+      var open = res.tradeIns.filter(function (r) { return /^(PENDING_TECHNICIAN|INSPECTION_IN_PROGRESS|INSPECTION_COMPLETED)$/.test(r.status); });
+      if (open.length) {
+        openCard.hidden = false;
+        openCard.appendChild(el('h2', 'kq-h2', 'Not finished · ' + open.length + ' trade-in' + (open.length === 1 ? '' : 's') + ' to continue'));
+        var osc = el('div', 'kq-scroll'); openCard.appendChild(osc);
+        osc.appendChild(QM.table([
+          { key: 'tradeInId', label: 'Reference' }, { key: 'createdAt', label: 'Opened' }, { key: 'customer', label: 'Customer' },
+          { key: 'device', label: 'Device' }, { key: 'statusLabel', label: 'Where it stopped', render: function (r) {
+            return r.status === 'INSPECTION_COMPLETED' ? 'Customer approval' : r.status === 'INSPECTION_IN_PROGRESS' ? 'Inspection started' : 'Inspection not started'; } },
+          { key: 'x', label: '', render: function (r) {
+            var b = QM.button('Continue', function () { K.customer = { name: r.customer, phone: r.phone }; startInspection(r.tradeInId, null, r.device); }, 'small');
+            b.setAttribute('data-qm', 'kiosk-resume-open'); return b; } }
+        ], open));
+      }
       if (!res.tradeIns.length) { list.appendChild(el('p', 'soft', 'No trade-ins from this kiosk yet.')); return; }
       var sc = el('div', 'kq-scroll'); list.appendChild(sc);
       sc.appendChild(QM.table([
@@ -187,6 +204,15 @@
 
   /* ---------------------------------------------------------------- trade-in: 1. the customer */
   function message(host, text, kind) { QM.clear(host); if (text) host.appendChild(el('div', 'notice ' + (kind || 'danger'), text)); }
+  // A device that already has an open trade-in at this kiosk (owner request 2026-12-19): carry on with it.
+  function refused(host, res, fallback, imei) {
+    message(host, (res && res.message) || fallback);
+    if (!res || !res.canContinue || !res.openTradeInId) return;
+    var b = QM.button('Continue trade-in ' + res.openTradeInId, function () {
+      K.customer = { name: res.customer, phone: res.phone }; startInspection(res.openTradeInId, imei || null, res.device);
+    });
+    b.setAttribute('data-qm', 'kiosk-continue-open'); b.style.marginTop = '10px'; host.appendChild(b);
+  }
 
   function renderCustomerStep(next, title) {
     K.customer = null;
@@ -301,7 +327,7 @@
       QM.call('kiosk.submitTradeIn', { customerId: K.customer.customerId, variantId: F.variantId, colorId: F.colorId, imei: F.imei,
         serialNumber: F.serial, notes: F.notes, idempotencyKey: key() }).then(function (res) {
         if (btn) btn.disabled = false;
-        if (!res || !res.ok) { message(msg, (res && res.message) || 'The trade-in could not be created.'); return; }
+        if (!res || !res.ok) { refused(msg, res, 'The trade-in could not be created.', F.imei); return; }
         startInspection(res.tradeInId, F.imei, null);
       });
     } });
@@ -410,7 +436,7 @@
       QM.call('kiosk.submitTradeIn', { customerId: c.customerId, imei: f.imei.value, idempotencyKey: key(),
         manual: { brand: f.brand.value, model: f.model.value, storage: f.storage.value, color: f.color.value, basePrice: f.basePrice.value } }).then(function (res) {
         go.disabled = false;
-        if (!res || !res.ok) { message(msg, (res && res.message) || 'The trade-in could not be opened.'); return; }
+        if (!res || !res.ok) { refused(msg, res, 'The trade-in could not be opened.', f.imei.value); return; }
         startInspection(res.tradeInId, f.imei.value, null);
       });
     });
