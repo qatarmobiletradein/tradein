@@ -204,6 +204,25 @@
 
   /* ---------------------------------------------------------------- trade-in: 1. the customer */
   function message(host, text, kind) { QM.clear(host); if (text) host.appendChild(el('div', 'notice ' + (kind || 'danger'), text)); }
+  // QID / passport and the customer's consent to the personal-data terms (Repair Acknowledgement, clause 08).
+  function idConsent(host) {
+    var id = QM.input('text', '', 'QID or passport number'); id.setAttribute('data-qm', 'kiosk-id-document'); id.setAttribute('autocomplete', 'off');
+    host.appendChild(QM.field('Customer QID / Passport No.', id));
+    var wrap = el('label', 'qm-terms-check'); wrap.setAttribute('data-qm', 'kiosk-consent');
+    var box = document.createElement('input'); box.type = 'checkbox'; box.setAttribute('data-qm', 'kiosk-consent-box');
+    var txt = el('span', null, (window.QM_ACK && QM_ACK.consentEn) || 'The customer consents to the personal-data terms.');
+    if (window.QM_ACK) { var a = el('a', null, ' Read the terms'); a.href = '#'; a.onclick = function (e) { e.preventDefault(); QM_ACK.show(); }; txt.appendChild(a); }
+    wrap.appendChild(box); wrap.appendChild(txt); host.appendChild(wrap);
+    return {
+      ok: function (msg) {
+        if (id.value.trim().length < 5) { message(msg, 'Enter the customer\u2019s QID or passport number.'); id.focus(); return false; }
+        if (!box.checked) { message(msg, 'The customer must consent to the personal-data terms.'); return false; }
+        return true;
+      },
+      params: function () { return { idDocument: id.value.trim(), dataConsent: box.checked }; }
+    };
+  }
+
   // A device that already has an open trade-in at this kiosk (owner request 2026-12-19): carry on with it.
   function refused(host, res, fallback, imei) {
     message(host, (res && res.message) || fallback);
@@ -320,12 +339,14 @@
     card.appendChild(kv([['Customer', K.customer && K.customer.name], ['Device', [F.productName || '', F.storage || '', F.colorName || ''].join(' ').replace(/\s+/g, ' ').trim() || null],
       ['IMEI', F.imei], ['Inspected by', QM.state.me && QM.state.me.name]]));
     body.appendChild(card);
+    var idc = idConsent(body);
     var msg = el('div', 'kq-msg'); body.appendChild(msg);
     var foot = window.flowFoot(host, { label: 'Start inspection', next: function () {
       if (!K.customer || !K.customer.customerId) { message(msg, 'Find or register the customer first.'); return; }
+      if (!idc.ok(msg)) return;
       var btn = foot.querySelector('.cx-cta:not(.back), .btn:not(.back)'); if (btn) btn.disabled = true;
-      QM.call('kiosk.submitTradeIn', { customerId: K.customer.customerId, variantId: F.variantId, colorId: F.colorId, imei: F.imei,
-        serialNumber: F.serial, notes: F.notes, idempotencyKey: key() }).then(function (res) {
+      QM.call('kiosk.submitTradeIn', Object.assign({ customerId: K.customer.customerId, variantId: F.variantId, colorId: F.colorId, imei: F.imei,
+        serialNumber: F.serial, notes: F.notes, idempotencyKey: key() }, idc.params())).then(function (res) {
         if (btn) btn.disabled = false;
         if (!res || !res.ok) { refused(msg, res, 'The trade-in could not be created.', F.imei); return; }
         startInspection(res.tradeInId, F.imei, null);
@@ -429,12 +450,14 @@
       var i = QM.input(x[0] === 'basePrice' ? 'number' : 'text', '', x[2]); i.setAttribute('data-qm', 'manual-' + x[0]); f[x[0]] = i;
       card.appendChild(QM.field(x[1], i));
     });
+    var idc = idConsent(card);
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
     var a = el('div', 'kq-actions');
     var go = QM.button('Start inspection', function () {
+      if (!idc.ok(msg)) return;
       go.disabled = true;
-      QM.call('kiosk.submitTradeIn', { customerId: c.customerId, imei: f.imei.value, idempotencyKey: key(),
-        manual: { brand: f.brand.value, model: f.model.value, storage: f.storage.value, color: f.color.value, basePrice: f.basePrice.value } }).then(function (res) {
+      QM.call('kiosk.submitTradeIn', Object.assign({ customerId: c.customerId, imei: f.imei.value, idempotencyKey: key(),
+        manual: { brand: f.brand.value, model: f.model.value, storage: f.storage.value, color: f.color.value, basePrice: f.basePrice.value } }, idc.params())).then(function (res) {
         go.disabled = false;
         if (!res || !res.ok) { refused(msg, res, 'The trade-in could not be opened.', f.imei.value); return; }
         startInspection(res.tradeInId, f.imei.value, null);
@@ -459,18 +482,20 @@
       ['Value', QM.money(res.finalValue) + ' ' + (res.currency || '')], ['Grade', res.gradeName || res.grade], ['Inspected by', res.inspectedBy]
     ]));
     var a = el('div', 'kq-actions');
-    // One print: the technical report and the receipt together.
-    var both = QM.button('Print', function () { printDocs(res.tradeInId, ['EVALUATION', 'PAYOUT']); }); both.setAttribute('data-qm', 'kiosk-print');
-    a.appendChild(both);
+    // The technical report and the receipt print separately (owner request 2026-12-19), each with its terms page.
+    var rep = QM.button('Print technical report', function () { printDocs(res.tradeInId, ['EVALUATION']); }); rep.setAttribute('data-qm', 'kiosk-print-report');
+    a.appendChild(rep);
+    var rc = QM.button('Print receipt', function () { printDocs(res.tradeInId, ['PAYOUT']); }); rc.setAttribute('data-qm', 'kiosk-print-receipt');
+    a.appendChild(rc);
     var again = QM.button('New trade-in', function () { renderCustomerStep(); }, 'secondary'); again.setAttribute('data-qm', 'kiosk-again');
     a.appendChild(again);
     a.appendChild(QM.button('Home', renderHome, 'secondary'));
     det.appendChild(a);
     m.appendChild(det);
-    printDocs(res.tradeInId, ['EVALUATION', 'PAYOUT']);
   }
 
-  // The technical report and the receipt, one print preview (each prints as its own page).
+
+  // One document per print preview; each carries its terms page (qm-docs).
   function printDocs(id, types) {
     return Promise.all(types.map(function (t) { return QM.call('docs.get', { type: t, id: id }); })).then(function (rs) {
       var bad = rs.filter(function (r) { return !r || !r.ok; })[0];

@@ -90,7 +90,16 @@
 
   // Its own A4 page right after every document the customer receives (order, evaluation, voucher, receipts), so
   // printed double-sided the terms are on the BACK of each sheet (owner request 2026-12-14); the front keeps its layout.
-  function termsPage(ref, note) {
+  // A Carrefour document carries the Repair & Trade-in Acknowledgement – Carrefour, filled in, on one page of small
+  // print (owner request 2026-12-19); every other document carries the trade-in terms.
+  function isCarrefour(d) { return /carrefour/i.test((d && (d.vendorName || d.vendor)) || ''); }
+  function ackPage(d, ref) {
+    return page(QM_ACK.compact({ reference: ref, date: new Date().toISOString().slice(0, 10), name: d.customerName, phone: d.customerPhone || d.customerMobile,
+      device: d.device, imei: d.imei, idDocument: d.idDocument, consent: d.dataConsent, tradeIn: true,
+      staff: (d.evaluation && d.evaluation.technician) || d.issuedBy || d.employeeName || '' }));
+  }
+  function termsPage(ref, note, d) {
+    if (d && isCarrefour(d) && window.QM_ACK) return ackPage(d, ref);
     if (!window.QM_TERMS) return '';
     var body = header('Terms and Conditions', 'الشروط والأحكام', ref) +
       QM_TERMS.html({ cls: 'qd-terms', title: 'Trade-in terms and conditions',
@@ -131,7 +140,7 @@
         return '<tr><td>' + bi(r[0], r[1]) + '</td><td class="num">' + esc(r[2]) + '</td></tr>';
       }).join('') + '</tbody></table>') : '') +
       footer('Trade-in order ' + d.tradeInId + ' · scan the QR code to verify this order');
-    return page(body) + termsPage(d.tradeInId);
+    return page(body) + termsPage(d.tradeInId, null, d);
   }
 
   /* ------------------------------------------------------------- B. Qatar Mobile digital voucher */
@@ -174,7 +183,7 @@
       '<div class="qv-fine">This voucher is unique to trade-in ' + esc(d.tradeInId) + '. Reprints carry the same number, value and QR code; a copy does not create a second voucher. ' +
       'Verify at ' + esc((window.QM_DOC_ORIGIN || location.origin).replace(/^https?:\/\//, '')) + ' by scanning the QR code.</div>' +
       footer('Qatar Mobile digital voucher ' + d.number);
-    return page(body, { voucher: true }) + termsPage(d.number);
+    return page(body, { voucher: true }) + termsPage(d.number, null, d);
   }
 
   /* ------------------------------------------------------------- C. Carrefour credit / voucher confirmation */
@@ -208,7 +217,7 @@
         kv('Customer acknowledgment', 'تأكيد العميل', stamp(d.ackLabel, ackKind(d.ackStatus))) + kv('Acknowledged', 'تاريخ التأكيد', esc(d.ackDate))) +
       '</div>') + (d.remarks ? section('Remarks', 'ملاحظات', '<p dir="auto">' + esc(d.remarks) + '</p>') : '') +
       '<p class="qd-note">' + esc(d.disclaimer || '') + '</p>' + footer((club ? 'Qatar Mobile device receipt ' + d.tradeInId : 'Issuance confirmation ' + d.number) + ' · recorded through the Qatar Mobile Trade-In platform');
-    return page(body) + termsPage(club ? d.tradeInId : d.number);
+    return page(body) + termsPage(club ? d.tradeInId : d.number, null, d);
   }
   // A mobile number on the Carrefour slip shows only its last four digits.
   function maskMobile(m) {
@@ -241,7 +250,7 @@
       '</div>' +
       '<div class="qd-sign"><div><span></span>' + bi('Customer signature', 'توقيع العميل') + '</div><div><span></span>' + bi('Employee signature', 'توقيع الموظف') + '</div></div>' +
       footer('Cash payment receipt ' + d.number);
-    return page(body) + termsPage(d.number);
+    return page(body) + termsPage(d.number, null, d);
   }
 
   /* ------------------------------------------------------------- E. technical evaluation report */
@@ -281,7 +290,7 @@
       (ev.blockedReason ? '<div class="qd-banner bad">' + esc(ev.blockedReason) + '</div>' : '') +
       (ev.notes ? section('Technician notes', 'ملاحظات الفني', '<p dir="auto">' + esc(ev.notes) + '</p>') : '') +
       footer('Technical evaluation of ' + d.tradeInId);
-    return page(body, { flow: (ev.checks || []).length > 10 }) + termsPage(d.tradeInId);
+    return page(body, { flow: (ev.checks || []).length > 10 }) + termsPage(d.tradeInId, null, d);
   }
 
   /* ------------------------------------------------------------- F. monthly settlement statement */
@@ -397,7 +406,10 @@
     }
     var url = verifyUrl(d.verifyPath);
     var qr = qrSvg(url, 30);
-    var terms = window.QM_TERMS ? '<div class="tr-terms"><b>Terms and conditions · الشروط والأحكام</b><ol>' + QM_TERMS.en.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
+    var A = window.QM_ACK && isCarrefour(d) ? QM_ACK.data : null;
+    var terms = A ? '<div class="tr-terms"><b>Repair &amp; trade-in terms · الشروط والأحكام</b>' + A.sections.map(function (x) {
+      return '<div><b>' + esc(x.n + ' ' + x.en_t) + '</b> ' + x.en.map(esc).join(' ') + '</div><div dir="rtl" lang="ar"><b>' + esc(x.ar_t) + '</b> ' + x.ar.map(esc).join(' ') + '</div>';
+    }).join('') + '</div>' : window.QM_TERMS ? '<div class="tr-terms"><b>Terms and conditions · الشروط والأحكام</b><ol>' + QM_TERMS.en.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
       '<ol dir="rtl" lang="ar">' + QM_TERMS.ar.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
       '<div>Accepted by the customer in the app (v' + esc(QM_TERMS.version) + ').</div></div>' : '';
     var body = '<div class="tr-brand">' + logoMark(13) + wordmark(8) + '</div>' +

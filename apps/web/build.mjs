@@ -55,7 +55,9 @@ const PAGE_ALLOWLIST = ['app', 'a-home', 'a-tradeins', 'a-collections', 'a-settl
   'a-approvals', 'a-finance', 'f-pending', 'f-paid', 'f-completed', 'v-finance', 't-owner', 't-done',
   // payout methods, orders, reports, issues, redemption, users (qm-payout.js)
   // six collections: category step, device-type questions, serial numbers (qm-collections.js)
-  'a-orders', 'a-issues', 'a-rpt', 'a-redeem', 'a-payouts', 'a-users', 'v-orders', 'v-issues', 'v-redeem', 'v-rpt', 'f-orders', 'f-rpt', 't-ack'];
+  'a-orders', 'a-issues', 'a-rpt', 'a-redeem', 'a-payouts', 'a-users', 'v-orders', 'v-issues', 'v-redeem', 'v-rpt', 'f-orders', 'f-rpt', 't-ack',
+  // the stock manager (qm-stock.js)
+  's-dash', 's-items', 's-purchase', 's-transfer', 's-count', 's-handover', 's-moves', 's-stores', 's-sections'];
 
 const bootStatic = {
   platform: 'Qatar Mobile', currency: 'QAR', countryCode: '+974', baseUrl: '',
@@ -82,6 +84,9 @@ ${readFileSync(join(here, 'qm-transport.js'), 'utf8')}
 </script>
 <script>
 ${readFileSync(join(here, 'qm-terms.js'), 'utf8')}
+</script>
+<script>
+${readFileSync(join(here, 'qm-ack.js'), 'utf8')}
 </script>`;
 // The transport must exist before Client.html runs.
 html = html.replace('<?!= partials.Client ?>', () => `${bootScript}\n<?!= partials.Client ?>`);
@@ -92,7 +97,7 @@ if (mode === 'railway') {
 for (const p of PARTIALS) html = html.replace(`<?!= partials.${p} ?>`, () => readFileSync(join(legacy, `${p}.html`), 'utf8'));
 html = html.replace('QM.boot(<?!= boot ?>);', 'QM.boot(window.__QM_BOOT__);');
 // Visual fixes over the unchanged 3.1 styles, last in the page so they apply.
-html = html.replace('</body>', () => `<style>\n${readFileSync(join(here, 'qm-overrides.css'), 'utf8')}\n${navIconCss()}\n</style>\n<script>\n${readFileSync(join(here, 'qm-ui.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-flow.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-import.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-commission.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-workflow.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-imei.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-docs.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-payout.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-collections.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-site.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-kiosk.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-kiosk-services.js'), 'utf8')}\n</script>\n</body>`);
+html = html.replace('</body>', () => `<style>\n${readFileSync(join(here, 'qm-overrides.css'), 'utf8')}\n${navIconCss()}\n</style>\n<script>\n${readFileSync(join(here, 'qm-ui.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-flow.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-import.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-commission.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-workflow.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-imei.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-docs.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-payout.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-collections.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-site.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-kiosk.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-kiosk-services.js'), 'utf8')}\n</script>\n<script>\n${readFileSync(join(here, 'qm-stock.js'), 'utf8')}\n</script>\n</body>`);
 html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n  <title>Qatar Mobile Trade-In</title>');
 if (/<\?!?=/.test(html)) { console.error('Unresolved template tag left in the output.'); process.exit(4); }
 
