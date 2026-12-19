@@ -62,9 +62,11 @@ async function main() {
   await t.deps.pool.query(`delete from public.vendor_payout_methods where vendor_id = 'VND-001'`);
   await t.deps.pool.query(`insert into public.vendor_payout_methods (vendor_id, method, enabled, display_order, updated_by) values ('VND-001', 'CARREFOUR_CLUB_CREDIT', true, 1, 'test')`);
 
-  const browser = await chromium.launch();
+  // QM_FAKE_CAMERA=<file.y4m> (a video of the IMEI barcode): the camera scanner is tested end to end.
+  const cam = process.env.QM_FAKE_CAMERA;
+  const browser = await chromium.launch(cam ? { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${cam}`] } : {});
   try {
-    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, ...(cam ? { permissions: ['camera'] } : {}) });
     const p = await ctx.newPage();
     p.on('pageerror', (e: Error) => errors.push(e.message));
     p.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error' && !/favicon|status of 4\d\d/.test(m.text())) errors.push(m.text()); });
@@ -324,8 +326,22 @@ async function main() {
       await p.locator('[data-qm="protection-product"]').selectOption({ index: 1 });
       await p.locator('[data-qm="protection-manual"]').click();
       await p.locator('[data-qm="protection-device"]').fill('Apple iPhone 15 Pro Max');
-      await p.locator('[data-qm="protection-imei"]').fill('490154203237518');
-      if (replacement) { await p.locator('[data-qm="protection-replacement"]').check({ timeout: 10_000 }); }
+      if (!replacement && cam) {
+        // The camera reads the IMEI barcode.
+        await p.locator('[data-qm="imei-scan"]').click();
+        await p.waitForFunction(`(document.querySelector('[data-qm="protection-imei"]') || {}).value === '490154203237518'`, null, { timeout: 20_000 });
+        check(true, 'protection: the camera scans the IMEI barcode into the field');
+      } else {
+        // A USB / Bluetooth scanner types the digits and Enter.
+        await p.locator('[data-qm="protection-imei"]').pressSequentially('490154203237518', { delay: 5 });
+        await p.locator('[data-qm="protection-imei"]').press('Enter');
+      }
+      if (replacement) {
+        await p.locator('[data-qm="protection-plan"]').waitFor({ timeout: 10_000 });
+        const planText = await p.locator('[data-qm="protection-plan"]').textContent();
+        check(/3 of 3 replacements left/.test(planText ?? ''), `the plan shows on the IMEI typed by a scanner (${planText})`);
+        await p.locator('[data-qm="protection-replacement"]').check({ timeout: 10_000 });
+      }
       await p.screenshot({ path: `${OUT}/protection-${replacement ? 'replacement' : 'new'}.png`, fullPage: true });
       await p.locator('[data-qm="protection-complete"]').click();
       await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });

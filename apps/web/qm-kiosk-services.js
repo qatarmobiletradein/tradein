@@ -265,6 +265,7 @@
     var complaint = ta('', 'What is wrong, in the customer\u2019s words'); complaint.setAttribute('data-qm', 'repair-complaint');
     var notes = ta('', 'Accessories handed over, visible damage, passcode given…'); notes.style.minHeight = '60px';
     card.appendChild(QM.field('Device', device)); card.appendChild(QM.field('IMEI or serial number', imei));
+    if (window.QMImei && QMImei.attach) QMImei.attach(imei);
     card.appendChild(QM.field('The customer\u2019s problem', complaint)); card.appendChild(QM.field('Notes (optional)', notes));
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
     var a = el('div', 'kq-actions');
@@ -479,6 +480,8 @@
     card.appendChild(el('h3', null, '3 · IMEI'));
     var imei = QM.input('text', '', '15 digits (dial *#06#) or the serial number'); imei.setAttribute('data-qm', 'protection-imei'); imei.setAttribute('inputmode', 'numeric');
     card.appendChild(QM.field('IMEI or serial number', imei, 'The plan gives this device 3 replacements within 12 months at 20 QAR each.'));
+    // Scan the IMEI with the camera, or with a USB / Bluetooth scanner that types it (owner request 2026-12-19).
+    if (window.QMImei && QMImei.attach) QMImei.attach(imei);
     var planBox = el('div'); card.appendChild(planBox);
     var total = el('div', 'ks-total'); card.appendChild(total);
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
@@ -496,7 +499,7 @@
       var p = st.plan;
       var box = el('div', 'notice ok'); box.setAttribute('data-qm', 'protection-plan');
       box.appendChild(el('b', null, 'Protection plan found for this IMEI'));
-      box.appendChild(el('div', null, p.used + ' of ' + p.allowed + ' replacements used · valid until ' + p.expires + (p.device ? ' · ' + p.device : '')));
+      box.appendChild(el('div', null, p.left + ' of ' + p.allowed + ' replacements left (' + p.used + ' used) · valid until ' + p.expires + (p.device ? ' · ' + p.device : '')));
       var lab = el('label'); lab.style.display = 'flex'; lab.style.gap = '8px'; lab.style.marginTop = '8px'; lab.style.alignItems = 'center';
       var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = st.replacement; cb.setAttribute('data-qm', 'protection-replacement');
       cb.onchange = function () { st.replacement = cb.checked; recalc(); };
