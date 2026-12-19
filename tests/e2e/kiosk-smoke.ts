@@ -360,6 +360,7 @@ async function main() {
       const rt = (await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('body').textContent()) ?? '';
       check(/Service Receipt/.test(rt) && /Paid at the Carrefour POS/.test(rt), `protection ${replacement ? 'replacement' : 'sale'}: paid at the POS, the service receipt prints`);
       if (!replacement) { await p.screenshot({ path: `${OUT}/protection-receipt.png` }); await dump(p, 'kiosk-print-order', 'protection-receipt'); await p.locator('[data-qm="print-thermal"]').click(); await dump(p, 'kiosk-print-order', 'protection-receipt-thermal'); }
+      else { await dump(p, 'kiosk-print-order', 'replacement-receipt'); await p.locator('[data-qm="print-thermal"]').click(); await dump(p, 'kiosk-print-order', 'replacement-receipt-thermal'); }
       await p.getByRole('button', { name: 'Close', exact: true }).last().click();
       await p.locator('.kq-top a').first().click();
     };

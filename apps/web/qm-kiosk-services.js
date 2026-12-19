@@ -106,6 +106,21 @@
     }
     return paid ? 'Screen Protection Service Receipt' : 'Screen Protection Payment Slip';
   }
+  // The screen-protection plan on the receipt: which replacement this is, how many are left, until when, and the saving.
+  function planLines(o) {
+    var p = o.plan; var out = [];
+    if (o.replacement) {
+      out.push('Replacement under the screen protection plan' + (p ? ' \u00b7 ' + p.used + ' of ' + p.allowed + ' used' : ''));
+      if (o.regularPrice) out.push('Regular price ' + QM.money(o.regularPrice) + ' QAR \u00b7 plan price ' + QM.money(o.total) + ' QAR \u00b7 you save ' + QM.money(Math.max(0, o.regularPrice - o.total)) + ' QAR');
+    } else out.push('Includes the screen protection plan: 3 replacements within 12 months at 20 QAR each');
+    out.push('IMEI ' + (o.imei || '\u2014') + (o.planId ? ' \u00b7 plan ' + o.planId : '') + (p ? ' \u00b7 ' + p.left + ' replacement' + (p.left === 1 ? '' : 's') + ' left \u00b7 valid until ' + p.expires : '') + '. See the policy overleaf.');
+    return out;
+  }
+  // What the Carrefour stamp confirms (owner request 2026-12-19).
+  function stampNote(o) {
+    return o.service === 'REPAIR' ? 'Carrefour POS stamp \u2014 confirms the repair amount has been received from the customer'
+      : 'Carrefour POS stamp \u2014 confirms the amount of this slip has been received from the customer';
+  }
   function printOrderNow(o) {
     var ctx = Q.ctx() || {};
     var qr = orderQr(o.orderId);
@@ -124,10 +139,8 @@
         '<div class="sub">This is a service record, not a payment receipt. The payment receipt is issued by Carrefour.</div></div>'
       : payable ? '<div class="note pay"><div class="nt">NOT A PAYMENT RECEIPT</div><ol>' + NOT_PAID_STEPS.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol></div>'
       : '<div class="note"><b>Not a payment receipt.</b> The price is confirmed when the customer agrees to the diagnosis. Keep this card to collect the device; payment is made at the Carrefour POS when the repair is ready.</div>';
-    var plan = !repair ? '<div class="plan"><b>' + (o.replacement ? 'Replacement under the screen protection plan' : 'Includes the screen protection plan') + '</b>' +
-      '<div class="sub">' + (o.replacement ? 'One of the 3 replacements of the plan for IMEI ' : '3 replacements within 12 months at 20 QAR each for IMEI ') + esc(o.imei || '—') +
-      (o.planId ? ' · plan ' + esc(o.planId) : '') + '. See the policy overleaf.</div></div>' : '';
-    var stamp = payable || paid ? '<div class="stamp"><span>Carrefour POS stamp</span></div>' : '';
+    var plan = !repair ? '<div class="plan" data-qm="order-plan">' + planLines(o).map(function (x, i) { return i ? '<div class="sub">' + esc(x) + '</div>' : '<b>' + esc(x) + '</b>'; }).join('') + '</div>' : '';
+    var stamp = payable || paid ? '<div class="stamp" data-qm="order-stamp"><span>' + esc(stampNote(o)) + '</span></div>' : '';
     var css = '@page{size:A4;margin:12mm}*{box-sizing:border-box}html,body{margin:0}' +
       'body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1F2024;font-size:12.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.sheet{max-width:186mm;margin:0 auto}' +
@@ -144,7 +157,7 @@
       '.tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;padding:10px 12px;background:#16BCDC;color:#fff;border-radius:8px}.tot b{font-size:20px}' +
       '.plan{margin-top:12px;border-left:4px solid #16BCDC;background:#F1FAFC;padding:8px 12px;border-radius:0 8px 8px 0}' +
       '.foot{display:grid;grid-template-columns:' + (stamp ? '1fr 1fr 1.1fr' : '1fr 1fr') + ';gap:18px;margin-top:28px;align-items:end}.sig{border-top:1px solid #9AA5B1;padding-top:5px;color:#56606B;font-size:11px}' +
-      '.stamp{border:1.5px dashed #9AA5B1;border-radius:10px;height:34mm;display:flex;align-items:flex-end;justify-content:center;padding:6px;color:#9AA5B1;font-size:11px;letter-spacing:.06em;text-transform:uppercase}' +
+      '.stamp{border:1.5px dashed #9AA5B1;border-radius:10px;height:34mm;display:flex;align-items:flex-end;justify-content:center;padding:6px 8px;color:#6B7785;font-size:10px;line-height:1.35;text-align:center}' +
       '.front{position:relative;height:268mm;overflow:hidden}.front .qr{position:absolute;left:0;bottom:0;margin:0}.qr{display:flex;align-items:center;gap:12px;margin-top:20px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
       '.back{break-before:page;page-break-before:always}';
     var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body><div class="sheet front">' +
@@ -205,7 +218,7 @@
       'h1{font-size:11pt;text-align:center;margin:1mm 0 .5mm}.c{text-align:center}.ref{text-align:center;font:700 10pt monospace}hr{border:0;border-top:1px dashed #000;margin:2.5mm 0}' +
       '.kv{display:flex;justify-content:space-between;gap:2mm}.kv span{flex:1}.kv b{text-align:right;word-break:break-word}' +
       '.box{border:1.5px solid #000;padding:1.5mm;margin:2mm 0;font-weight:700}.box ol{margin:1mm 0 0;padding-left:4mm;font-weight:400}' +
-      '.amt{text-align:center;font-size:17pt;font-weight:900;margin:1mm 0}.stamp{border:1px dashed #000;height:22mm;margin-top:3mm;display:flex;align-items:flex-end;justify-content:center;font-size:7pt;padding:1mm}' +
+      '.amt{text-align:center;font-size:17pt;font-weight:900;margin:1mm 0}.stamp{border:1px dashed #000;height:22mm;margin-top:3mm;display:flex;align-items:flex-end;justify-content:center;font-size:7pt;padding:1mm;text-align:center}' +
       '.sig{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-top:6mm;font-size:7.5pt}.sig div{border-top:1px solid #000;padding-top:1mm}' +
       '.qr{display:flex;align-items:center;gap:3mm}.qr svg{width:24mm;height:24mm}.qr b{display:block;font-family:monospace}' +
       '.terms{font-size:6.6pt;line-height:1.35}.terms div{margin-top:.8mm}';
@@ -220,8 +233,8 @@
       (o.complaint ? '<hr><b>Problem</b><div>' + esc(o.complaint) + '</div>' : '') + (o.diagnosis ? '<b>Diagnosis</b><div>' + esc(o.diagnosis) + '</div>' : '') +
       (lines ? '<hr>' + lines + '<hr><div class="c">' + (payable ? 'Amount to pay at the Carrefour POS' : paid ? 'Total paid at the Carrefour POS' : 'Estimated total') + '</div>' +
         '<div class="amt">' + esc(QM.money(o.total)) + ' ' + esc(o.currency || CUR) + '</div>' : '') +
-      (!repair ? '<div class="c">' + (o.replacement ? 'Replacement under the protection plan' : 'Includes the protection plan: 3 replacements within 12 months at 20 QAR each') + '</div>' : '') +
-      (payable || paid ? '<div class="stamp">Carrefour POS stamp</div>' : '') +
+      (!repair ? '<div class="box" style="font-weight:400">' + planLines(o).map(function (x, i) { return i ? '<div>' + esc(x) + '</div>' : '<b>' + esc(x) + '</b>'; }).join('') + '</div>' : '') +
+      (payable || paid ? '<div class="stamp">' + esc(stampNote(o)) + '</div>' : '') +
       '<div class="sig"><div>Customer<br>' + esc(o.customerName || '') + '</div><div>Qatar Mobile staff<br>' + esc(o.staffName || '') + '</div></div>' +
       (qr ? '<hr><div class="qr" data-qm="order-qr">' + qr + '<div>Reference<b>' + esc(o.orderId) + '</b></div></div>' : '') +
       '<hr>' + terms + '</body></html>';

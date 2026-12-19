@@ -212,7 +212,8 @@ export async function saveServiceItem(ctx: Ctx, p: SaveItem) {
 function orderView(o: OrderRow, lines?: { line_no: number; kind: string; item_id: string | null; stock_item_id: string | null; name: string; quantity: number; unit_price: string; line_total: string; warranty_days: number | null }[]) {
   const next = o.service === 'REPAIR' ? REPAIR_FLOW[o.status] ?? []
     : o.status === 'AWAITING_PAYMENT' ? ['COMPLETED', 'CANCELLED'] : o.status === 'COMPLETED' ? ['CANCELLED'] : [];
-  const ox = o as OrderRow & { plan_id?: string | null; replacement?: boolean | null; product_id?: string | null };
+  const ox = o as OrderRow & { plan_id?: string | null; replacement?: boolean | null; product_id?: string | null; plan_used?: number | null; plan_allowed?: number | null;
+    plan_expires?: Date | null; regular_price?: string | null };
   return {
     orderId: o.id, service: o.service, status: o.status, statusLabel: STATUS_LABEL[o.status] ?? o.status, next,
     customerName: o.customer_name ?? '', customerPhone: formatPhone(o.customer_phone), device: o.device ?? '', imei: o.imei ?? '',
@@ -222,6 +223,9 @@ function orderView(o: OrderRow, lines?: { line_no: number; kind: string; item_id
     complaint: o.complaint ?? '', diagnosis: o.diagnosis ?? '', diagnosedBy: o.diagnosed_by ?? '', diagnosedAt: fmtDateTime(o.diagnosed_at),
     labourDescription: o.labour_description ?? '', labourPrice: o.labour_price === null ? null : centsToNumber(toCentsOrNull(o.labour_price) ?? 0),
     partsTaken: o.parts_taken, planId: ox.plan_id ?? '', replacement: !!ox.replacement, productId: ox.product_id ?? '',
+    plan: ox.plan_id && ox.plan_allowed != null ? { used: ox.plan_used ?? 0, allowed: ox.plan_allowed, left: ox.plan_allowed - (ox.plan_used ?? 0),
+      expires: fmtDateTime(ox.plan_expires ?? null).slice(0, 10) } : null,
+    regularPrice: ox.regular_price == null ? null : centsToNumber(toCentsOrNull(ox.regular_price) ?? 0),
     staffName: o.staff_name ?? '', branchName: o.branch_name ?? '', vendorName: o.vendor_name ?? '', branchAddress: o.branch_address ?? '',
     ...(lines ? { lines: lines.map((l) => ({
       kind: l.kind, itemId: l.item_id ?? '', stockItemId: l.stock_item_id ?? '', name: l.name, quantity: l.quantity, unitPrice: centsToNumber(toCentsOrNull(l.unit_price) ?? 0),
@@ -230,8 +234,9 @@ function orderView(o: OrderRow, lines?: { line_no: number; kind: string; item_id
   };
 }
 
-const ORDER_SELECT = `select o.*, u.full_name as staff_name, b.name as branch_name, b.address as branch_address, v.name as vendor_name
-  from public.kiosk_orders o join public.app_users u on u.id = o.created_by_staff
+const ORDER_SELECT = `select o.*, u.full_name as staff_name, b.name as branch_name, b.address as branch_address, v.name as vendor_name,
+    pl.replacements_used as plan_used, pl.replacements_allowed as plan_allowed, pl.expires_at as plan_expires, si.sell_price as regular_price
+  from public.kiosk_orders o left join public.kiosk_protection_plans pl on pl.id = o.plan_id left join public.kiosk_stock_items si on si.id = o.stock_item_id join public.app_users u on u.id = o.created_by_staff
   join public.branches b on b.id = o.branch_id join public.vendors v on v.id = o.vendor_id`;
 
 async function loadOrder(ctx: Ctx, orderId: string, lock = false): Promise<OrderRow> {

@@ -224,7 +224,12 @@
         kv('Location', 'الموقع', esc([d.vendor, d.branch].filter(Boolean).join(' – '))) + kv('Received by', 'استلمه', 'Qatar Mobile · قطر موبايل')) +
       section('Customer and device', 'العميل والجهاز', kv('Customer', 'العميل', esc(d.customerName)) + kv('Mobile (MY CLUB)', 'الجوال', '<strong>' + esc(d.customerMobile) + '</strong>') +
         kv('Device', 'الجهاز', esc(d.device)) + kv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', esc(d.imei))) +
-      '</div>';
+      '</div>' + clubStamp();
+  }
+  // Carrefour stamps the slip when the value is in the customer's MY CLUB account (owner request 2026-12-19).
+  var CLUB_STAMP = 'Carrefour stamp \u2014 confirms the trade-in value has been transferred to the customer\u2019s account in the MY CLUB app';
+  function clubStamp() {
+    return '<div class="qd-cstamp" data-qm="club-stamp"><span>' + esc(CLUB_STAMP) + '</span></div>';
   }
   function maskImei(v) { var s = String(v || ''); return s.length > 8 ? s.slice(0, 4) + '••••••••'.slice(0, Math.max(0, s.length - 7)) + s.slice(-3) : s; }
 
@@ -377,7 +382,8 @@
       amountLabel = 'Agreed trade-in value'; amountLabelAr = 'قيمة الاستبدال'; amount = d.amount;
       method = '';
       box = '<div class="tr-box"><b>Device received by Qatar Mobile.</b><br>Take this slip to Carrefour Customer Service to receive your MY CLUB points.' +
-        '</div><div class="tr-note" style="text-align:center">Not cash · MY CLUB points are added by Carrefour only</div>';
+        '</div><div class="tr-note" style="text-align:center">Not cash · MY CLUB points are added by Carrefour only</div>' +
+        '<div class="tr-stamp">' + esc(CLUB_STAMP) + '</div>';
     } else if (d.type === 'EXTERNAL_CONFIRMATION') {
       var payer = d.vendor || 'the partner';
       title = club ? 'Carrefour MY CLUB Credit Receipt' : 'Voucher Confirmation';
@@ -459,6 +465,8 @@
     '.qd-hero{display:flex;justify-content:space-between;align-items:center;background:#F5F7F9;border:1px solid #E2E8F0;border-radius:3mm;padding:5mm 6mm;margin-bottom:5mm;gap:6mm}',
     '.qd-hero-label{color:#4A5568;font-size:9pt}.qd-hero-value{font-size:22pt;font-weight:700;color:#1F2024;letter-spacing:.3px}.qd-hero-meta{color:#4A5568;font-size:9pt}',
     '.qd-qrbox{display:flex;align-items:center;gap:3mm;text-align:start}.qd-qrcap{font-size:8pt;color:#4A5568}',
+    '.qd-cstamp{margin:6mm 0 0 auto;width:78mm;height:34mm;border:1.5px dashed #9AA5B1;border-radius:3mm;display:flex;align-items:flex-end;justify-content:center;padding:2mm 3mm;color:#6B7785;font-size:7.5pt;line-height:1.35;text-align:center}' +
+    '.tr-stamp{border:1px dashed #000;height:24mm;margin-top:3mm;display:flex;align-items:flex-end;justify-content:center;text-align:center;font-size:7pt;padding:1mm}',
     // The QR code sits in the same place on every receipt and report: bottom left, above the footer (owner request 2026-12-19).
     '.qmdoc-page:not(.flow):not(.thermal) .qd-qrfix{position:absolute;left:14mm;bottom:15mm}.qmdoc-page.flow .qd-qrfix{margin-top:6mm}' +
     '.qmdoc-page:not(.flow):not(.thermal):has(.qd-qrfix) .qd-inner{padding-bottom:46mm}',
