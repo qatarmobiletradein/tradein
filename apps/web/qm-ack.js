@@ -182,35 +182,39 @@
   }
 
   // One A4 page in small print (owner request 2026-12-19): printed after every report and receipt.
-  var CSS_SMALL = '.qa-sm{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1F2024;font-size:8.6px;line-height:1.38}' +
-    '.qa-sm .qa-h{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1.5px solid #16BCDC;padding-bottom:3px;margin-bottom:4px;font-size:9.5px;font-weight:700}' +
+  var CSS_SMALL = '.qa-sm{font-family:-apple-system,Segoe UI,Roboto,Tahoma,"Noto Naskh Arabic",Arial,sans-serif;color:#1F2024;font-size:6.9px;line-height:1.28}' +
+    '.qa-sm .qa-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-bottom:1.5px solid #16BCDC;padding-bottom:3px;margin-bottom:4px;font-size:9.5px;font-weight:700}' +
     '.qa-sm .qa-h small{font-weight:400;font-family:monospace;font-size:8px}' +
-    '.qa-sm .qa-i{margin-bottom:4px;font-weight:600}' +
-    '.qa-sm table{width:100%;border-collapse:collapse;margin:2px 0 4px}.qa-sm td{border:0.5px solid #CBD5E1;padding:3px 5px;width:25%;font-size:9px;font-weight:600}' +
-    '.qa-sm td b{display:block;font-size:7.2px;text-transform:uppercase;letter-spacing:.03em;color:#56606B;font-weight:400}' +
-    '.qa-sm .qa-cols{column-count:2;column-gap:12px;column-rule:0.5px solid #E2E8F0}' +
-    '.qa-sm .qa-s{break-inside:avoid;page-break-inside:avoid;margin:0 0 5px}' +
-    '.qa-sm .qa-t{font-weight:700;background:#F1F5F9;padding:1.5px 4px;color:#0E5C7A;letter-spacing:.02em;display:flex;justify-content:space-between}' +
-    '.qa-sm p{margin:1px 0}.qa-sm [dir=rtl]{text-align:right}' +
-    '.qa-sm .qa-c{border:0.5px solid #CBD5E1;padding:2px 4px;margin:3px 0;display:grid;gap:8px}' +
-    '.qa-sm .qa-g{display:grid;grid-template-columns:2fr 1fr 2fr 1fr;gap:4px 12px;margin-top:16px}.qa-sm .qa-g div{border-top:0.5px solid #888;padding-top:2px;color:#56606B;min-height:18px}';
+    '.qa-sm table{width:100%;border-collapse:collapse}.qa-sm .qa-d{margin:0 0 4px}.qa-sm .qa-d td{border:0.5px solid #CBD5E1;padding:2px 4px;width:25%;font-size:8px;font-weight:600}' +
+    '.qa-sm .qa-d td b{display:block;font-size:6.4px;color:#56606B;font-weight:400;text-transform:uppercase;letter-spacing:.03em}' +
+    '.qa-sm .qa-bi td{width:50%;vertical-align:top;padding:1.5px 5px;border-bottom:0.5px solid #E2E8F0}.qa-sm .qa-bi td.en{border-right:0.5px solid #CBD5E1}' +
+    '.qa-sm .qa-bi tr{break-inside:avoid;page-break-inside:avoid}.qa-sm .qa-in{font-weight:600}' +
+    '.qa-sm .qa-t{font-weight:700;color:#0E5C7A;margin-bottom:.5px}.qa-sm td.ar{text-align:right;font-size:7.2px}' +
+    '.qa-sm p{margin:0 0 1px}' +
+    '.qa-sm .qa-g{display:grid;grid-template-columns:2fr 1fr 2fr 1fr;gap:4px 12px;margin-top:12px}.qa-sm .qa-g div{border-top:0.5px solid #888;padding-top:2px;color:#56606B;min-height:16px}';
 
   /** The acknowledgement as one page of small print, filled in. d: as body(). */
-  // Kiosk prints are English only (owner request 2026-12-19). d.extra: sections printed first (e.g. the protection policy).
+  // The terms page of every kiosk print: English and Arabic side by side, one A4 page (owner request 2026-12-20).
+  // d.extra: sections printed first ({title, paragraphs, title_ar, paragraphs_ar}, e.g. the protection policy).
   function compact(d) {
     d = d || {};
     var td = function (k, v) { return '<td><b>' + esc(k) + '</b>' + esc(v || '') + '</td>'; };
     var tick = d.tradeIn && d.consent ? '\u2611' : '\u2610';
-    var sec = function (n, t, ps) { return '<div class="qa-s"><div class="qa-t"><span>' + esc((n ? n + ' ' : '') + t) + '</span></div>' + ps.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</div>'; };
+    var row = function (n, en_t, en, ar_t, ar) {
+      return '<tr class="qa-r"><td class="en"><div class="qa-t">' + esc((n ? n + ' ' : '') + en_t) + '</div>' + en.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</td>' +
+        '<td class="ar" dir="rtl" lang="ar"><div class="qa-t">' + esc((n ? n + ' ' : '') + (ar_t || '')) + '</div>' + (ar || []).map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</td></tr>';
+    };
     return '<div class="qa-sm"><style>' + CSS_SMALL + '</style>' +
-      '<div class="qa-h"><span>' + esc(d.title || 'Qatar Mobile \u00b7 Terms, Conditions & Policy') + '</span><small>' + esc(d.reference || '') + (d.date ? ' \u00b7 ' + esc(d.date) : '') + '</small></div>' +
-      '<div class="qa-i"><div>' + esc(ACK.intro_en) + '</div></div>' +
-      '<table><tr>' + td('Customer name', d.name) + td('Mobile no.', d.phone) + td('Device model', d.device) + td('IMEI / serial no.', d.imei) + '</tr></table>' +
-      '<div class="qa-cols">' + (d.extra || []).map(function (x) { return sec('', x.title, x.paragraphs); }).join('') +
-      ACK.sections.map(function (x) { return sec(x.n, x.en_t, x.en); }).join('') + '</div>' +
-      (d.tradeIn ? '<div class="qa-c"><div><b>Trade-in only</b> \u00b7 QID / passport no.: ' + esc(d.idDocument || '') + '<br>' + tick + ' ' + esc(ACK.consent_en) + '</div></div>' : '') +
-      '<div class="qa-g"><div>Customer signature<br>' + esc(d.name || '') + '</div><div>Date</div>' +
-      '<div>Qatar Mobile representative<br>' + esc(d.staff || '') + '</div><div>Date</div></div>' +
+      '<div class="qa-h"><span>' + esc(d.title || 'Qatar Mobile \u00b7 Terms, Conditions & Policy') + '</span><span dir="rtl" lang="ar">الشروط والأحكام والسياسات</span><small>' + esc(d.reference || '') + (d.date ? ' \u00b7 ' + esc(d.date) : '') + '</small></div>' +
+      '<table class="qa-d"><tr>' + td('Customer name', d.name) + td('Mobile no.', d.phone) + td('Device model', d.device) + td('IMEI / serial no.', d.imei) + '</tr></table>' +
+      '<table class="qa-bi"><tr class="qa-r"><td class="en qa-in">' + esc(ACK.intro_en) + '</td><td class="ar qa-in" dir="rtl" lang="ar">' + esc(ACK.intro_ar) + '</td></tr>' +
+      (d.extra || []).map(function (x) { return row('', x.title, x.paragraphs, x.title_ar, x.paragraphs_ar); }).join('') +
+      ACK.sections.map(function (x) { return row(x.n, x.en_t, x.en, x.ar_t, x.ar); }).join('') +
+      (d.tradeIn ? '<tr class="qa-r"><td class="en"><b>Trade-in only</b> \u00b7 QID / passport no.: ' + esc(d.idDocument || '') + '<br>' + tick + ' ' + esc(ACK.consent_en) + '</td>' +
+        '<td class="ar" dir="rtl" lang="ar"><b>للاستبدال فقط</b> \u00b7 رقم البطاقة الشخصية / جواز السفر: ' + esc(d.idDocument || '') + '<br>' + tick + ' ' + esc(ACK.consent_ar) + '</td></tr>' : '') +
+      '</table>' +
+      '<div class="qa-g"><div>Customer signature \u00b7 <span dir="rtl" lang="ar">توقيع العميل</span><br>' + esc(d.name || '') + '</div><div>Date \u00b7 <span dir="rtl" lang="ar">التاريخ</span></div>' +
+      '<div>Qatar Mobile representative \u00b7 <span dir="rtl" lang="ar">ممثل قطر موبايل</span><br>' + esc(d.staff || '') + '</div><div>Date \u00b7 <span dir="rtl" lang="ar">التاريخ</span></div></div>' +
       '</div>';
   }
 

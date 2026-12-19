@@ -280,8 +280,10 @@ async function main() {
     const jf = p.frameLocator('[data-qm="kiosk-print-order"] iframe');
     const jobQr = await jf.locator('[data-qm="order-qr"] svg').count().catch(() => 0);
     const jobText = (await jf.locator('body').textContent()) ?? '';
-    check(jobQr === 1 && /Repair Job Card/.test(jobText) && !/[\u0600-\u06FF]/.test(jobText) && await jf.locator('[data-qm="order-terms"]').count() === 1,
-      `the job card: English only, reference QR, terms on the back (${jobQr})`);
+    const jobFront = (await jf.locator('.front').textContent()) ?? '';
+    const jobTerms = (await jf.locator('[data-qm="order-terms"]').textContent()) ?? '';
+    check(jobQr === 1 && /Repair Job Card/.test(jobText) && !/[\u0600-\u06FF]/.test(jobFront) && /[\u0600-\u06FF]/.test(jobTerms) && /CUSTOMER ELIGIBILITY/.test(jobTerms),
+      `the job card: front in English, reference QR, terms on the back in English and Arabic (${jobQr})`);
     await p.screenshot({ path: `${OUT}/jobcard-print.png` }); await dump(p, 'kiosk-print-order', 'jobcard');
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
     await p.locator('[data-qm="repair-diagnose"]').click();
@@ -348,8 +350,9 @@ async function main() {
       const f = p.frameLocator('[data-qm="kiosk-print-order"] iframe');
       const text = (await f.locator('body').textContent()) ?? '';
       if (!replacement) {
-        check(/Screen Protection Payment Slip/.test(text) && /NOT A PAYMENT RECEIPT/.test(text) && /SCREEN PROTECTION PLAN/.test(text) && !/[\u0600-\u06FF]/.test(text),
-          'the protection slip: English only, not a payment receipt, the plan policy on the back');
+        const front = (await f.locator('.front').textContent()) ?? '';
+        check(/Screen Protection Payment Slip/.test(text) && /NOT A PAYMENT RECEIPT/.test(text) && /SCREEN PROTECTION PLAN/.test(text) && /خطة حماية الشاشة/.test(text) && !/[\u0600-\u06FF]/.test(front),
+          'the protection slip: front in English, not a payment receipt, the plan policy on the back in English and Arabic');
         await p.screenshot({ path: `${OUT}/protection-slip.png` }); await dump(p, 'kiosk-print-order', 'protection-slip');
       }
       await p.getByRole('button', { name: 'Close', exact: true }).last().click();

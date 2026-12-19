@@ -91,6 +91,14 @@
       'A replacement is fitted at any Qatar Mobile kiosk on showing this receipt or the registered mobile number; the IMEI is checked against the plan.',
       'The plan is not transferable and has no cash value. It does not cover the device itself, its screen, or damage to the device.',
       'Unused replacements end when the plan expires. A protection that has been fitted cannot be refunded.'
+    ],
+    title_ar: 'خطة حماية الشاشة',
+    paragraphs_ar: [
+      'تبدأ الخطة من يوم دفع قيمة الحماية عند كاشير كارفور وتستمر 12 شهراً.',
+      'تشمل 3 تبديلات لحماية الشاشة بسعر 20 ريالاً لكل تبديل، لنفس الجهاز (رقم IMEI أو الرقم التسلسلي المذكور في هذا الإيصال) ولنفس العميل.',
+      'يتم التبديل في أي كشك لقطر موبايل عند إبراز هذا الإيصال أو رقم الجوال المسجل، ويتم التحقق من رقم IMEI مقابل الخطة.',
+      'الخطة غير قابلة للتحويل وليس لها قيمة نقدية، ولا تشمل الجهاز نفسه أو شاشته أو أي ضرر في الجهاز.',
+      'تنتهي التبديلات غير المستخدمة بانتهاء الخطة. لا يمكن استرداد قيمة الحماية بعد تركيبها.'
     ]
   };
   var NOT_PAID_STEPS = ['Take this slip to any Carrefour checkout.', 'Pay the amount shown and have this slip stamped by the cashier.',
