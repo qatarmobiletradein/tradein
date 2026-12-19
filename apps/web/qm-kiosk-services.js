@@ -100,11 +100,11 @@
   function slipTitle(o) {
     var paid = !!o.paymentReference;
     if (o.service === 'REPAIR') {
-      if (o.status === 'DELIVERED') return 'Repair · service receipt';
-      if (o.status === 'READY') return 'Repair · payment slip';
-      return 'Repair · job card';
+      if (o.status === 'DELIVERED') return 'Repair Service Receipt';
+      if (o.status === 'READY') return 'Repair Payment Slip';
+      return 'Repair Job Card';
     }
-    return paid ? 'Screen protection · service receipt' : 'Screen protection · payment slip';
+    return paid ? 'Screen Protection Service Receipt' : 'Screen Protection Payment Slip';
   }
   function printOrderNow(o) {
     var ctx = Q.ctx() || {};
@@ -132,8 +132,8 @@
       'body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1F2024;font-size:12.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.sheet{max-width:186mm;margin:0 auto}' +
       '.top{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:10px;border-bottom:3px solid #16BCDC}' +
-      '.brand{font-size:22px;font-weight:800;letter-spacing:-.01em;color:#0B1F2A}.brand i{font-style:normal;color:#16BCDC}.where{color:#56606B;font-size:12px;margin-top:2px}' +
-      '.doc{text-align:right}.doc h1{margin:0;font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:#0E5C7A}.doc .ref{font:600 14px ui-monospace,Menlo,Consolas,monospace;margin-top:3px}.doc .d{color:#56606B;font-size:11.5px}' +
+      '.brand{font-size:22px;font-weight:800;letter-spacing:-.01em;color:#0B1F2A}.brand i{font-style:normal;color:#16BCDC}.brand .qd-brand{display:inline-flex;align-items:center;gap:2.5mm}.brand img{display:block;max-width:none}.where{margin-top:4px}.where{color:#56606B;font-size:12px;margin-top:2px}' +
+      '.doc{text-align:right}.doc h1{margin:0;font-size:19px;font-weight:800;color:#1F2024}.doc .ref{font:600 14px ui-monospace,Menlo,Consolas,monospace;margin-top:3px}.doc .d{color:#56606B;font-size:11.5px}' +
       '.note{margin:14px 0;border-radius:10px;padding:10px 14px;background:#F4F7F9;border:1px solid #DCE3E8}.note .sub{color:#56606B;font-size:11.5px;margin-top:2px}' +
       '.note.pay{background:#FFF8E6;border:1.5px solid #E0A100}.note.pay .nt{font-weight:800;letter-spacing:.08em;color:#8A5A00;font-size:13px}.note.pay ol{margin:6px 0 0;padding-left:20px}' +
       '.note.ok{background:#EAF7F0;border-color:#9AD3B2}.note.void{background:#FCEAE9;border-color:#F0B4AF;color:#8C1D18}' +
@@ -148,7 +148,7 @@
       '.qr{display:flex;align-items:center;gap:12px;margin-top:20px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
       '.back{break-before:page;page-break-before:always}';
     var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body><div class="sheet">' +
-      '<div class="top"><div><div class="brand">Qatar <i>Mobile</i></div><div class="where">' + esc(place ? 'Kiosk · ' + place : 'Kiosk') + '</div></div>' +
+      '<div class="top"><div>' + (window.QMDocs && QMDocs.brand ? '<div class="brand">' + QMDocs.brand(15) + '</div>' : '<div class="brand">Qatar <i>Mobile</i></div>') + '<div class="where">' + esc(place ? 'Kiosk · ' + place : 'Kiosk') + '</div></div>' +
       '<div class="doc"><h1>' + esc(slipTitle(o)) + '</h1><div class="ref">' + esc(o.orderId) + '</div><div class="d">' + esc(o.createdAt) + '</div></div></div>' +
       notice +
       '<div class="grid">' + kv('Customer', o.customerName) + kv('Mobile', o.customerPhone) + kv('Device', o.device) + kv('IMEI / serial', o.imei) +

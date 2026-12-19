@@ -268,7 +268,7 @@ async function main() {
     const jf = p.frameLocator('[data-qm="kiosk-print-order"] iframe');
     const jobQr = await jf.locator('[data-qm="order-qr"] svg').count().catch(() => 0);
     const jobText = (await jf.locator('body').textContent()) ?? '';
-    check(jobQr === 1 && /Repair · job card/.test(jobText) && !/[\u0600-\u06FF]/.test(jobText) && await jf.locator('[data-qm="order-terms"]').count() === 1,
+    check(jobQr === 1 && /Repair Job Card/.test(jobText) && !/[\u0600-\u06FF]/.test(jobText) && await jf.locator('[data-qm="order-terms"]').count() === 1,
       `the job card: English only, reference QR, terms on the back (${jobQr})`);
     await p.screenshot({ path: `${OUT}/jobcard-print.png` }); await dump(p, 'kiosk-print-order', 'jobcard');
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
@@ -322,7 +322,7 @@ async function main() {
       const f = p.frameLocator('[data-qm="kiosk-print-order"] iframe');
       const text = (await f.locator('body').textContent()) ?? '';
       if (!replacement) {
-        check(/Screen protection · payment slip/.test(text) && /NOT A PAYMENT RECEIPT/.test(text) && /SCREEN PROTECTION PLAN/.test(text) && !/[\u0600-\u06FF]/.test(text),
+        check(/Screen Protection Payment Slip/.test(text) && /NOT A PAYMENT RECEIPT/.test(text) && /SCREEN PROTECTION PLAN/.test(text) && !/[\u0600-\u06FF]/.test(text),
           'the protection slip: English only, not a payment receipt, the plan policy on the back');
         await p.screenshot({ path: `${OUT}/protection-slip.png` }); await dump(p, 'kiosk-print-order', 'protection-slip');
       }
@@ -332,7 +332,7 @@ async function main() {
       await p.getByRole('button', { name: 'Confirm', exact: true }).last().click();
       await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
       const rt = (await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('body').textContent()) ?? '';
-      check(/service receipt/.test(rt) && /Paid at the Carrefour POS/.test(rt), `protection ${replacement ? 'replacement' : 'sale'}: paid at the POS, the service receipt prints`);
+      check(/Service Receipt/.test(rt) && /Paid at the Carrefour POS/.test(rt), `protection ${replacement ? 'replacement' : 'sale'}: paid at the POS, the service receipt prints`);
       if (!replacement) { await p.screenshot({ path: `${OUT}/protection-receipt.png` }); await dump(p, 'kiosk-print-order', 'protection-receipt'); }
       await p.getByRole('button', { name: 'Close', exact: true }).last().click();
       await p.locator('.kq-top a').first().click();
@@ -440,7 +440,7 @@ async function main() {
     const hf = s.frameLocator('[data-qm="stock-print-handover"] iframe');
     const hText = (await hf.locator('body').textContent()) ?? '';
     const hQr = await hf.locator('[data-qm="handover-qr"] svg').count();
-    check(/Stock handover receipt/.test(hText) && /Rauf Store/.test(hText) && hQr === 1 && !/[\u0600-\u06FF]/.test(hText), `handover receipt: English only, to the storekeeper, reference QR (${hQr})`);
+    check(/Stock Handover Receipt/.test(hText) && /Rauf Store/.test(hText) && hQr === 1 && !/[\u0600-\u06FF]/.test(hText), `handover receipt: English only, to the storekeeper, reference QR (${hQr})`);
     await s.screenshot({ path: `${OUT}/handover-receipt.png` }); await dump(s, 'stock-print-handover', 'handover');
     const left = (await t.deps.pool.query(`select count(*)::int as n from public.trade_ins where branch_id = 'BR-0001' and device_received and collected_at is null`)).rows[0].n;
     check(left === 0, `handed over: no device left in the store (${left})`);
