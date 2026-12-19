@@ -631,18 +631,18 @@
     var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(h.handoverId) + '</title><style>' +
       '@page{size:A4;margin:12mm}*{box-sizing:border-box}html,body{margin:0}body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1F2024;font-size:12.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.sheet{max-width:186mm;margin:0 auto}.top{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:10px;border-bottom:3px solid #16BCDC}' +
-      '.brand{font-size:22px;font-weight:800;color:#0B1F2A}.brand i{font-style:normal;color:#16BCDC}.where{color:#56606B;font-size:12px}' +
-      '.doc{text-align:right}.doc h1{margin:0;font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:#0E5C7A}.doc .ref{font:600 14px ui-monospace,Menlo,Consolas,monospace;margin-top:3px}.doc .d{color:#56606B;font-size:11.5px}' +
+      '.brand{font-size:22px;font-weight:800;color:#0B1F2A}.brand i{font-style:normal;color:#16BCDC}.brand .qd-brand{display:inline-flex;align-items:center;gap:2.5mm}.brand img{display:block;max-width:none}.where{margin-top:4px}.where{color:#56606B;font-size:12px}' +
+      '.doc{text-align:right}.doc h1{margin:0;font-size:19px;font-weight:800;color:#1F2024}.doc .ref{font:600 14px ui-monospace,Menlo,Consolas,monospace;margin-top:3px}.doc .d{color:#56606B;font-size:11.5px}' +
       '.to{margin:14px 0;padding:10px 14px;border-left:4px solid #16BCDC;background:#F1FAFC;border-radius:0 8px 8px 0}.to b{font-size:14px}' +
       '.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;margin:12px 0}.kv{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dotted #CBD5E1;padding:4px 0}.kv span{color:#56606B}' +
-      'table{width:100%;border-collapse:collapse;margin-top:10px}th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;text-align:left;color:#fff;background:#0B1F2A;padding:7px 8px}' +
+      'table{width:100%;border-collapse:collapse;margin-top:10px}th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;text-align:left;color:#fff;background:#16BCDC;padding:7px 8px}' +
       'td{padding:7px 8px;border-bottom:1px solid #E2E8F0;vertical-align:top}.n{text-align:right;white-space:nowrap}.m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px}' +
-      '.tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;padding:10px 12px;background:#0B1F2A;color:#fff;border-radius:8px}.tot b{font-size:18px}' +
+      '.tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;padding:10px 12px;background:#16BCDC;color:#fff;border-radius:8px}.tot b{font-size:18px}' +
       '.decl{margin:16px 0;border:1px solid #DCE3E8;border-radius:8px;padding:10px 12px}' +
       '.foot{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:40px}.sig{border-top:1px solid #9AA5B1;padding-top:5px;color:#56606B;font-size:11px}.sig b{display:block;color:#1F2024;font-size:12.5px}' +
-      '.qr{display:flex;align-items:center;gap:12px;margin-top:22px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
-      '</style></head><body><div class="sheet"><div class="top"><div><div class="brand">Qatar <i>Mobile</i></div><div class="where">Stock management</div></div>' +
-      '<div class="doc"><h1>Stock handover receipt</h1><div class="ref">' + esc(h.handoverId) + '</div><div class="d">' + esc(h.at) + '</div></div></div>' +
+      '.front{position:relative;height:268mm;overflow:hidden}.front .qr{position:absolute;left:0;bottom:0;margin:0}.qr{display:flex;align-items:center;gap:12px;margin-top:22px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
+      '</style></head><body><div class="sheet front"><div class="top"><div>' + (window.QMDocs && QMDocs.brand ? '<div class="brand">' + QMDocs.brand(15) + '</div>' : '<div class="brand">Qatar <i>Mobile</i></div>') + '<div class="where">Stock management</div></div>' +
+      '<div class="doc"><h1>Stock Handover Receipt</h1><div class="ref">' + esc(h.handoverId) + '</div><div class="d">' + esc(h.at) + '</div></div></div>' +
       '<div class="to">To: <b>Qatar Mobile storekeeper · ' + esc(h.storekeeper) + '</b></div>' +
       '<div class="grid">' + kv('From store', from) + kv('Partner · branch', [h.vendorName, h.branchName].filter(Boolean).join(' · ')) + kv('Handed over by', h.handedOverBy) +
       kv('Devices', String((h.lines || []).length)) + '</div>' +

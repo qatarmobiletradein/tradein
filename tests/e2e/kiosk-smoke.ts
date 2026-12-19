@@ -57,13 +57,16 @@ async function main() {
   const set = await t.call('admin.setStaffPassword', sa, { userId: agentId, password: PW });
   check(made.status === 200 && set.status === 200, `the owner adds the kiosk admin and sets the password (${made.status}/${set.status})`);
   // The demo partner is a Carrefour kiosk: its documents carry the Carrefour acknowledgement; MY CLUB credit only.
-  await t.deps.pool.query(`update public.vendors set name = 'Carrefour (test)' where id = 'VND-001'`);
+  await t.deps.pool.query(`update public.vendors set name = 'Carrefour' where id = 'VND-001'`);
+  await t.deps.pool.query(`update public.branches set name = 'City Center' where id = 'BR-0001'`);
   await t.deps.pool.query(`delete from public.vendor_payout_methods where vendor_id = 'VND-001'`);
   await t.deps.pool.query(`insert into public.vendor_payout_methods (vendor_id, method, enabled, display_order, updated_by) values ('VND-001', 'CARREFOUR_CLUB_CREDIT', true, 1, 'test')`);
 
-  const browser = await chromium.launch();
+  // QM_FAKE_CAMERA=<file.y4m> (a video of the IMEI barcode): the camera scanner is tested end to end.
+  const cam = process.env.QM_FAKE_CAMERA;
+  const browser = await chromium.launch(cam ? { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${cam}`] } : {});
   try {
-    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, ...(cam ? { permissions: ['camera'] } : {}) });
     const p = await ctx.newPage();
     p.on('pageerror', (e: Error) => errors.push(e.message));
     p.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error' && !/favicon|status of 4\d\d/.test(m.text())) errors.push(m.text()); });
@@ -80,17 +83,17 @@ async function main() {
     await p.locator('input[type=password]').fill(PW);
     await p.getByRole('button', { name: 'Sign in' }).click();
     await p.locator('[data-qm="kiosk-tradein"]').waitFor({ timeout: 10_000 });
-    await p.locator('.kq-place b', { hasText: 'Demo Mall Branch' } as never).waitFor({ timeout: 10_000 });
+    await p.locator('.kq-place b', { hasText: 'City Center' } as never).waitFor({ timeout: 10_000 });
     const tiles = await p.locator('.kq-tile').count();
     check(tiles === 4, `the kiosk home shows the four tiles (${tiles})`);
     await p.screenshot({ path: `${OUT}/home.png` });
 
     await p.locator('[data-qm="kiosk-tradein"]').click();
-    await p.locator('[data-qm="kiosk-phone"]').fill('55000888');
+    await p.locator('[data-qm="kiosk-phone"]').fill('70708820');
     await p.locator('[data-qm="kiosk-find"]').click();
     await p.locator('[data-qm="kiosk-name"]').waitFor({ timeout: 10_000 });
     await p.screenshot({ path: `${OUT}/customer.png` });
-    await p.locator('[data-qm="kiosk-name"]').fill('Counter Customer');
+    await p.locator('[data-qm="kiosk-name"]').fill('Hudifah Elfagih');
     await p.locator('[data-qm="kiosk-register"]').click();
     await p.locator('#flow').waitFor({ timeout: 10_000 });
 
@@ -137,7 +140,7 @@ async function main() {
     await p.locator('[data-qm="kiosk-inspection"] .answer').first().waitFor({ timeout: 15_000 });
     check(await p.getByText('Inspected by Kiosk Admin').count() > 0, 'the inspection shows the staff member\'s name');
     await p.waitForTimeout(500);
-    const imeiOk = (await t.deps.pool.query(`select i.imei_match from public.inspections i join public.trade_ins t on t.id = i.trade_in_id join public.customers c on c.id = t.customer_id where c.phone like '%55000888'`)).rows[0]?.imei_match;
+    const imeiOk = (await t.deps.pool.query(`select i.imei_match from public.inspections i join public.trade_ins t on t.id = i.trade_in_id join public.customers c on c.id = t.customer_id where c.phone like '%70708820'`)).rows[0]?.imei_match;
     check(imeiOk === true, 'the IMEI typed from the device is confirmed on the inspection');
     await p.evaluate(`[...document.querySelectorAll('#content .answer')].forEach((r) => { const b = r.querySelector('.seg button'); if (b) b.click(); })`);
     const bat = p.locator('#content .answer input[type=number]').first();
@@ -152,7 +155,7 @@ async function main() {
     const PNG1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     await p.locator('#content input[type=file]').first().setInputFiles([0, 1].map((n) => ({ name: `p${n}.png`, mimeType: 'image/png', buffer: PNG1 })));
     await p.waitForTimeout(2000);
-    const photos = (await t.deps.pool.query(`select count(*)::int as n from public.inspection_photos ph join public.trade_ins t on t.inspection_id = ph.inspection_id join public.customers c on c.id = t.customer_id where c.phone like '%55000888'`)).rows[0].n;
+    const photos = (await t.deps.pool.query(`select count(*)::int as n from public.inspection_photos ph join public.trade_ins t on t.inspection_id = ph.inspection_id join public.customers c on c.id = t.customer_id where c.phone like '%70708820'`)).rows[0].n;
     check(photos >= 2, `the photographs are uploaded (${photos})`);
     await p.getByRole('button', { name: 'Review and complete' }).click();
     await p.getByRole('button', { name: 'Finish inspection' }).click();
@@ -174,25 +177,35 @@ async function main() {
       writeFileSync(`${OUT}/${name}.pdf`, pdf);
       return (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
     };
+    // The same documents on the 80 mm thermal printer: one continuous strip.
+    const docThermal = async (name: string) => {
+      await p.locator('[data-qm="doc-thermal"]').click();
+      await p.waitForTimeout(300);
+      const html = await p.evaluate(`'<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + document.getElementById('qmdoc-css').textContent.split('@page{size:A4;margin:0}').join('') +
+        '@page{size:80mm auto;margin:0}html,body{margin:0;background:#fff;width:80mm}.qmdoc-page.thermal{box-shadow:none;margin:0}</style></head><body>' +
+        Array.prototype.map.call(document.querySelectorAll('#qmdoc-overlay .qmdoc-page.thermal'), function (x) { return x.outerHTML; }).join('') + '</body></html>'`) as string;
+      dumps.push({ name: `${name}-thermal`, html });
+      await p.locator('[data-qm="doc-thermal"]').click();
+    };
     // The technical report and the receipt print separately (owner request 2026-12-19), and the acknowledgement to sign.
     await p.locator('[data-qm="kiosk-print-receipt"]').waitFor({ timeout: 15_000 });
     await p.locator('[data-qm="kiosk-print-receipt"]').click();
     await p.locator('#qmdoc-overlay').waitFor({ timeout: 15_000 });
     check(true, 'the receipt opens for printing on its own');
     await p.screenshot({ path: `${OUT}/receipt.png` });
-    { const n = await docPdf('tradein-receipt'); check(n === 2, `print the trade-in receipt: ${n} A4 page(s)`); }
+    { const n = await docPdf('tradein-receipt'); check(n === 2, `print the trade-in receipt: ${n} A4 page(s)`); await docThermal('tradein-receipt'); }
     await p.keyboard.press('Escape');
     await p.locator('[data-qm="kiosk-print-report"]').click();
     await p.locator('#qmdoc-overlay').waitFor({ timeout: 15_000 });
     check(true, 'the technical report opens for printing on its own');
-    { const n = await docPdf('tradein-report'); check(n === 2, `print the technical report: ${n} A4 page(s)`); }
+    { const n = await docPdf('tradein-report'); check(n === 2, `print the technical report: ${n} A4 page(s)`); await docThermal('tradein-report'); }
     await p.keyboard.press('Escape');
     if (await p.locator('#qmdoc-overlay').count()) await p.evaluate('window.QMDocs && window.QMDocs.close()');
     await p.locator('[data-qm="kiosk-again"]').waitFor({ timeout: 10_000 });
     check(['kiosk.submitTradeIn', 'tech.openInspection', 'kiosk.inspectionDone', 'kiosk.finishTradeIn'].every((c) => calls.includes(c)) && !calls.includes('tech.submitOffer'),
       'submit → inspection → inspectionDone → finishTradeIn; nothing to an owner');
     const row = (await t.deps.pool.query(`select t.channel, t.branch_id, t.created_by_staff, t.device_received, t.status, t.manual_adjustment::text as adj,
-      t.owner_approved_at is not null as approved from public.trade_ins t join public.customers c on c.id = t.customer_id where c.phone like '%55000888'`)).rows;
+      t.owner_approved_at is not null as approved from public.trade_ins t join public.customers c on c.id = t.customer_id where c.phone like '%70708820'`)).rows;
     check(row.length === 1 && row[0].channel === 'KIOSK' && row[0].branch_id === 'BR-0001' && row[0].created_by_staff === agentId
       && row[0].device_received === true && row[0].approved === true && Number(row[0].adj) === -100,
       `completed at the counter: KIOSK, kiosk branch, device received, value lowered by 100 (${JSON.stringify(row)})`);
@@ -212,7 +225,7 @@ async function main() {
 
     // A device that is not in the list: the kiosk admin writes it and its base price, then inspects as usual.
     await p.locator('[data-qm="kiosk-tradein"]').click();
-    await p.locator('[data-qm="kiosk-phone"]').fill('55000888');
+    await p.locator('[data-qm="kiosk-phone"]').fill('70708820');
     await p.locator('[data-qm="kiosk-find"]').click();
     await p.locator('[data-qm="kiosk-continue"]').click();
     await p.locator('[data-qm="kiosk-manual-device"]').click();
@@ -256,7 +269,7 @@ async function main() {
     await p.locator('.kq-back').first().click();
     await p.locator('[data-qm="kiosk-repair"]').click();
     await p.locator('[data-qm="repair-new"]').click();
-    await p.locator('[data-qm="kiosk-phone"]').fill('55000888');
+    await p.locator('[data-qm="kiosk-phone"]').fill('70708820');
     await p.locator('[data-qm="kiosk-find"]').click();
     await p.locator('[data-qm="kiosk-continue"]').click();
     await p.locator('[data-qm="repair-device"]').fill('iPhone 13');
@@ -267,7 +280,7 @@ async function main() {
     const jf = p.frameLocator('[data-qm="kiosk-print-order"] iframe');
     const jobQr = await jf.locator('[data-qm="order-qr"] svg').count().catch(() => 0);
     const jobText = (await jf.locator('body').textContent()) ?? '';
-    check(jobQr === 1 && /Repair · job card/.test(jobText) && !/[\u0600-\u06FF]/.test(jobText) && await jf.locator('[data-qm="order-terms"]').count() === 1,
+    check(jobQr === 1 && /Repair Job Card/.test(jobText) && !/[\u0600-\u06FF]/.test(jobText) && await jf.locator('[data-qm="order-terms"]').count() === 1,
       `the job card: English only, reference QR, terms on the back (${jobQr})`);
     await p.screenshot({ path: `${OUT}/jobcard-print.png` }); await dump(p, 'kiosk-print-order', 'jobcard');
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
@@ -293,7 +306,7 @@ async function main() {
     await p.locator('[data-qm="repair-pay-ref"]').fill('POS-1001');
     await p.getByRole('button', { name: 'Paid · hand over the device' }).click();
     await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
-    await p.screenshot({ path: `${OUT}/invoice-print.png` }); await dump(p, 'kiosk-print-order', 'repair-receipt');
+    await p.screenshot({ path: `${OUT}/invoice-print.png` }); await dump(p, 'kiosk-print-order', 'repair-receipt'); await p.locator('[data-qm="print-thermal"]').click(); await dump(p, 'kiosk-print-order', 'repair-receipt-thermal');
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
     const job = (await t.deps.pool.query(`select status, total::text as total, payment_method, payment_reference from public.kiosk_orders where service = 'REPAIR'`)).rows;
     const part = (await t.deps.pool.query(`select l.quantity from public.kiosk_stock_levels l join public.kiosk_stock_items s on s.id = l.stock_item_id where s.name = 'iPhone 13 screen'`)).rows[0];
@@ -306,21 +319,36 @@ async function main() {
     const sell = async (replacement: boolean) => {
       await p.locator('[data-qm="kiosk-protection"]').click();
       await p.locator('[data-qm="protection-new"]').click();
-      await p.locator('[data-qm="kiosk-phone"]').fill('55000888');
+      await p.locator('[data-qm="kiosk-phone"]').fill('70708820');
       await p.locator('[data-qm="kiosk-find"]').click();
       await p.locator('[data-qm="kiosk-continue"]').click();
-      await p.locator('[data-qm="protection-product"]').first().click();
+      await p.locator('[data-qm="protection-product"] option:not([disabled])').nth(1).waitFor({ state: 'attached' });
+      await p.locator('[data-qm="protection-product"]').selectOption({ index: 1 });
       await p.locator('[data-qm="protection-manual"]').click();
-      await p.locator('[data-qm="protection-device"]').fill('Orbit One');
-      await p.locator('[data-qm="protection-imei"]').fill('490154203237518');
-      if (replacement) { await p.locator('[data-qm="protection-replacement"]').check({ timeout: 10_000 }); }
+      await p.locator('[data-qm="protection-device"]').fill('Apple iPhone 15 Pro Max');
+      if (!replacement && cam) {
+        // The camera reads the IMEI barcode.
+        await p.locator('[data-qm="imei-scan"]').click();
+        await p.waitForFunction(`(document.querySelector('[data-qm="protection-imei"]') || {}).value === '490154203237518'`, null, { timeout: 20_000 });
+        check(true, 'protection: the camera scans the IMEI barcode into the field');
+      } else {
+        // A USB / Bluetooth scanner types the digits and Enter.
+        await p.locator('[data-qm="protection-imei"]').pressSequentially('490154203237518', { delay: 5 });
+        await p.locator('[data-qm="protection-imei"]').press('Enter');
+      }
+      if (replacement) {
+        await p.locator('[data-qm="protection-plan"]').waitFor({ timeout: 10_000 });
+        const planText = await p.locator('[data-qm="protection-plan"]').textContent();
+        check(/3 of 3 replacements left/.test(planText ?? ''), `the plan shows on the IMEI typed by a scanner (${planText})`);
+        await p.locator('[data-qm="protection-replacement"]').check({ timeout: 10_000 });
+      }
       await p.screenshot({ path: `${OUT}/protection-${replacement ? 'replacement' : 'new'}.png`, fullPage: true });
       await p.locator('[data-qm="protection-complete"]').click();
       await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
       const f = p.frameLocator('[data-qm="kiosk-print-order"] iframe');
       const text = (await f.locator('body').textContent()) ?? '';
       if (!replacement) {
-        check(/Screen protection · payment slip/.test(text) && /NOT A PAYMENT RECEIPT/.test(text) && /SCREEN PROTECTION PLAN/.test(text) && !/[\u0600-\u06FF]/.test(text),
+        check(/Screen Protection Payment Slip/.test(text) && /NOT A PAYMENT RECEIPT/.test(text) && /SCREEN PROTECTION PLAN/.test(text) && !/[\u0600-\u06FF]/.test(text),
           'the protection slip: English only, not a payment receipt, the plan policy on the back');
         await p.screenshot({ path: `${OUT}/protection-slip.png` }); await dump(p, 'kiosk-print-order', 'protection-slip');
       }
@@ -330,8 +358,9 @@ async function main() {
       await p.getByRole('button', { name: 'Confirm', exact: true }).last().click();
       await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
       const rt = (await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('body').textContent()) ?? '';
-      check(/service receipt/.test(rt) && /Paid at the Carrefour POS/.test(rt), `protection ${replacement ? 'replacement' : 'sale'}: paid at the POS, the service receipt prints`);
-      if (!replacement) { await p.screenshot({ path: `${OUT}/protection-receipt.png` }); await dump(p, 'kiosk-print-order', 'protection-receipt'); }
+      check(/Service Receipt/.test(rt) && /Paid at the Carrefour POS/.test(rt), `protection ${replacement ? 'replacement' : 'sale'}: paid at the POS, the service receipt prints`);
+      if (!replacement) { await p.screenshot({ path: `${OUT}/protection-receipt.png` }); await dump(p, 'kiosk-print-order', 'protection-receipt'); await p.locator('[data-qm="print-thermal"]').click(); await dump(p, 'kiosk-print-order', 'protection-receipt-thermal'); }
+      else { await dump(p, 'kiosk-print-order', 'replacement-receipt'); await p.locator('[data-qm="print-thermal"]').click(); await dump(p, 'kiosk-print-order', 'replacement-receipt-thermal'); }
       await p.getByRole('button', { name: 'Close', exact: true }).last().click();
       await p.locator('.kq-top a').first().click();
     };
@@ -438,7 +467,7 @@ async function main() {
     const hf = s.frameLocator('[data-qm="stock-print-handover"] iframe');
     const hText = (await hf.locator('body').textContent()) ?? '';
     const hQr = await hf.locator('[data-qm="handover-qr"] svg').count();
-    check(/Stock handover receipt/.test(hText) && /Rauf Store/.test(hText) && hQr === 1 && !/[\u0600-\u06FF]/.test(hText), `handover receipt: English only, to the storekeeper, reference QR (${hQr})`);
+    check(/Stock Handover Receipt/.test(hText) && /Rauf Store/.test(hText) && hQr === 1 && !/[\u0600-\u06FF]/.test(hText), `handover receipt: English only, to the storekeeper, reference QR (${hQr})`);
     await s.screenshot({ path: `${OUT}/handover-receipt.png` }); await dump(s, 'stock-print-handover', 'handover');
     const left = (await t.deps.pool.query(`select count(*)::int as n from public.trade_ins where branch_id = 'BR-0001' and device_received and collected_at is null`)).rows[0].n;
     check(left === 0, `handed over: no device left in the store (${left})`);
@@ -453,6 +482,11 @@ async function main() {
     const pp = await (await browser.newContext()).newPage();
     for (const d of dumps) {
       await pp.setContent(d.html, { waitUntil: 'load' });
+      if (d.name.endsWith('-thermal')) {
+        const th = await pp.evaluate('Math.ceil(document.body.scrollHeight)') as number;
+        writeFileSync(`${OUT}/${d.name}.pdf`, await pp.pdf({ width: '80mm', height: `${th + 4}px`, printBackground: true }));
+        check(th > 300, `thermal ${d.name}: one 80 mm strip (${th}px)`); continue;
+      }
       const pdf: Buffer = await pp.pdf({ preferCSSPageSize: true, printBackground: true });
       writeFileSync(`${OUT}/${d.name}.pdf`, pdf);
       const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;

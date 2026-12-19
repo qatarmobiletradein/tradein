@@ -40,6 +40,11 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     const part = (items.items as { stockItemId: string; sku: string; brand: string; collection: string; quantity: number }[]).find((i) => i.sku === 'SP-S22-BAT')!;
     expect(part).toMatchObject({ brandId: 'BRD-001', collection: 'SMARTPHONE', quantity: 5 });
     screenPart = (items.items as { stockItemId: string; sku: string }[]).find((i) => i.sku === 'SP-IP13-SCR')!.stockItemId;
+    // The stock manager changes the prices (selling price and cost) of any item.
+    await ok(t.call('stock.saveItem', sm, { stockItemId: glass, sellPrice: 160, unitCost: 22 }));
+    const g2 = ((await ok(t.call('stock.items', sm, { section: 'PROTECTION' }))).items as { stockItemId: string; sellPrice: number; unitCost: number }[]).find((i) => i.stockItemId === glass)!;
+    expect(g2).toMatchObject({ sellPrice: 160, unitCost: 22 });
+    await ok(t.call('stock.saveItem', sm, { stockItemId: glass, sellPrice: 150 }));
     // Kiosks see their store only; they cannot change stock.
     for (const action of ['stock.saveItem', 'stock.purchase', 'stock.transfer', 'stock.count', 'stock.handover']) {
       expect((await t.call(action, admin, { section: 'PROTECTION', name: 'x', branchId: 'BR-0001' })).status).toBeGreaterThanOrEqual(400);
