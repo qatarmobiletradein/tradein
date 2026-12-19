@@ -182,15 +182,16 @@
   }
 
   // One A4 page in small print (owner request 2026-12-19): printed after every report and receipt.
-  var CSS_SMALL = '.qa-sm{font-family:-apple-system,Segoe UI,Roboto,Tahoma,"Noto Naskh Arabic",Arial,sans-serif;color:#1F2024;font-size:6.9px;line-height:1.28}' +
-    '.qa-sm .qa-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-bottom:1.5px solid #16BCDC;padding-bottom:3px;margin-bottom:4px;font-size:9.5px;font-weight:700}' +
+  var CSS_SMALL = '.qa-sm{font-family:-apple-system,Segoe UI,Roboto,Tahoma,"Noto Naskh Arabic",Arial,sans-serif;color:#1F2024;font-size:6.9px;line-height:9.4px}' +
+    '.qa-sm .qa-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-bottom:1.5px solid #16BCDC;padding-bottom:3px;margin-bottom:4px;font-size:9.5px;line-height:12px;font-weight:700}' +
     '.qa-sm .qa-h small{font-weight:400;font-family:monospace;font-size:8px}' +
-    '.qa-sm table{width:100%;border-collapse:collapse}.qa-sm .qa-d{margin:0 0 4px}.qa-sm .qa-d td{border:0.5px solid #CBD5E1;padding:2px 4px;width:25%;font-size:8px;font-weight:600}' +
+    '.qa-sm table{width:100%;border-collapse:collapse;table-layout:fixed}.qa-sm .qa-d{margin:0 0 4px}.qa-sm .qa-d td{border:0.5px solid #CBD5E1;padding:2px 4px;width:25%;font-size:8px;line-height:10px;font-weight:600}' +
     '.qa-sm .qa-d td b{display:block;font-size:6.4px;color:#56606B;font-weight:400;text-transform:uppercase;letter-spacing:.03em}' +
-    '.qa-sm .qa-bi td{width:50%;vertical-align:top;padding:1.5px 5px;border-bottom:0.5px solid #E2E8F0}.qa-sm .qa-bi td.en{border-right:0.5px solid #CBD5E1}' +
-    '.qa-sm .qa-bi tr{break-inside:avoid;page-break-inside:avoid}.qa-sm .qa-in{font-weight:600}' +
-    '.qa-sm .qa-t{font-weight:700;color:#0E5C7A;margin-bottom:.5px}.qa-sm td.ar{text-align:right;font-size:7.2px}' +
-    '.qa-sm p{margin:0 0 1px}' +
+    '.qa-sm .qa-bi td{width:50%;vertical-align:top;padding:0 6px 1.5px;text-align:justify;text-justify:inter-word;hyphens:auto}' +
+    '.qa-sm .qa-bi td.en{border-right:0.5px solid #CBD5E1}.qa-sm .qa-bi td.ar{text-align:justify;font-size:7.1px}' +
+    '.qa-sm .qa-bi tr{break-inside:avoid;page-break-inside:avoid}.qa-sm .qa-bi tr.qa-last td{border-bottom:0.5px solid #E2E8F0;padding-bottom:2.5px}' +
+    '.qa-sm .qa-bi tr.qa-th td{padding-top:2.5px}.qa-sm .qa-in{font-weight:600;padding-bottom:3px!important;border-bottom:0.5px solid #E2E8F0}' +
+    '.qa-sm .qa-t{font-weight:700;color:#0E5C7A}' +
     '.qa-sm .qa-g{display:grid;grid-template-columns:2fr 1fr 2fr 1fr;gap:4px 12px;margin-top:12px}.qa-sm .qa-g div{border-top:0.5px solid #888;padding-top:2px;color:#56606B;min-height:16px}';
 
   /** The acknowledgement as one page of small print, filled in. d: as body(). */
@@ -200,9 +201,16 @@
     d = d || {};
     var td = function (k, v) { return '<td><b>' + esc(k) + '</b>' + esc(v || '') + '</td>'; };
     var tick = d.tradeIn && d.consent ? '\u2611' : '\u2610';
+    // One row per paragraph: each English paragraph starts on the same line as its Arabic one (owner request 2026-12-20).
     var row = function (n, en_t, en, ar_t, ar) {
-      return '<tr class="qa-r"><td class="en"><div class="qa-t">' + esc((n ? n + ' ' : '') + en_t) + '</div>' + en.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</td>' +
-        '<td class="ar" dir="rtl" lang="ar"><div class="qa-t">' + esc((n ? n + ' ' : '') + (ar_t || '')) + '</div>' + (ar || []).map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</td></tr>';
+      ar = ar || [];
+      var k = Math.max(en.length, ar.length), out = '';
+      out += '<tr class="qa-th"><td class="en"><div class="qa-t">' + esc((n ? n + ' ' : '') + en_t) + '</div></td>' +
+        '<td class="ar" dir="rtl" lang="ar"><div class="qa-t">' + esc((n ? n + ' ' : '') + (ar_t || '')) + '</div></td></tr>';
+      for (var i = 0; i < k; i++) {
+        out += '<tr class="qa-p' + (i === k - 1 ? ' qa-last' : '') + '"><td class="en">' + esc(en[i] || '') + '</td><td class="ar" dir="rtl" lang="ar">' + esc(ar[i] || '') + '</td></tr>';
+      }
+      return out;
     };
     return '<div class="qa-sm"><style>' + CSS_SMALL + '</style>' +
       '<div class="qa-h"><span>' + esc(d.title || 'Qatar Mobile \u00b7 Terms, Conditions & Policy') + '</span><span dir="rtl" lang="ar">الشروط والأحكام والسياسات</span><small>' + esc(d.reference || '') + (d.date ? ' \u00b7 ' + esc(d.date) : '') + '</small></div>' +
