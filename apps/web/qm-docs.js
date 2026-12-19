@@ -122,7 +122,7 @@
       '<div class="qd-sub">' + esc(d.vendorName) + ' · ' + esc(d.branchName) + '</div>') +
       '<div class="qd-hero"><div><div class="qd-hero-label">' + bi('Approved trade-in value', 'القيمة المعتمدة') + '</div><div class="qd-hero-value">' + esc(qar(d.approvedValue, d.currency)) + '</div>' +
       '<div class="qd-hero-meta">' + esc(d.approvalStatus) + (d.approvedDate ? ' · ' + esc(d.approvedDate) : '') + ' · ' + esc(d.statusLabel) + '</div></div>' +
-      (qr ? '<div class="qd-qrbox">' + qr + '<div class="qd-qrcap">' + bi('Order verification', 'التحقق من الطلب') + '<br><small>Not a voucher · no cash value</small></div></div>' : '') + '</div>' +
+      (qr ? '<div class="qd-qrbox qd-qrfix">' + qr + '<div class="qd-qrcap">' + bi('Order verification', 'التحقق من الطلب') + '<br><small>Not a voucher · no cash value</small></div></div>' : '') + '</div>' +
       '<div class="qd-grid2">' +
       section('Customer', 'العميل', kv('Name', 'الاسم', esc(d.customerName)) + kv('Registered mobile', 'رقم الجوال المسجل', esc(d.customerPhone))) +
       section('Vendor and branch', 'الشريك والفرع', kv('Vendor', 'الشريك', esc(d.vendorName)) + kv('Branch', 'الفرع', esc(d.branchName))) +
@@ -190,7 +190,7 @@
 
   function receiptQr(d) {
     var qr = qrSvg(verifyUrl(d.verifyPath), 24);
-    return qr ? '<div class="qd-qrbox">' + qr + '<div class="qd-qrcap">Scan to verify this receipt<br><small>' + esc(d.tradeInId) + '</small></div></div>' : '';
+    return qr ? '<div class="qd-qrbox qd-qrfix">' + qr + '<div class="qd-qrcap">Scan to verify this receipt<br><small>' + esc(d.tradeInId) + '</small></div></div>' : '';
   }
 
   function externalDoc(d) {
@@ -261,7 +261,7 @@
     var nChecks = (ev.checks || []).length + Object.keys(groups).length;
     var eqr = qrSvg(verifyUrl(d.verifyPath), 22);
     var body = header('Technical Evaluation Report', 'تقرير الفحص الفني', d.tradeInId, '<div class="qd-sub">' + esc(ev.inspectionId) + '</div>') +
-      (eqr ? '<div class="qd-qrbox" style="justify-content:flex-end">' + eqr + '<div class="qd-qrcap">Scan to verify<br><small>' + esc(d.tradeInId) + '</small></div></div>' : '') +
+      (eqr ? '<div class="qd-qrbox qd-qrfix">' + eqr + '<div class="qd-qrcap">Scan to verify<br><small>' + esc(d.tradeInId) + '</small></div></div>' : '') +
       '<div class="qd-grid3">' +
       '<div class="qd-tile"><div class="k">' + bi('Grade', 'التصنيف') + '</div><div class="v big">' + esc(ev.grade) + '</div><div class="s">' + esc(ev.gradeName) + '</div></div>' +
       '<div class="qd-tile"><div class="k">' + bi('Condition score', 'درجة الحالة') + '</div><div class="v big">' + esc(ev.conditionScore === null || ev.conditionScore === undefined ? '—' : ev.conditionScore) + '</div><div class="s">of 100</div></div>' +
@@ -448,17 +448,20 @@
     '.qd-hero{display:flex;justify-content:space-between;align-items:center;background:#F5F7F9;border:1px solid #E2E8F0;border-radius:3mm;padding:5mm 6mm;margin-bottom:5mm;gap:6mm}',
     '.qd-hero-label{color:#4A5568;font-size:9pt}.qd-hero-value{font-size:22pt;font-weight:700;color:#1F2024;letter-spacing:.3px}.qd-hero-meta{color:#4A5568;font-size:9pt}',
     '.qd-qrbox{display:flex;align-items:center;gap:3mm;text-align:start}.qd-qrcap{font-size:8pt;color:#4A5568}',
+    // The QR code sits in the same place on every receipt and report: bottom left, above the footer (owner request 2026-12-19).
+    '.qmdoc-page:not(.flow):not(.thermal) .qd-qrfix{position:absolute;left:14mm;bottom:15mm}.qmdoc-page.flow .qd-qrfix{margin-top:6mm}' +
+    '.qmdoc-page:not(.flow):not(.thermal):has(.qd-qrfix) .qd-inner{padding-bottom:46mm}',
     '.qd-qr{display:inline-block;background:#fff;padding:1.2mm;border:1px solid #E2E8F0;border-radius:1.5mm;box-sizing:content-box}.qd-qr svg{width:100%;height:100%;display:block}',
     '.qd-grid2{display:grid;grid-template-columns:1fr 1fr;gap:4mm 6mm}.qd-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm;margin-bottom:5mm}.qd-grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm;margin-bottom:5mm}',
     '.qd-sec{break-inside:avoid;margin-bottom:4mm}.qd-sec h3{font-size:9pt;text-transform:uppercase;letter-spacing:.6px;color:#0E7C93;margin:0 0 1.8mm;border-bottom:1px solid #E2E8F0;padding-bottom:1mm}',
     '.qd-kv{display:flex;justify-content:space-between;gap:4mm;padding:1mm 0;border-bottom:1px dotted #E2E8F0}.qd-kv .k{color:#4A5568}.qd-kv .v{text-align:end;font-weight:500;max-width:60%;word-break:break-word}',
     '.qd-tile{border:1px solid #E2E8F0;border-radius:2.5mm;padding:3mm 4mm;background:#fff}.qd-tile .k{color:#4A5568;font-size:8.5pt}.qd-tile .v{font-weight:700;font-size:12pt}.qd-tile .v.big{font-size:18pt}.qd-tile .s{color:#8A94A6;font-size:8pt}',
     '.qd-tile.warn{border-color:#F3D29A;background:#FDF4E3}.qd-tile.ok{border-color:#BFE3CE;background:#E8F5EE}',
-    '.qd-table{width:100%;border-collapse:collapse;font-size:9pt}.qd-table th{background:#1F2024;color:#fff;text-align:start;font-weight:600;padding:1.6mm 2mm}.qd-table td{padding:1.4mm 2mm;border-bottom:1px solid #E2E8F0;vertical-align:top}',
+    '.qd-table{width:100%;border-collapse:collapse;font-size:9pt}.qd-table th{background:#16BCDC;color:#fff;text-align:start;font-weight:600;padding:1.6mm 2mm}.qd-table td{padding:1.4mm 2mm;border-bottom:1px solid #E2E8F0;vertical-align:top}',
     '.qd-table.report td.wide{min-width:26mm}.qd-kv .v.nw,.qd-table td.nw{white-space:nowrap}.qd-table.report.dense{font-size:6.6pt}.qd-table.report.dense td,.qd-table.report.dense th{padding:1mm 1.2mm}',
     '.qmdoc-page.flow .qd-foot{position:static;margin-top:8mm}.qmdoc-page.flow .qd-inner{padding-bottom:10mm}.qd-sec.breakable{break-inside:auto}',
     '@media print{body.qmdoc-printing .qmdoc-root[data-flow="1"] .qmdoc-page.flow .qd-inner{padding-top:0;padding-bottom:0}}',
-    '.qd-table .num{text-align:end;white-space:nowrap}.qd-table tr.grp td{background:#E4F7FC;color:#0E7C93;font-weight:600}.qd-table tr.total td{font-weight:700;border-top:1.5px solid #1F2024;background:#F5F7F9}',
+    '.qd-table .num{text-align:end;white-space:nowrap}.qd-table tr.grp td{background:#E4F7FC;color:#0E7C93;font-weight:600}.qd-table tr.total td{font-weight:700;border-top:1.5px solid #16BCDC;background:#E4F7FC}',
     '.qd-table.compact td{padding:1.1mm 2mm}.qd-table.small{font-size:8pt}.qd-table.report{font-size:8pt}.qd-table thead{display:table-header-group}.qd-table tfoot{display:table-footer-group}.qd-table tr{break-inside:avoid}',
     '.qd-stamp{display:inline-block;padding:.6mm 2.4mm;border-radius:10mm;font-size:8pt;font-weight:700;letter-spacing:.4px;border:1px solid #CBD5E1;color:#4A5568;background:#F5F7F9}',
     '.qd-stamp.ok{color:#1E7A47;border-color:#BFE3CE;background:#E8F5EE}.qd-stamp.warn{color:#B5730B;border-color:#F3D29A;background:#FDF4E3}.qd-stamp.bad{color:#B3261E;border-color:#F2C1BE;background:#FCEAE9}.qd-stamp.info{color:#0E7C93;border-color:#B7E9F5;background:#E4F7FC}',

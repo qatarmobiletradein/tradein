@@ -139,15 +139,15 @@
       '.note.ok{background:#EAF7F0;border-color:#9AD3B2}.note.void{background:#FCEAE9;border-color:#F0B4AF;color:#8C1D18}' +
       '.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;margin:12px 0}.kv{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dotted #CBD5E1;padding:4px 0}.kv span{color:#56606B}.kv b{font-weight:600;text-align:right}' +
       'h3{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#56606B;margin:14px 0 4px}.box{border:1px solid #DCE3E8;border-radius:8px;padding:8px 10px;white-space:pre-wrap}' +
-      'table{width:100%;border-collapse:collapse;margin:10px 0 0}th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;text-align:left;color:#fff;background:#0B1F2A;padding:7px 8px}' +
+      'table{width:100%;border-collapse:collapse;margin:10px 0 0}th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;text-align:left;color:#fff;background:#16BCDC;padding:7px 8px}' +
       'td{padding:8px;border-bottom:1px solid #E2E8F0;vertical-align:top}.n{text-align:right;white-space:nowrap}.sub{color:#56606B;font-size:11px}.tag{font-size:10px;color:#0E5C7A;background:#E7F4F8;border-radius:4px;padding:0 4px}' +
-      '.tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;padding:10px 12px;background:#0B1F2A;color:#fff;border-radius:8px}.tot b{font-size:20px}' +
+      '.tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;padding:10px 12px;background:#16BCDC;color:#fff;border-radius:8px}.tot b{font-size:20px}' +
       '.plan{margin-top:12px;border-left:4px solid #16BCDC;background:#F1FAFC;padding:8px 12px;border-radius:0 8px 8px 0}' +
       '.foot{display:grid;grid-template-columns:' + (stamp ? '1fr 1fr 1.1fr' : '1fr 1fr') + ';gap:18px;margin-top:28px;align-items:end}.sig{border-top:1px solid #9AA5B1;padding-top:5px;color:#56606B;font-size:11px}' +
       '.stamp{border:1.5px dashed #9AA5B1;border-radius:10px;height:34mm;display:flex;align-items:flex-end;justify-content:center;padding:6px;color:#9AA5B1;font-size:11px;letter-spacing:.06em;text-transform:uppercase}' +
-      '.qr{display:flex;align-items:center;gap:12px;margin-top:20px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
+      '.front{position:relative;height:268mm;overflow:hidden}.front .qr{position:absolute;left:0;bottom:0;margin:0}.qr{display:flex;align-items:center;gap:12px;margin-top:20px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
       '.back{break-before:page;page-break-before:always}';
-    var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body><div class="sheet">' +
+    var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body><div class="sheet front">' +
       '<div class="top"><div>' + (window.QMDocs && QMDocs.brand ? '<div class="brand">' + QMDocs.brand(15) + '</div>' : '<div class="brand">Qatar <i>Mobile</i></div>') + '<div class="where">' + esc(place ? 'Kiosk · ' + place : 'Kiosk') + '</div></div>' +
       '<div class="doc"><h1>' + esc(slipTitle(o)) + '</h1><div class="ref">' + esc(o.orderId) + '</div><div class="d">' + esc(o.createdAt) + '</div></div></div>' +
       notice +
