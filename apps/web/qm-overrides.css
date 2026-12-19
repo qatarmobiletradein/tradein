@@ -142,3 +142,15 @@ html, body { background: var(--surface, #fff); }
   .btn:hover:not(:disabled), .cx-cta:hover:not(:disabled) { filter: none; }
   .btn.secondary:hover:not(:disabled), .cx-cta.secondary:hover:not(:disabled) { background: var(--surface, #fff); }
 }
+
+/* Breathing room between a button and the fields before or after it (owner request 2026-12-19). */
+.field + .btn, .field + .kq-actions, .field + .st-bar, .field + .kq-row, .kq-row + .btn, .kq-row + .kq-actions,
+.hint + .btn, .soft + .btn, p + .btn, .notice + .btn, .notice + .kq-actions, .ks-line + .btn, .st-line + .btn,
+.ks-grid + h3, .kq-msg + .kq-actions, .ks-total + .kq-actions, .ks-total + .field, .kq-scroll + p, .kq-scroll + .field { margin-top: 16px; }
+.btn + .field, .kq-actions + .field, .st-bar + .field, .btn + .kq-row, .kq-actions + .kq-row, .btn + h3, .btn + h4, .btn + .notice,
+.kq-actions + .kq-scroll, .kq-actions + .st-line, .kq-actions + .ks-line, .btn + .ks-total, .btn + p { margin-top: 16px; }
+.kq-card > .btn + .btn, .kq-actions > .btn { margin-top: 0; }
+.st-bar { display: flex; flex-wrap: wrap; gap: 10px; }
+.modal .field + .field, .qm-modal .field + .field { margin-top: 12px; }
+.st-pick { gap: 14px; }
+.ks-total:empty { display: none; }

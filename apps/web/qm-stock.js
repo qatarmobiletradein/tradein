@@ -1,0 +1,682 @@
+/*
+ * qm-stock.js — the stock manager's workspace (owner decision 2026-12-19).
+ *
+ * Only the stock manager (and the platform owner) changes stock. One store per branch, in sections:
+ *   Dashboard    every store at a glance: units, value at cost and at selling price, low stock, devices to hand over, sales.
+ *   Stores       open a store at any branch, rename it, close it (empty) or reopen it.
+ *   Sections     the store sections (spare parts, protection, and any other).
+ *   Items        the stock catalogue: brand and collection for spare parts, the opening quantity per store, or many
+ *                items at once (paste a sheet).
+ *   Purchase     stock bought into a store (new quantities of existing items).
+ *   Transfer     stock moved from one store to another.
+ *   Stock count  a barcode count of one store's section; the differences are applied as recorded corrections.
+ *   Handover     a store's received trade-in devices handed to Qatar Mobile's storekeeper, with the receipt to sign.
+ *   Movements    every change, with its reason and reference.
+ * The kiosks see their store and sell from it.
+ */
+(function () {
+  'use strict';
+  if (!window.QM || typeof QM.portal !== 'function') return;
+  var el = QM.el || function (tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = text; return n; };
+  var CUR = 'QAR';
+  function money(v) { return QM.money(v || 0) + ' ' + CUR; }
+  function esc(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function key() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'k-' + Date.now() + '-' + Math.random().toString(36).slice(2); }
+  function btn(label, fn, cls, tag) { var b = QM.button(label, fn, cls); if (tag) b.setAttribute('data-qm', tag); return b; }
+  function bar() { var d = el('div', 'kq-actions st-bar'); return d; }
+  function num(type, v, ph) { var i = QM.input(type || 'number', v === undefined || v === null ? '' : String(v), ph || ''); if ((type || 'number') === 'number') { i.min = '0'; i.step = 'any'; } return i; }
+
+  var css = [
+    '.st-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px;margin-bottom:16px}',
+    '.st-kpi{background:#fff;border:1px solid var(--line,#E2E8F0);border-radius:14px;padding:14px 16px}.st-kpi span{display:block;color:#56606B;font-size:12.5px}',
+    '.st-kpi b{display:block;font-size:22px;color:#0B1F2A;margin-top:4px;font-variant-numeric:tabular-nums}.st-kpi.warn b{color:#B3261E}',
+    '.st-stores{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;margin-bottom:16px}',
+    '.st-store{background:#fff;border:1px solid var(--line,#E2E8F0);border-radius:14px;padding:14px 16px}.st-store h4{margin:0 0 2px;font-size:16px}',
+    '.st-store .soft{font-size:12.5px}.st-store dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:10px 0 0;font-size:13.5px}.st-store dt{color:#56606B}.st-store dd{margin:0;text-align:end;font-variant-numeric:tabular-nums}',
+    '.st-bar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}.st-pick{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:14px}.st-pick .field{margin:0;min-width:220px}',
+    '.st-line{display:grid;grid-template-columns:minmax(0,1fr) 110px 120px 40px;gap:8px;align-items:end;margin-bottom:8px}.st-line .field{margin:0}',
+    '@media (max-width:640px){.st-line{grid-template-columns:minmax(0,1fr) 90px 40px}.st-line .st-cost{grid-column:1/3}}',
+    '.st-low{color:#B3261E;font-weight:700}.st-ok{color:#1E7A47;font-weight:700}.st-pos{color:#1E7A47}.st-neg{color:#B3261E}',
+    'textarea.st-paste{width:100%;min-height:160px;box-sizing:border-box;font:13px ui-monospace,Menlo,Consolas,monospace;padding:10px;border:1px solid var(--line,#E2E8F0);border-radius:10px}',
+    '.st-print{position:fixed;inset:0;z-index:4000;background:rgba(15,19,22,.6);display:flex;flex-direction:column;align-items:center;padding:16px;overflow:auto}',
+    '.st-print .st-pbar{display:flex;gap:8px;margin-bottom:12px}.st-print iframe{width:min(820px,100%);height:calc(100vh - 90px);border:0;border-radius:12px;background:#fff}'
+  ].join('\n');
+  var styleEl = document.createElement('style'); styleEl.textContent = css; document.head.appendChild(styleEl);
+
+  var NAV = [
+    { page: 's-dash', label: 'Dashboard', icon: '◧' },
+    { page: 's-items', label: 'Items', icon: '▤' },
+    { page: 's-purchase', label: 'Purchase', icon: '＋' },
+    { page: 's-transfer', label: 'Transfer', icon: '⇄' },
+    { page: 's-count', label: 'Stock count', icon: '▦' },
+    { page: 's-handover', label: 'Handover to QM', icon: '➤' },
+    { page: 's-moves', label: 'Movements', icon: '≡' },
+    { page: 's-stores', label: 'Stores & branches', icon: '⌂' },
+    { page: 's-sections', label: 'Sections', icon: '☰' }
+  ];
+
+  QM.portal('stock', function (me) {
+    window.buildFrame({ mark: 'QM', title: (me && me.platform) || 'Qatar Mobile', search: false, nav: NAV });
+  });
+
+  // The platform owner reaches the same workspace from the admin menu.
+  if (typeof window.buildFrame === 'function') {
+    var frame = window.buildFrame;
+    window.buildFrame = function (config) {
+      var r = QM.state && QM.state.me && QM.state.me.role;
+      if (config && config.nav && r === 'SUPER_ADMIN' && config.nav.some(function (n) { return n.page === 'a-home'; }) &&
+          !config.nav.some(function (n) { return n.page === 's-dash'; })) {
+        var c = {}; for (var k in config) if (Object.prototype.hasOwnProperty.call(config, k)) c[k] = config[k];
+        c.nav = config.nav.concat([{ page: 's-dash', label: 'Stock', icon: '▤' }]); config = c;
+      }
+      return frame.call(this, config);
+    };
+  }
+
+  /* ---------------------------------------------------------------- shared state */
+  var S = { stores: null, branch: '', sections: null };
+  function stores() {
+    if (S.stores) return Promise.resolve(S.stores);
+    return QM.call('stock.stores', {}).then(function (r) { if (r && r.ok) S.stores = r; return r; });
+  }
+  function sections() {
+    if (S.sections) return Promise.resolve(S.sections);
+    return QM.call('stock.sections', {}).then(function (r) { if (r && r.ok) S.sections = r.sections; return S.sections || []; });
+  }
+  function storeSelect(list, value, tag, label) {
+    var open = list.filter(function (s) { return s.active; });
+    var sel = QM.select([{ value: '', label: 'Choose a store' }].concat(open.map(function (s) { return { value: s.branchId, label: s.name + ' · ' + s.vendor }; })), value || '');
+    if (tag) sel.setAttribute('data-qm', tag);
+    return QM.field(label || 'Store', sel);
+  }
+  function page(title, sub) {
+    var w = el('div'); w.setAttribute('data-qm', 'stock-page');
+    if (sub) w.appendChild(el('p', 'soft', sub));
+    void title; return w;
+  }
+  function moreNav(w) {
+    // Only the platform owner, who has one menu entry, needs the workspace's other screens here.
+    if (!(QM.state && QM.state.me && QM.state.me.role === 'SUPER_ADMIN')) return;
+    var b = bar();
+    NAV.forEach(function (n) { if (n.page !== 's-dash') b.appendChild(btn(n.label, function () { QM.go(n.page); }, 'secondary small')); });
+    w.appendChild(b);
+  }
+
+  /* ---------------------------------------------------------------- Dashboard */
+  QM.route('s-dash', function () {
+    return QM.call('stock.dashboard', {}).then(function (r) {
+      if (!r || !r.ok) return QM.errorBlock((r && r.message) || 'Not available.');
+      var w = page('Dashboard', 'Every store at a glance. Values are at cost and at selling price.');
+      moreNav(w);
+      var t = r.totals;
+      var k = el('div', 'st-kpis'); k.setAttribute('data-qm', 'stock-kpis');
+      [['Stores', t.stores], ['Units in stock', t.units], ['Value at cost', money(t.costValue)], ['Value at selling price', money(t.sellValue)],
+        ['Low-stock items', t.low, t.low > 0], ['Devices in stores', t.devices], ['Ready to hand over', t.readyToHandOver], ['Sales, last 30 days', money(t.sales30)]]
+        .forEach(function (x) { var d = el('div', 'st-kpi' + (x[2] ? ' warn' : '')); d.appendChild(el('span', null, x[0])); d.appendChild(el('b', null, String(x[1]))); k.appendChild(d); });
+      w.appendChild(k);
+      var g = el('div', 'st-stores');
+      if (!r.stores.length) g.appendChild(QM.emptyBlock('No store yet', 'Open the first store under Stores & branches.'));
+      r.stores.forEach(function (s) {
+        var c = el('div', 'st-store'); c.setAttribute('data-qm', 'stock-store-card');
+        c.appendChild(el('h4', null, s.name)); c.appendChild(el('div', 'soft', s.vendor + (s.active ? '' : ' · closed')));
+        var dl = el('dl');
+        [['Items in stock', s.items], ['Units', s.units], ['Value at cost', money(s.costValue)], ['Value at selling price', money(s.sellValue)],
+          ['Low stock', s.low], ['Devices received', s.devices + (s.readyToHandOver ? ' (' + s.readyToHandOver + ' ready)' : '')],
+          ['Protection sold (30 days)', s.protection.sold + ' · ' + money(s.protection.total)], ['Repairs delivered (30 days)', s.repair.delivered + ' · ' + money(s.repair.total)],
+          ['Waiting for payment', s.protection.waiting + s.repair.waiting]]
+          .forEach(function (x) { dl.appendChild(el('dt', null, x[0])); var dd = el('dd', x[0] === 'Low stock' && x[1] > 0 ? 'st-low' : null, String(x[1])); dl.appendChild(dd); });
+        c.appendChild(dl);
+        var b = bar(); b.style.margin = '12px 0 0';
+        b.appendChild(btn('Count', function () { S.branch = s.branchId; QM.go('s-count'); }, 'secondary small'));
+        b.appendChild(btn('Purchase', function () { S.branch = s.branchId; QM.go('s-purchase'); }, 'secondary small'));
+        if (s.readyToHandOver) b.appendChild(btn('Hand over', function () { S.branch = s.branchId; QM.go('s-handover'); }, 'secondary small'));
+        c.appendChild(b); g.appendChild(c);
+      });
+      w.appendChild(g);
+      if (r.lowItems.length) w.appendChild(QM.card('Low stock', QM.table([
+        { key: 'store', label: 'Store' }, { key: 'name', label: 'Item' },
+        { key: 'quantity', label: 'In stock', render: function (x) { return el('span', 'st-low', String(x.quantity)); } }, { key: 'lowStockLevel', label: 'Warn at' }
+      ], r.lowItems)));
+      if (r.moves.length) w.appendChild(QM.card('Latest movements', movesTable(r.moves)));
+      return w;
+    });
+  });
+
+  function movesTable(moves) {
+    return QM.table([
+      { key: 'at', label: 'When' }, { key: 'store', label: 'Store' }, { key: 'name', label: 'Item' },
+      { key: 'change', label: 'Change', render: function (x) { return el('span', x.change > 0 ? 'st-pos' : 'st-neg', (x.change > 0 ? '+' : '') + x.change); } },
+      { key: 'quantityAfter', label: 'After' }, { key: 'reason', label: 'Why', render: function (x) { return REASON[x.reason] || x.reason; } },
+      { key: 'ref', label: 'Reference' }, { key: 'note', label: 'Note' }, { key: 'by', label: 'By' }
+    ], moves);
+  }
+  var REASON = { PURCHASE: 'Purchase', TRANSFER_OUT: 'Transfer out', TRANSFER_IN: 'Transfer in', COUNT: 'Stock count', SALE: 'Sale', REPAIR: 'Repair',
+    REFUND: 'Refund', RECEIVED: 'Received', ADJUSTMENT: 'Correction' };
+
+  /* ---------------------------------------------------------------- Stores & branches */
+  QM.route('s-stores', function () {
+    S.stores = null;
+    return stores().then(function (r) {
+      if (!r || !r.ok) return QM.errorBlock((r && r.message) || 'Not available.');
+      var w = page('Stores', 'One store per branch. Open a store at any branch; close a store once it is empty.');
+      w.appendChild(QM.card('Stores', r.stores.length ? QM.table([
+        { key: 'name', label: 'Store' }, { key: 'branch', label: 'Branch' }, { key: 'vendor', label: 'Partner' },
+        { key: 'active', label: 'Status', render: function (s) { return el('span', s.active ? 'st-ok' : 'soft', s.active ? 'Open' : 'Closed'); } },
+        { key: 'opened', label: 'Opened' },
+        { key: 'x', label: '', render: function (s) { return btn('Edit', function () { editStore(s); }, 'secondary small', 'store-edit'); } }
+      ], r.stores) : QM.emptyBlock('No store yet', 'Open the first store below.')));
+      var add = el('div');
+      if (!r.branches.length) add.appendChild(el('p', 'soft', 'Every active branch has a store. Add branches under the partner\u2019s branches first.'));
+      else {
+        var b = QM.select([{ value: '', label: 'Choose the branch' }].concat(r.branches.map(function (x) { return { value: x.branchId, label: x.name + ' · ' + x.vendor }; })), '');
+        b.setAttribute('data-qm', 'store-branch');
+        var n = QM.input('text', '', 'e.g. Landmark kiosk store'); n.setAttribute('data-qm', 'store-name');
+        add.appendChild(QM.field('Branch', b)); add.appendChild(QM.field('Store name (optional)', n));
+        add.appendChild(btn('Open the store', function () {
+          if (!b.value) { QM.toast('Choose the branch.', 'danger'); return; }
+          QM.call('stock.saveStore', { branchId: b.value, name: n.value.trim() }).then(function (x) { if (QM.report(x)) { S.stores = null; QM.go('s-stores'); } });
+        }, null, 'store-open'));
+      }
+      w.appendChild(QM.card('Open a store at a branch', add));
+      return w;
+    });
+  });
+  function editStore(s) {
+    var body = el('div');
+    var n = QM.input('text', s.name, 'Store name');
+    var a = QM.select([{ value: 'true', label: 'Open' }, { value: 'false', label: 'Closed' }], s.active ? 'true' : 'false');
+    body.appendChild(QM.field('Store name', n)); body.appendChild(QM.field('Status', a, 'A store can be closed only when it is empty.'));
+    QM.modal({ title: s.name, body: body, confirmLabel: 'Save', collect: function () { return { name: n.value.trim(), active: a.value === 'true' }; } }).then(function (x) {
+      if (!x) return;
+      QM.call('stock.saveStore', { branchId: s.branchId, name: x.name, active: x.active }).then(function (r) { if (QM.report(r)) { S.stores = null; QM.go('s-stores'); } });
+    });
+  }
+
+  /* ---------------------------------------------------------------- Sections */
+  var KIND = { SPARE_PARTS: 'Spare parts', PROTECTION: 'Screen protection (sold at the kiosk)', OTHER: 'Other' };
+  QM.route('s-sections', function () {
+    S.sections = null;
+    return QM.call('stock.sections', {}).then(function (r) {
+      if (!r || !r.ok) return QM.errorBlock((r && r.message) || 'Not available.');
+      var w = page('Sections', 'The sections of every store. A protection section\u2019s items are the products sold at the kiosk.');
+      var b = bar(); b.appendChild(btn('New section', function () { editSection(null); }, null, 'section-new')); w.appendChild(b);
+      w.appendChild(QM.card('Sections', QM.table([
+        { key: 'name', label: 'Section' }, { key: 'kind', label: 'Holds', render: function (s) { return KIND[s.kind] || s.kind; } },
+        { key: 'displayOrder', label: 'Order' }, { key: 'active', label: 'Status', render: function (s) { return s.active ? 'In use' : 'Not used'; } },
+        { key: 'x', label: '', render: function (s) { return btn('Edit', function () { editSection(s); }, 'secondary small'); } }
+      ], r.sections)));
+      return w;
+    });
+  });
+  function editSection(s) {
+    var body = el('div');
+    var n = QM.input('text', s ? s.name : '', 'e.g. Accessories'); n.setAttribute('data-qm', 'section-name');
+    var k = QM.select(Object.keys(KIND).map(function (x) { return { value: x, label: KIND[x] }; }), s ? s.kind : 'OTHER');
+    var o = num('number', s ? s.displayOrder : 10);
+    var a = QM.select([{ value: 'true', label: 'In use' }, { value: 'false', label: 'Not used' }], s && !s.active ? 'false' : 'true');
+    body.appendChild(QM.field('Name', n)); if (!s || ['SPARE_PARTS', 'PROTECTION'].indexOf(s.sectionId) < 0) body.appendChild(QM.field('Holds', k));
+    body.appendChild(QM.field('Order', o)); body.appendChild(QM.field('Status', a));
+    QM.modal({ title: s ? 'Edit section' : 'New section', body: body, confirmLabel: 'Save', collect: function () {
+      if (n.value.trim().length < 2) { QM.toast('Give the section a name.', 'danger'); return false; }
+      return { sectionId: s ? s.sectionId : '', name: n.value.trim(), kind: k.value, displayOrder: o.value, active: a.value === 'true' };
+    } }).then(function (x) { if (x) QM.call('stock.saveSection', x).then(function (r) { if (QM.report(r)) { S.sections = null; QM.go('s-sections'); } }); });
+  }
+
+  /* ---------------------------------------------------------------- Items */
+  var itemsState = { section: '' };
+  QM.route('s-items', function () {
+    return Promise.all([QM.call('stock.items', { section: itemsState.section || undefined }), stores()]).then(function (rs) {
+      var r = rs[0]; var st = rs[1];
+      if (!r || !r.ok) return QM.errorBlock((r && r.message) || 'Not available.');
+      var w = page('Items', 'The stock catalogue. Spare parts carry their brand and collection. A new item can start with its quantity in each store.');
+      var b = bar();
+      b.appendChild(btn('New item', function () { editItem(null, r, st); }, null, 'item-new'));
+      b.appendChild(btn('Add many (paste a sheet)', function () { bulk(r, st); }, 'secondary', 'item-bulk'));
+      w.appendChild(b);
+      var pick = el('div', 'st-pick');
+      var sec = QM.select([{ value: '', label: 'Every section' }].concat(r.sections.map(function (s) { return { value: s.sectionId, label: s.name }; })), itemsState.section);
+      sec.onchange = function () { itemsState.section = sec.value; QM.go('s-items'); };
+      var q = QM.input('search', '', 'Name, barcode, brand or model');
+      pick.appendChild(QM.field('Section', sec)); pick.appendChild(QM.field('Find', q)); w.appendChild(pick);
+      var open = (st && st.stores || []).filter(function (s) { return s.active; });
+      var host = el('div'); w.appendChild(QM.card('Items (' + r.items.length + ')', host));
+      function draw() {
+        QM.clear(host);
+        var t = q.value.trim().toLowerCase();
+        var list = r.items.filter(function (i) { return !t || [i.name, i.sku, i.brand, i.model, i.collectionLabel].join(' ').toLowerCase().indexOf(t) > -1; });
+        if (!list.length) { host.appendChild(QM.emptyBlock('No items', t ? 'Nothing matches.' : 'Add the first item.')); return; }
+        var cols = [
+          { key: 'name', label: 'Item' }, { key: 'sectionLabel', label: 'Section' },
+          { key: 'brand', label: 'Brand · collection', render: function (i) { return [i.brand, i.collectionLabel, i.model].filter(Boolean).join(' · ') || '—'; } },
+          { key: 'sku', label: 'Barcode' }, { key: 'sellPrice', label: 'Price', render: function (i) { return money(i.sellPrice); } },
+          { key: 'unitCost', label: 'Cost', render: function (i) { return i.unitCost === null ? '—' : money(i.unitCost); } }
+        ];
+        open.forEach(function (s) { cols.push({ key: 'l' + s.branchId, label: s.name, render: function (i) { var n = (i.levels || {})[s.branchId] || 0; return el('span', n ? null : 'soft', String(n)); } }); });
+        cols.push({ key: 'quantity', label: 'Total', render: function (i) { return el('b', null, String(i.quantity)); } });
+        cols.push({ key: 'x', label: '', render: function (i) { return btn('Edit', function () { editItem(i, r, st); }, 'secondary small', 'item-edit'); } });
+        var sc = el('div', 'kq-scroll'); sc.appendChild(QM.table(cols, list)); host.appendChild(sc);
+      }
+      q.oninput = draw; draw();
+      return w;
+    });
+  });
+
+  function editItem(i, r, st) {
+    var body = el('div');
+    var sec = QM.select(r.sections.filter(function (s) { return s.active; }).map(function (s) { return { value: s.sectionId, label: s.name }; }), i ? i.section : (itemsState.section || 'SPARE_PARTS'));
+    sec.setAttribute('data-qm', 'item-section');
+    var name = QM.input('text', i ? i.name : '', 'e.g. iPhone 13 screen (OLED)'); name.setAttribute('data-qm', 'item-name');
+    var sku = QM.input('text', i ? i.sku : '', 'Scan or type the barcode'); sku.setAttribute('data-qm', 'item-sku');
+    var brand = QM.select([{ value: '', label: 'No brand' }].concat(r.brands.map(function (b) { return { value: b.brandId, label: b.name }; })), i ? i.brandId : '');
+    brand.setAttribute('data-qm', 'item-brand');
+    var coll = QM.select([{ value: '', label: 'No collection' }].concat(r.collections.map(function (c) { return { value: c.code, label: c.label }; })), i ? i.collection : '');
+    coll.setAttribute('data-qm', 'item-collection');
+    var model = QM.input('text', i ? i.model : '', 'e.g. iPhone 13');
+    var sell = num('number', i ? i.sellPrice : '', 'Selling price'); sell.setAttribute('data-qm', 'item-price');
+    var cost = num('number', i && i.unitCost !== null ? i.unitCost : '', 'Optional');
+    var low = num('number', i ? i.lowStockLevel : 2);
+    var active = QM.select([{ value: 'true', label: 'In use' }, { value: 'false', label: 'Not used any more' }], i && !i.active ? 'false' : 'true');
+    if (!i) body.appendChild(QM.field('Section', sec));
+    body.appendChild(QM.field('Name', name)); body.appendChild(QM.field('Barcode / SKU', sku));
+    var r1 = el('div', 'kq-row'); r1.appendChild(QM.field('Brand', brand)); r1.appendChild(QM.field('Collection', coll)); body.appendChild(r1);
+    body.appendChild(QM.field('Model (optional)', model));
+    var r2 = el('div', 'kq-row'); r2.appendChild(QM.field('Selling price (' + CUR + ')', sell)); r2.appendChild(QM.field('Cost (' + CUR + ')', cost)); body.appendChild(r2);
+    body.appendChild(QM.field('Warn when stock is at or below', low));
+    if (i) body.appendChild(QM.field('Status', active));
+    var qty = {};
+    if (!i) {
+      var open = (st && st.stores || []).filter(function (s) { return s.active; });
+      if (open.length) {
+        body.appendChild(el('h4', null, 'Opening quantity'));
+        open.forEach(function (s) { var q = num('number', '', '0'); q.setAttribute('data-qm', 'item-qty'); qty[s.branchId] = q; body.appendChild(QM.field(s.name, q)); });
+      }
+    }
+    QM.modal({ title: i ? 'Edit ' + i.name : 'New item', body: body, confirmLabel: 'Save', collect: function () {
+      if (name.value.trim().length < 2) { QM.toast('Give the item a name.', 'danger'); return false; }
+      var x = { name: name.value.trim(), sku: sku.value.trim(), brandId: brand.value, collection: coll.value, model: model.value.trim(),
+        sellPrice: sell.value.trim() || '0', unitCost: cost.value.trim(), lowStockLevel: low.value.trim() || '0', active: active.value === 'true' };
+      if (i) x.stockItemId = i.stockItemId; else {
+        x.section = sec.value;
+        x.opening = Object.keys(qty).filter(function (b) { return Number(qty[b].value) > 0; }).map(function (b) { return { branchId: b, quantity: Number(qty[b].value) }; });
+      }
+      return x;
+    } }).then(function (x) { if (x) QM.call('stock.saveItem', x).then(function (res) { if (QM.report(res)) QM.go('s-items'); }); });
+  }
+
+  // Many items at once: one per line, columns separated by tabs (pasted from a sheet) or commas.
+  var BULK_COLS = ['name', 'sku', 'brand', 'collection', 'model', 'sellPrice', 'unitCost', 'quantity'];
+  function bulk(r, st) {
+    var body = el('div');
+    var sec = QM.select(r.sections.filter(function (s) { return s.active; }).map(function (s) { return { value: s.sectionId, label: s.name }; }), itemsState.section || 'SPARE_PARTS');
+    body.appendChild(QM.field('Section', sec));
+    body.appendChild(storeSelect((st && st.stores) || [], S.branch, 'bulk-store', 'Store the quantities go into'));
+    var storeSel = body.querySelector('select[data-qm="bulk-store"]');
+    body.appendChild(el('p', 'soft', 'One item per line, in this order (paste from a sheet, or separate with commas): Name · Barcode · Brand · Collection · Model · Price · Cost · Quantity. ' +
+      'Collections: Smartphones, Tablets, Smartwatches, Laptops, Headphones & earbuds, Gaming & other. A barcode that already exists adds the quantity to that item.'));
+    var t = document.createElement('textarea'); t.className = 'st-paste'; t.setAttribute('data-qm', 'bulk-text');
+    t.placeholder = 'iPhone 13 screen (OLED)\tSP-IP13-SCR\tApple\tSmartphones\tiPhone 13\t450\t280\t5';
+    body.appendChild(t);
+    var prev = el('p', 'soft'); body.appendChild(prev);
+    function parse() {
+      return t.value.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean).filter(function (l) { return !/^name\b/i.test(l); }).map(function (l) {
+        var c = l.indexOf('\t') > -1 ? l.split('\t') : l.split(',');
+        var o = {}; BULK_COLS.forEach(function (k, n) { var v = (c[n] || '').trim(); if (v !== '') o[k] = v; }); return o;
+      });
+    }
+    t.oninput = function () { var rows = parse(); prev.textContent = rows.length + ' line' + (rows.length === 1 ? '' : 's') + ' ready.'; };
+    QM.modal({ title: 'Add many items', body: body, confirmLabel: 'Add', collect: function () {
+      var rows = parse(); if (!rows.length) { QM.toast('Paste at least one line.', 'danger'); return false; }
+      if (rows.some(function (x) { return x.quantity; }) && !storeSel.value) { QM.toast('Choose the store the quantities go into.', 'danger'); return false; }
+      return { section: sec.value, branchId: storeSel.value, rows: rows };
+    } }).then(function (x) { if (x) QM.call('stock.bulkItems', x).then(function (res) { if (QM.report(res)) QM.go('s-items'); }); });
+  }
+
+  /* ---------------------------------------------------------------- Purchase and transfer: lines of items */
+  function lineEditor(items, withCost) {
+    var host = el('div'); var lines = [{ stockItemId: '', quantity: 1, unitCost: '' }];
+    var sum = el('div', 'ks-total');
+    function draw() {
+      QM.clear(host);
+      lines.forEach(function (l, i) {
+        var r = el('div', 'st-line');
+        var sel = QM.select([{ value: '', label: 'Choose an item' }].concat(items.map(function (s) {
+          return { value: s.stockItemId, label: s.name + (s.sku ? ' · ' + s.sku : '') + (s.brand ? ' · ' + s.brand : '') };
+        })), l.stockItemId);
+        sel.setAttribute('data-qm', 'line-item');
+        sel.onchange = function () { l.stockItemId = sel.value; var it = items.filter(function (x) { return x.stockItemId === sel.value; })[0]; if (withCost && it && it.unitCost !== null && l.unitCost === '') { l.unitCost = String(it.unitCost); draw(); } total(); };
+        var q = num('number', l.quantity); q.min = '1'; q.step = '1'; q.setAttribute('data-qm', 'line-qty'); q.oninput = function () { l.quantity = q.value; total(); };
+        r.appendChild(QM.field('Item', sel)); r.appendChild(QM.field('Quantity', q));
+        if (withCost) { var c = num('number', l.unitCost, 'Unit cost'); c.oninput = function () { l.unitCost = c.value; total(); }; var cf = QM.field('Unit cost', c); cf.className += ' st-cost'; r.appendChild(cf); }
+        else r.appendChild(el('div'));
+        r.appendChild(btn('✕', function () { lines.splice(i, 1); if (!lines.length) lines.push({ stockItemId: '', quantity: 1, unitCost: '' }); draw(); }, 'secondary small'));
+        host.appendChild(r);
+      });
+      host.appendChild(btn('+ Add a line', function () { lines.push({ stockItemId: '', quantity: 1, unitCost: '' }); draw(); }, 'secondary small', 'line-add'));
+      host.appendChild(sum); total();
+    }
+    // A scanned barcode adds one of that item.
+    function scan(code) {
+      var c = code.toLowerCase(); var it = items.filter(function (x) { return x.sku && x.sku.toLowerCase() === c; })[0];
+      if (!it) { beep(false); QM.toast('Unknown barcode: ' + code, 'danger'); return; }
+      beep(true);
+      var l = lines.filter(function (x) { return x.stockItemId === it.stockItemId; })[0];
+      if (l) l.quantity = Number(l.quantity || 0) + 1;
+      else { var empty = lines.filter(function (x) { return !x.stockItemId; })[0]; if (empty) { empty.stockItemId = it.stockItemId; empty.quantity = 1; empty.unitCost = it.unitCost === null ? '' : String(it.unitCost); } else lines.push({ stockItemId: it.stockItemId, quantity: 1, unitCost: it.unitCost === null ? '' : String(it.unitCost) }); }
+      draw();
+    }
+    function total() {
+      var n = 0, v = 0; lines.forEach(function (l) { if (l.stockItemId) { n += Number(l.quantity) || 0; v += (Number(l.quantity) || 0) * (Number(l.unitCost) || 0); } });
+      sum.textContent = n + ' unit' + (n === 1 ? '' : 's') + (withCost ? ' · ' + money(v) : '');
+    }
+    draw();
+    return { el: host, scan: scan, lines: function () { return lines.filter(function (l) { return l.stockItemId && Number(l.quantity) > 0; }).map(function (l) {
+      var o = { stockItemId: l.stockItemId, quantity: Number(l.quantity) }; if (withCost && l.unitCost !== '') o.unitCost = l.unitCost; return o; }); } };
+  }
+
+  QM.route('s-purchase', function () {
+    return Promise.all([stores(), QM.call('stock.items', {})]).then(function (rs) {
+      var st = rs[0]; var r = rs[1];
+      if (!r || !r.ok || !st || !st.ok) return QM.errorBlock('Not available.');
+      var w = page('Purchase', 'Stock bought into a store. A new product is added under Items first (with its opening quantity).');
+      var c = el('div');
+      var pick = el('div', 'st-pick'); var sf = storeSelect(st.stores, S.branch, 'purchase-store'); pick.appendChild(sf);
+      var sup = QM.input('text', '', 'Supplier'); var ref = QM.input('text', '', 'Invoice / delivery note no.');
+      pick.appendChild(QM.field('Supplier', sup)); pick.appendChild(QM.field('Reference', ref)); c.appendChild(pick);
+      var items = r.items.filter(function (i) { return i.active; });
+      var ed = lineEditor(items, true);
+      c.appendChild(scanBox(ed.scan));
+      c.appendChild(ed.el);
+      var note = QM.input('text', '', 'Optional'); c.appendChild(QM.field('Note', note));
+      var b = bar(); c.appendChild(b);
+      b.appendChild(btn('Record the purchase', function () {
+        var branch = sf.querySelector('select').value; var lines = ed.lines();
+        if (!branch) { QM.toast('Choose the store.', 'danger'); return; }
+        if (!lines.length) { QM.toast('Add at least one item.', 'danger'); return; }
+        S.branch = branch;
+        QM.call('stock.purchase', { branchId: branch, supplier: sup.value.trim(), reference: ref.value.trim(), note: note.value.trim(), lines: lines, idempotencyKey: key() })
+          .then(function (x) { if (QM.report(x)) QM.go('s-moves'); });
+      }, null, 'purchase-save'));
+      w.appendChild(QM.card('New purchase', c));
+      return w;
+    });
+  });
+
+  QM.route('s-transfer', function () {
+    return Promise.all([stores(), QM.call('stock.items', {})]).then(function (rs) {
+      var st = rs[0]; var r = rs[1];
+      if (!r || !r.ok || !st || !st.ok) return QM.errorBlock('Not available.');
+      var w = page('Transfer', 'Stock moved from one store to another.');
+      var c = el('div');
+      var pick = el('div', 'st-pick');
+      var from = storeSelect(st.stores, S.branch, 'transfer-from', 'From'); var to = storeSelect(st.stores, '', 'transfer-to', 'To');
+      pick.appendChild(from); pick.appendChild(to); c.appendChild(pick);
+      var ed = lineEditor(r.items.filter(function (i) { return i.quantity > 0; }), false);
+      c.appendChild(scanBox(ed.scan)); c.appendChild(ed.el);
+      var note = QM.input('text', '', 'Optional'); c.appendChild(QM.field('Note', note));
+      var b = bar(); c.appendChild(b);
+      b.appendChild(btn('Transfer', function () {
+        var f = from.querySelector('select').value; var t = to.querySelector('select').value; var lines = ed.lines();
+        if (!f || !t) { QM.toast('Choose both stores.', 'danger'); return; }
+        if (f === t) { QM.toast('Choose two different stores.', 'danger'); return; }
+        if (!lines.length) { QM.toast('Add at least one item.', 'danger'); return; }
+        QM.call('stock.transfer', { fromBranchId: f, toBranchId: t, note: note.value.trim(), lines: lines, idempotencyKey: key() })
+          .then(function (x) { if (QM.report(x)) QM.go('s-moves'); });
+      }, null, 'transfer-save'));
+      w.appendChild(QM.card('New transfer', c));
+      return w;
+    });
+  });
+
+  /* ---------------------------------------------------------------- barcode helpers */
+  function scanBox(onCode) {
+    var row = el('div', 'kq-actions'); row.style.margin = '0 0 12px';
+    var inp = QM.input('text', '', 'Scan or type the barcode, then Enter'); inp.setAttribute('data-qm', 'count-scan'); inp.setAttribute('autocomplete', 'off');
+    inp.style.flex = '1'; inp.style.minWidth = '220px';
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); var v = inp.value.trim(); inp.value = ''; if (v) onCode(v); } });
+    row.appendChild(inp);
+    row.appendChild(btn('Add', function () { var v = inp.value.trim(); inp.value = ''; if (v) onCode(v); inp.focus(); }, 'secondary', 'count-add'));
+    if (window.QMImei && window.QMImei.scan) {
+      var cam = function () {
+        window.QMImei.scan({ raw: true }).then(function (v) { if (v && v[0]) onCode(v[0]); setTimeout(cam, 700); },
+          function (e) { if (e && e.code !== 'CANCELLED') QM.toast(e.message, 'danger'); });
+      };
+      row.insertBefore(btn('Scan with camera', cam, null, 'count-camera'), row.firstChild);
+    }
+    return row;
+  }
+  function beep(ok) {
+    try { var a = new (window.AudioContext || window.webkitAudioContext)(); var o = a.createOscillator(); o.frequency.value = ok ? 880 : 220; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.12); } catch (e) { /* no sound */ }
+  }
+
+  /* ---------------------------------------------------------------- Stock count */
+  var countState = { section: '' };
+  QM.route('s-count', function () {
+    return Promise.all([stores(), sections()]).then(function (rs) {
+      var st = rs[0]; var secs = rs[1] || [];
+      if (!st || !st.ok) return QM.errorBlock('Not available.');
+      var w = page('Stock count', 'Choose the store and the section, then scan every item. Items not scanned count as 0.');
+      var pick = el('div', 'st-pick');
+      var sf = storeSelect(st.stores, S.branch, 'count-store');
+      var sec = QM.select([{ value: 'RECEIVED_DEVICES', label: 'Received devices' }].concat(secs.filter(function (s) { return s.active; }).map(function (s) { return { value: s.sectionId, label: s.name }; })),
+        countState.section || (secs[0] && secs[0].sectionId) || 'SPARE_PARTS');
+      sec.setAttribute('data-qm', 'count-section');
+      pick.appendChild(sf); pick.appendChild(QM.field('Section', sec));
+      w.appendChild(pick);
+      var host = el('div'); w.appendChild(host);
+      function load() {
+        var branch = sf.querySelector('select').value; QM.clear(host);
+        S.branch = branch; countState.section = sec.value;
+        if (!branch) { host.appendChild(el('p', 'soft', 'Choose the store.')); return; }
+        host.appendChild(QM.loadingBlock());
+        QM.call('stock.store', { branchId: branch, section: sec.value }).then(function (r) {
+          QM.clear(host);
+          if (!QM.report(r)) return;
+          if (sec.value === 'RECEIVED_DEVICES') deviceCount(host, r.devices || []);
+          else itemCount(host, branch, sec.value, r.items || []);
+        });
+      }
+      sf.querySelector('select').onchange = load; sec.onchange = load; load();
+      return w;
+    });
+  });
+
+  function itemCount(host, branch, section, items) {
+    var counted = {}; var unknown = [];
+    var card = el('div', 'kq-card'); host.appendChild(card);
+    var status = el('p', 'soft');
+    card.appendChild(scanBox(function (code) {
+      var c = code.toLowerCase();
+      var it = items.filter(function (i) { return i.sku && i.sku.toLowerCase() === c; })[0];
+      if (!it) { unknown.push(code); beep(false); QM.toast('Unknown barcode: ' + code, 'danger'); draw(); return; }
+      counted[it.stockItemId] = (counted[it.stockItemId] || 0) + 1; beep(true); draw();
+    }));
+    card.appendChild(status);
+    var sc = el('div', 'kq-scroll'); card.appendChild(sc);
+    function setQty(i) {
+      var q = num('number', counted[i.stockItemId] || 0); q.setAttribute('data-qm', 'count-qty');
+      QM.modal({ title: i.name, body: QM.field('Counted', q), confirmLabel: 'Save', collect: function () { var n = Number(q.value); if (!Number.isInteger(n) || n < 0) { QM.toast('A whole number, 0 or more.', 'danger'); return false; } return { n: n }; } })
+        .then(function (x) { if (x) { counted[i.stockItemId] = x.n; draw(); } });
+    }
+    function draw() {
+      QM.clear(sc);
+      var rows = items.map(function (i) { var n = counted[i.stockItemId] || 0; return { i: i, n: n, d: n - i.quantity }; });
+      var diff = rows.filter(function (r) { return r.d !== 0; }).length;
+      status.textContent = Object.keys(counted).length + ' of ' + items.length + ' items scanned · ' + diff + ' difference' + (diff === 1 ? '' : 's') +
+        (unknown.length ? ' · ' + unknown.length + ' unknown barcode' + (unknown.length === 1 ? '' : 's') : '');
+      if (!items.length) { sc.appendChild(el('p', 'soft', 'Nothing in this section of the store.')); return; }
+      sc.appendChild(QM.table([
+        { key: 'name', label: 'Item', render: function (r) { return r.i.name; } }, { key: 'sku', label: 'Barcode', render: function (r) { return r.i.sku || '—'; } },
+        { key: 'q', label: 'In store', render: function (r) { return String(r.i.quantity); } },
+        { key: 'n', label: 'Counted', render: function (r) { return btn(String(r.n), function () { setQty(r.i); }, 'secondary small', 'count-edit'); } },
+        { key: 'd', label: 'Difference', render: function (r) { return el('span', r.d ? 'st-low' : null, r.d > 0 ? '+' + r.d : String(r.d)); } }
+      ], rows));
+    }
+    draw();
+    var acts = bar(); card.appendChild(acts);
+    acts.appendChild(btn('Apply the count', function () {
+      var counts = items.map(function (i) { return { stockItemId: i.stockItemId, counted: counted[i.stockItemId] || 0 }; });
+      QM.call('stock.count', { branchId: branch, section: section, counts: counts, apply: false }).then(function (pre) {
+        if (!QM.report(pre)) return;
+        if (!pre.differences) { QM.toast('The count matches the store. Nothing to correct.', 'ok'); return; }
+        var note = QM.input('text', '', 'Optional');
+        var body = el('div'); body.appendChild(el('p', null, pre.differences + ' item' + (pre.differences === 1 ? '' : 's') + ' will be corrected to the counted quantity.')); body.appendChild(QM.field('Note', note));
+        QM.modal({ title: 'Apply the stock count', body: body, confirmLabel: 'Apply', collect: function () { return { note: note.value.trim() }; } }).then(function (x) {
+          if (!x) return;
+          QM.call('stock.count', { branchId: branch, section: section, counts: counts, apply: true, note: x.note, idempotencyKey: key() }).then(function (r) { if (QM.report(r)) QM.go('s-count'); });
+        });
+      });
+    }, null, 'count-apply'));
+  }
+
+  function deviceCount(host, devices) {
+    var seen = {}; var unknown = [];
+    var card = el('div', 'kq-card'); host.appendChild(card);
+    var status = el('p', 'soft');
+    card.appendChild(scanBox(function (code) {
+      var c = code.replace(/\s/g, '').toLowerCase();
+      var d = devices.filter(function (x) { return (x.imei && x.imei.toLowerCase() === c) || x.tradeInId.toLowerCase() === c; })[0];
+      if (!d) { unknown.push(code); beep(false); QM.toast('Not a device of this store: ' + code, 'danger'); draw(); return; }
+      seen[d.tradeInId] = true; beep(true); draw();
+    }));
+    card.appendChild(status);
+    var sc = el('div', 'kq-scroll'); card.appendChild(sc);
+    function draw() {
+      QM.clear(sc);
+      var found = devices.filter(function (d) { return seen[d.tradeInId]; }).length;
+      status.textContent = found + ' of ' + devices.length + ' devices found · ' + (devices.length - found) + ' missing' + (unknown.length ? ' · ' + unknown.length + ' unknown' : '');
+      if (!devices.length) { sc.appendChild(el('p', 'soft', 'No devices in this store.')); return; }
+      sc.appendChild(QM.table([
+        { key: 'tradeInId', label: 'Trade-in' }, { key: 'device', label: 'Device' }, { key: 'imei', label: 'IMEI' },
+        { key: 's', label: 'Count', render: function (d) { return el('span', seen[d.tradeInId] ? 'st-ok' : 'st-low', seen[d.tradeInId] ? '✓ Found' : 'Missing'); } }
+      ], devices));
+    }
+    draw();
+  }
+
+  /* ---------------------------------------------------------------- Handover to Qatar Mobile */
+  QM.route('s-handover', function () {
+    return stores().then(function (st) {
+      if (!st || !st.ok) return QM.errorBlock('Not available.');
+      var w = page('Handover to Qatar Mobile', 'A store\u2019s received trade-in devices handed to Qatar Mobile\u2019s storekeeper. The receipt prints for the storekeeper to sign.');
+      var pick = el('div', 'st-pick'); var sf = storeSelect(st.stores, S.branch, 'handover-store'); pick.appendChild(sf); w.appendChild(pick);
+      var host = el('div'); w.appendChild(host);
+      function load() {
+        var branch = sf.querySelector('select').value; S.branch = branch; QM.clear(host);
+        if (!branch) { host.appendChild(el('p', 'soft', 'Choose the store.')); return; }
+        host.appendChild(QM.loadingBlock());
+        QM.call('stock.handovers', { branchId: branch }).then(function (res) {
+          QM.clear(host);
+          if (!QM.report(res)) return;
+          host.appendChild(QM.card('Ready to hand over', handoverForm(branch, res)));
+          host.appendChild(QM.card('Past handovers', res.handovers.length ? QM.table([
+            { key: 'handoverId', label: 'Reference' }, { key: 'at', label: 'Date' }, { key: 'devices', label: 'Devices' },
+            { key: 'storekeeper', label: 'Storekeeper' }, { key: 'value', label: 'Value', render: function (h) { return money(h.value); } },
+            { key: 'x', label: '', render: function (h) { return btn('Receipt', function () { QM.call('stock.handoverDoc', { handoverId: h.handoverId }).then(function (r) { if (QM.report(r)) printHandover(r.handover); }); }, 'secondary small', 'handover-reprint'); } }
+          ], res.handovers) : el('p', 'soft', 'No handovers yet.')));
+        });
+      }
+      sf.querySelector('select').onchange = load; load();
+      return w;
+    });
+  });
+  function handoverForm(branch, res) {
+    var card = el('div');
+    if (!res.devices.length) { card.appendChild(el('p', 'soft', 'No device is ready to hand over. A device is ready once its trade-in is completed and paid out.')); return card; }
+    var picked = {}; res.devices.forEach(function (d) { picked[d.tradeInId] = true; });
+    var status = el('p', 'soft');
+    function total() { var n = 0, v = 0; res.devices.forEach(function (d) { if (picked[d.tradeInId]) { n++; v += d.value; } }); status.textContent = n + ' of ' + res.devices.length + ' devices · ' + money(v); }
+    var sc = el('div', 'kq-scroll');
+    sc.appendChild(QM.table([
+      { key: 'x', label: '', render: function (d) { var c = document.createElement('input'); c.type = 'checkbox'; c.checked = true; c.setAttribute('data-qm', 'handover-pick'); c.onchange = function () { picked[d.tradeInId] = c.checked; total(); }; return c; } },
+      { key: 'tradeInId', label: 'Trade-in' }, { key: 'device', label: 'Device' }, { key: 'imei', label: 'IMEI' }, { key: 'receivedAt', label: 'Received' },
+      { key: 'value', label: 'Value', render: function (d) { return money(d.value); } }
+    ], res.devices));
+    card.appendChild(sc); card.appendChild(status); total();
+    var who = QM.input('text', '', 'Full name'); who.setAttribute('data-qm', 'handover-storekeeper');
+    var note = QM.input('text', '', 'Optional'); note.setAttribute('data-qm', 'handover-note');
+    card.appendChild(QM.field('Qatar Mobile storekeeper', who)); card.appendChild(QM.field('Note', note));
+    var a = bar(); card.appendChild(a);
+    a.appendChild(btn('Confirm the handover', function () {
+      var ids = res.devices.filter(function (d) { return picked[d.tradeInId]; }).map(function (d) { return d.tradeInId; });
+      if (!ids.length) { QM.toast('Choose the devices to hand over.', 'danger'); return; }
+      if (who.value.trim().length < 2) { QM.toast('Enter the storekeeper\u2019s name.', 'danger'); who.focus(); return; }
+      QM.modal({ title: 'Confirm the handover', body: el('p', null, ids.length + ' device' + (ids.length === 1 ? '' : 's') + ' leave ' + res.store.name + ' with ' + who.value.trim() +
+        ' (Qatar Mobile storekeeper). They are removed from the store.'), confirmLabel: 'Confirm' }).then(function (ok) {
+        if (!ok) return;
+        QM.call('stock.handover', { branchId: branch, tradeInIds: ids, storekeeper: who.value.trim(), note: note.value.trim(), idempotencyKey: key() }).then(function (r) {
+          if (!QM.report(r)) return;
+          QM.go('s-handover'); printHandover(r.handover);
+        });
+      });
+    }, null, 'handover-confirm'));
+    return card;
+  }
+
+  // The handover receipt, English only, addressed to Qatar Mobile's storekeeper (owner requests 2026-12-18/19).
+  function printHandover(h) {
+    if (typeof window.qrcode !== 'function' && !printHandover.loading) {
+      printHandover.loading = true;
+      var sc = document.createElement('script'); sc.src = '/vendor/qrcode-generator-1.4.4.min.js';
+      sc.onload = sc.onerror = function () { printHandover.loading = false; printHandover(h); };
+      document.head.appendChild(sc); return;
+    }
+    var qr = '';
+    try { if (typeof window.qrcode === 'function') { var q = window.qrcode(0, 'M'); q.addData(h.handoverId); q.make(); qr = q.createSvgTag({ cellSize: 3, margin: 0, scalable: true }); } } catch (e) { qr = ''; }
+    var rows = (h.lines || []).map(function (l, i) {
+      return '<tr><td class="n">' + (i + 1) + '</td><td class="m">' + esc(l.tradeInId) + '</td><td>' + esc(l.device) + '</td><td class="m">' + esc(l.imei) + '</td><td>' + esc(l.grade || '—') +
+        '</td><td class="n">' + esc(QM.money(l.value)) + '</td></tr>';
+    }).join('');
+    var from = h.storeName || [h.vendorName, h.branchName].filter(Boolean).join(' · ');
+    var kv = function (k, v) { return '<div class="kv"><span>' + esc(k) + '</span><b>' + esc(v || '—') + '</b></div>'; };
+    var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(h.handoverId) + '</title><style>' +
+      '@page{size:A4;margin:12mm}*{box-sizing:border-box}html,body{margin:0}body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1F2024;font-size:12.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      '.sheet{max-width:186mm;margin:0 auto}.top{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:10px;border-bottom:3px solid #16BCDC}' +
+      '.brand{font-size:22px;font-weight:800;color:#0B1F2A}.brand i{font-style:normal;color:#16BCDC}.where{color:#56606B;font-size:12px}' +
+      '.doc{text-align:right}.doc h1{margin:0;font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:#0E5C7A}.doc .ref{font:600 14px ui-monospace,Menlo,Consolas,monospace;margin-top:3px}.doc .d{color:#56606B;font-size:11.5px}' +
+      '.to{margin:14px 0;padding:10px 14px;border-left:4px solid #16BCDC;background:#F1FAFC;border-radius:0 8px 8px 0}.to b{font-size:14px}' +
+      '.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;margin:12px 0}.kv{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dotted #CBD5E1;padding:4px 0}.kv span{color:#56606B}' +
+      'table{width:100%;border-collapse:collapse;margin-top:10px}th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;text-align:left;color:#fff;background:#0B1F2A;padding:7px 8px}' +
+      'td{padding:7px 8px;border-bottom:1px solid #E2E8F0;vertical-align:top}.n{text-align:right;white-space:nowrap}.m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px}' +
+      '.tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;padding:10px 12px;background:#0B1F2A;color:#fff;border-radius:8px}.tot b{font-size:18px}' +
+      '.decl{margin:16px 0;border:1px solid #DCE3E8;border-radius:8px;padding:10px 12px}' +
+      '.foot{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:40px}.sig{border-top:1px solid #9AA5B1;padding-top:5px;color:#56606B;font-size:11px}.sig b{display:block;color:#1F2024;font-size:12.5px}' +
+      '.qr{display:flex;align-items:center;gap:12px;margin-top:22px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
+      '</style></head><body><div class="sheet"><div class="top"><div><div class="brand">Qatar <i>Mobile</i></div><div class="where">Stock management</div></div>' +
+      '<div class="doc"><h1>Stock handover receipt</h1><div class="ref">' + esc(h.handoverId) + '</div><div class="d">' + esc(h.at) + '</div></div></div>' +
+      '<div class="to">To: <b>Qatar Mobile storekeeper · ' + esc(h.storekeeper) + '</b></div>' +
+      '<div class="grid">' + kv('From store', from) + kv('Partner · branch', [h.vendorName, h.branchName].filter(Boolean).join(' · ')) + kv('Handed over by', h.handedOverBy) +
+      kv('Devices', String((h.lines || []).length)) + '</div>' +
+      '<table><thead><tr><th class="n">#</th><th>Trade-in</th><th>Device</th><th>IMEI</th><th>Grade</th><th class="n">Value</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<div class="tot"><span>Total value</span><b>' + esc(QM.money(h.total)) + ' ' + esc(h.currency || CUR) + '</b></div>' +
+      '<div class="decl">I, the Qatar Mobile storekeeper named above, have received the devices listed on this receipt in the condition recorded at inspection, and they now leave the store.</div>' +
+      '<div class="foot"><div class="sig">Handed over by<b>' + esc(h.handedOverBy) + '</b>Signature and date</div><div class="sig">Received by · Qatar Mobile storekeeper<b>' + esc(h.storekeeper) + '</b>Signature and date</div></div>' +
+      (qr ? '<div class="qr" data-qm="handover-qr">' + qr + '<div>Reference<b>' + esc(h.handoverId) + '</b></div></div>' : '') + '</div></body></html>';
+    var o2 = el('div', 'st-print'); o2.setAttribute('data-qm', 'stock-print-handover');
+    var pb = el('div', 'st-pbar'); var f = document.createElement('iframe'); f.setAttribute('title', 'Print preview');
+    pb.appendChild(QM.button('Print', function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { /* refused */ } }));
+    pb.appendChild(QM.button('Close', function () { o2.remove(); }, 'secondary'));
+    o2.appendChild(pb); o2.appendChild(f); document.body.appendChild(o2); f.srcdoc = html;
+  }
+
+  /* ---------------------------------------------------------------- Movements */
+  QM.route('s-moves', function () {
+    return stores().then(function (st) {
+      var w = page('Movements', 'Every change to the stores: purchases, transfers, counts, sales and repairs.');
+      var pick = el('div', 'st-pick');
+      var sel = QM.select([{ value: '', label: 'Every store' }].concat(((st && st.stores) || []).map(function (s) { return { value: s.branchId, label: s.name }; })), S.branch);
+      pick.appendChild(QM.field('Store', sel)); w.appendChild(pick);
+      var host = el('div'); w.appendChild(host);
+      function load() {
+        QM.clear(host); host.appendChild(QM.loadingBlock());
+        QM.call('stock.moves', { branchId: sel.value || undefined }).then(function (r) {
+          QM.clear(host);
+          if (!QM.report(r)) return;
+          var sc = el('div', 'kq-scroll'); sc.appendChild(r.moves.length ? movesTable(r.moves) : QM.emptyBlock('No movements', 'Nothing has moved yet.'));
+          host.appendChild(QM.card('Movements', sc));
+        });
+      }
+      sel.onchange = load; load();
+      return w;
+    });
+  });
+})();

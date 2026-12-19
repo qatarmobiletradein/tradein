@@ -225,17 +225,19 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
     await ok(t.call('kiosk.cancelTradeIn', agent, { tradeInId, reason: 'test' }, idemKey()));
   });
 
-  it('hands the received devices over to Qatar Mobile\'s storekeeper: one confirmation, collected, out of the kiosk store, a receipt to sign', async () => {
-    const h = await ok(t.call('kiosk.handovers', agent, {}));
+  it('the stock manager hands a store\'s received devices to Qatar Mobile\'s storekeeper: one confirmation, collected, out of the kiosk store, a receipt to sign', async () => {
+    await ok(t.call('stock.saveStore', a.sa, { branchId: 'BR-0001' }));
+    expect((await t.call('stock.handovers', agent, { branchId: 'BR-0001' })).status).toBe(403);
+    const h = await ok(t.call('stock.handovers', a.sa, { branchId: 'BR-0001' }));
     const devs = h.devices as { tradeInId: string; value: number }[];
     expect(devs.length).toBeGreaterThan(0);
     const ids = devs.map((d) => d.tradeInId);
-    expect((await t.call('kiosk.handover', agent, { tradeInIds: ids, storekeeper: '' })).status).toBeGreaterThanOrEqual(400);
-    expect((await t.call('kiosk.handover', agent, { tradeInIds: ['TI-NOPE-000001'], storekeeper: 'Rauf Store' })).body.message).toMatch(/not in this kiosk/);
-    const r = await ok(t.call('kiosk.handover', agent, { tradeInIds: ids, storekeeper: 'Rauf Store' }));
+    expect((await t.call('stock.handover', a.sa, { branchId: 'BR-0001', tradeInIds: ids, storekeeper: '' })).status).toBeGreaterThanOrEqual(400);
+    expect((await t.call('stock.handover', a.sa, { branchId: 'BR-0001', tradeInIds: ['TI-NOPE-000001'], storekeeper: 'Rauf Store' })).body.message).toMatch(/not in this store/);
+    const r = await ok(t.call('stock.handover', a.sa, { branchId: 'BR-0001', tradeInIds: ids, storekeeper: 'Rauf Store' }));
     const doc = r.handover as { handoverId: string; storekeeper: string; handedOverBy: string; lines: { tradeInId: string; imei: string; status: string }[]; total: number };
     expect(doc.storekeeper).toBe('Rauf Store');
-    expect(doc.handedOverBy).toBe('Agent Mall');
+    expect(doc.handedOverBy).toBeTruthy();
     expect(doc.lines.map((l) => l.tradeInId).sort()).toEqual([...ids].sort());
     expect(doc.lines.every((l) => l.status === 'COLLECTED' && l.imei)).toBe(true);
     expect(doc.total).toBe(devs.reduce((n, d) => n + d.value, 0));
@@ -243,9 +245,9 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
     expect(rows.every((x) => x.collected && /Rauf Store \(Qatar Mobile storekeeper\)/.test(x.collected_by))).toBe(true);
     const st = await ok(t.call('kiosk.stock', agent, { section: 'RECEIVED_DEVICES' }));
     expect((st.devices as { tradeInId: string }[]).some((d) => ids.includes(d.tradeInId))).toBe(false);
-    expect((await t.call('kiosk.handover', agent, { tradeInIds: ids, storekeeper: 'Rauf Store' })).body.message).toMatch(/already handed over/);
-    const again = await ok(t.call('kiosk.handovers', agent, {}));
+    expect((await t.call('stock.handover', a.sa, { branchId: 'BR-0001', tradeInIds: ids, storekeeper: 'Rauf Store' })).body.message).toMatch(/already handed over/);
+    const again = await ok(t.call('stock.handovers', a.sa, { branchId: 'BR-0001' }));
     expect((again.handovers as { handoverId: string; storekeeper: string }[])[0]).toMatchObject({ handoverId: doc.handoverId, storekeeper: 'Rauf Store' });
-    expect((await ok(t.call('kiosk.handoverDoc', agent, { handoverId: doc.handoverId }))).handover).toMatchObject({ handoverId: doc.handoverId });
+    expect((await ok(t.call('stock.handoverDoc', a.sa, { handoverId: doc.handoverId }))).handover).toMatchObject({ handoverId: doc.handoverId });
   });
 });

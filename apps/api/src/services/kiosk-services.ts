@@ -15,11 +15,11 @@
  * Every price is the item's price at the time of the order, frozen on the order line; an item marked
  * price_editable takes the price the staff member enters at the counter (a quote).
  */
-import { ACTIONS, ADMIN_ONLY, CURRENCY, KIOSK_ROLES, ROLES } from '../../../../packages/domain/src/constants.js';
+import { ACTIONS, ADMIN_ONLY, CURRENCY, KIOSK_ROLES, ROLES, STOCK_MANAGERS } from '../../../../packages/domain/src/constants.js';
 import { centsToDecimal, centsToNumber, toCents, toCentsOrNull } from '../../../../packages/shared/src/money.js';
 import { fail, forbidden, invalid, notFound } from '../../../../packages/shared/src/errors.js';
 import { deny } from '../../../../packages/auth/src/authz.js';
-import { formatPhone, normalizeImei, trim, truthy } from '../../../../packages/shared/src/text.js';
+import { formatPhone, isValidImei, normalizeImei, trim, truthy } from '../../../../packages/shared/src/text.js';
 import { fmtDateTime } from '../../../../packages/shared/src/time.js';
 import type { Ctx } from '../context.js';
 import { audit } from '../lib/audit.js';
@@ -41,7 +41,7 @@ const REPAIR_FLOW: Record<string, readonly string[]> = {
 };
 const STATUS_LABEL: Record<string, string> = {
   RECEIVED: 'Received — waiting for diagnosis', DIAGNOSED: 'Diagnosed — waiting for the customer', IN_PROGRESS: 'In repair', READY: 'Ready for collection', DELIVERED: 'Delivered',
-  COMPLETED: 'Completed', CANCELLED: 'Cancelled',
+  AWAITING_PAYMENT: 'Waiting for payment at the Carrefour POS', COMPLETED: 'Completed', CANCELLED: 'Cancelled',
 };
 
 interface ItemRow {
@@ -210,7 +210,9 @@ export async function saveServiceItem(ctx: Ctx, p: SaveItem) {
 /* ---------------------------------------------------------------- the jobs */
 
 function orderView(o: OrderRow, lines?: { line_no: number; kind: string; item_id: string | null; stock_item_id: string | null; name: string; quantity: number; unit_price: string; line_total: string; warranty_days: number | null }[]) {
-  const next = o.service === 'REPAIR' ? REPAIR_FLOW[o.status] ?? [] : (o.status === 'COMPLETED' ? ['CANCELLED'] : []);
+  const next = o.service === 'REPAIR' ? REPAIR_FLOW[o.status] ?? []
+    : o.status === 'AWAITING_PAYMENT' ? ['COMPLETED', 'CANCELLED'] : o.status === 'COMPLETED' ? ['CANCELLED'] : [];
+  const ox = o as OrderRow & { plan_id?: string | null; replacement?: boolean | null; product_id?: string | null };
   return {
     orderId: o.id, service: o.service, status: o.status, statusLabel: STATUS_LABEL[o.status] ?? o.status, next,
     customerName: o.customer_name ?? '', customerPhone: formatPhone(o.customer_phone), device: o.device ?? '', imei: o.imei ?? '',
@@ -219,7 +221,7 @@ function orderView(o: OrderRow, lines?: { line_no: number; kind: string; item_id
     createdAt: fmtDateTime(o.created_at), updatedAt: fmtDateTime(o.updated_at), completedAt: fmtDateTime(o.completed_at),
     complaint: o.complaint ?? '', diagnosis: o.diagnosis ?? '', diagnosedBy: o.diagnosed_by ?? '', diagnosedAt: fmtDateTime(o.diagnosed_at),
     labourDescription: o.labour_description ?? '', labourPrice: o.labour_price === null ? null : centsToNumber(toCentsOrNull(o.labour_price) ?? 0),
-    partsTaken: o.parts_taken,
+    partsTaken: o.parts_taken, planId: ox.plan_id ?? '', replacement: !!ox.replacement, productId: ox.product_id ?? '',
     staffName: o.staff_name ?? '', branchName: o.branch_name ?? '', vendorName: o.vendor_name ?? '', branchAddress: o.branch_address ?? '',
     ...(lines ? { lines: lines.map((l) => ({
       kind: l.kind, itemId: l.item_id ?? '', stockItemId: l.stock_item_id ?? '', name: l.name, quantity: l.quantity, unitPrice: centsToNumber(toCentsOrNull(l.unit_price) ?? 0),
@@ -247,41 +249,77 @@ async function orderLines(ctx: Ctx, orderId: string) {
     'select line_no, kind, item_id, stock_item_id, name, quantity, unit_price, line_total, warranty_days from public.kiosk_order_lines where order_id = $1 order by line_no', [orderId])).rows;
 }
 
-/** A Carrefour kiosk takes no money: the customer pays at Carrefour's (MAF) POS counter (Repair Acknowledgement, clause 04). */
-async function paysAtPartnerPos(ctx: Ctx, vendorId: string): Promise<boolean> {
-  const v = (await ctx.db.query<{ name: string; code: string | null }>('select name, code from public.vendors where id = $1', [vendorId])).rows[0];
-  return !!v && (/carrefour/i.test(v.name) || (v.code ?? '').toUpperCase() === 'CAR');
+/**
+ * Every kiosk payment is made at the partner's POS counter (owner decision 2026-12-19: "all payment is at Carrefour").
+ * The kiosk prints a slip, the customer pays at the Carrefour POS, the slip comes back stamped, and the staff record
+ * the POS receipt number. Qatar Mobile staff never take money.
+ */
+function paymentFor(v: unknown, ref: unknown): { method: string; reference: string } {
+  const m = trim(String(v ?? '')).toUpperCase() || 'PARTNER_POS';
+  if (m !== 'PARTNER_POS') throw fail('The customer pays at the Carrefour POS counter. Qatar Mobile staff do not take money.');
+  const reference = trim(String(ref ?? ''));
+  if (!reference) throw fail('Enter the Carrefour POS receipt number from the stamped slip.');
+  if (reference.length > 60) throw fail('The POS receipt number is too long.');
+  return { method: m, reference };
 }
 
-async function paymentFor(ctx: Ctx, vendorId: string, v: unknown, ref: unknown): Promise<{ method: string; reference: string | null }> {
-  const m = trim(String(v ?? '')).toUpperCase();
-  const reference = trim(String(ref ?? '')) || null;
-  if (await paysAtPartnerPos(ctx, vendorId)) {
-    if (m !== 'PARTNER_POS') throw fail('At this kiosk the customer pays at the Carrefour POS counter. Choose "Paid at the Carrefour POS".');
-    if (!reference) throw fail('Enter the Carrefour POS receipt number.');
-    return { method: m, reference };
-  }
-  if (m !== 'CASH' && m !== 'CARD') throw fail('Choose how the customer paid: cash or card.');
-  return { method: m, reference };
+/** A screen-protection plan: three replacements within a year at a reduced price, for the same IMEI (owner decision 2026-12-19). */
+export const PROTECTION_PLAN = { replacements: 3, months: 12, replacementPriceCents: 2000 };
+
+interface PlanRow { id: string; customer_id: string; imei: string; device: string | null; expires_at: Date; replacements_allowed: number;
+  replacements_used: number; replacement_price: string }
+
+async function activePlan(ctx: Ctx, customerId: string, imei: string): Promise<PlanRow | null> {
+  return (await ctx.db.query<PlanRow>(
+    `select * from public.kiosk_protection_plans where customer_id = $1 and imei = $2 and expires_at > now()
+        and replacements_used < replacements_allowed order by expires_at desc limit 1`, [customerId, imei])).rows[0] ?? null;
+}
+function planView(pl: PlanRow | null) {
+  if (!pl) return null;
+  return { planId: pl.id, imei: pl.imei, device: pl.device ?? '', expires: fmtDateTime(pl.expires_at).slice(0, 10), used: pl.replacements_used,
+    allowed: pl.replacements_allowed, left: pl.replacements_allowed - pl.replacements_used, price: centsToNumber(toCentsOrNull(pl.replacement_price) ?? 0) };
+}
+
+/** kiosk.protectionQuote: the protection products of this kiosk's store, and the customer's plan for this IMEI. */
+export async function protectionQuote(ctx: Ctx, p: { customerId?: string; imei?: string }) {
+  const k = kioskOf(ctx);
+  const items = (await ctx.db.query<StockRow>(
+    `select s.*, coalesce(l.quantity, 0) as quantity, null as branch_name from public.kiosk_stock_items s
+       join public.kiosk_stock_sections sec on sec.id = s.section and sec.kind = 'PROTECTION'
+       left join public.kiosk_stock_levels l on l.stock_item_id = s.id and l.branch_id = $1
+      where s.active and (s.branch_id is null or s.branch_id = $1) order by s.name`, [k.branchId])).rows;
+  const imei = imeiOf(p.imei, false);
+  const plan = trim(p.customerId) && imei ? planView(await activePlan(ctx, trim(p.customerId), imei)) : null;
+  return { ok: true, currency: CURRENCY, items: items.map(stockView), plan, policy: PROTECTION_PLAN };
+}
+
+function imeiOf(v: unknown, required: boolean): string | null {
+  const raw = trim(String(v ?? ''));
+  if (!raw) { if (required) throw fail('Enter the IMEI of the customer\u2019s device (dial *#06#).'); return null; }
+  const imei = normalizeImei(raw);
+  if (imei && /^\d{15}$/.test(imei)) { if (!isValidImei(imei)) throw fail('That IMEI is not valid. Dial *#06# and check the 15 digits.'); return imei; }
+  const serial = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (serial.length < 4 || serial.length > 30) throw fail('Enter the 15-digit IMEI or the serial number of the device.');
+  return serial;
 }
 
 /** kiosk.createOrder: a repair job (received) or a screen-protection sale (paid and completed now). */
 export async function createOrder(ctx: Ctx, p: {
   service?: string; customerId?: string; device?: string; imei?: string; notes?: string; paymentMethod?: string; paymentReference?: string; complaint?: string;
-  lines?: { itemId?: string; quantity?: unknown; price?: unknown }[];
+  lines?: { itemId?: string; quantity?: unknown; price?: unknown }[]; stockItemId?: string; productId?: string; replacement?: boolean;
 }) {
   const k = kioskOf(ctx);
   const service = serviceOf(p.service);
   const cust = (await ctx.db.query<{ id: string; full_name: string; phone: string; status: string }>(
     'select id, full_name, phone, status from public.customers where id = $1', [trim(p.customerId)])).rows[0];
   if (!cust || cust.status !== 'ACTIVE') throw fail('Find or register the customer first.');
+  if (service === 'SCREEN_PROTECTION') return createProtectionOrder(ctx, k, cust, p);
   const wanted = (p.lines ?? []).filter((l) => trim(l.itemId));
   const complaint = trim(p.complaint).slice(0, 2000);
-  if (service === 'REPAIR' && complaint.length < 3) throw fail('Write the problem as the customer describes it.');
-  if (service === 'SCREEN_PROTECTION' && !wanted.length) throw fail('Choose at least one product.');
+  if (complaint.length < 3) throw fail('Write the problem as the customer describes it.');
   if (wanted.length > 20) throw fail('Twenty items at most on one order.');
   const device = trim(p.device).replace(/\s+/g, ' ').slice(0, 160);
-  if (service === 'REPAIR' && device.length < 2) throw fail('Enter the device (brand and model).');
+  if (device.length < 2) throw fail('Enter the device (brand and model).');
   let imei: string | null = null;
   if (trim(p.imei)) {
     imei = normalizeImei(p.imei) ?? trim(p.imei).toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -309,33 +347,78 @@ export async function createOrder(ctx: Ctx, p: {
     return { no: n + 1, item: it, qty, unit, total: unit * qty };
   });
   const totalCents = lines.reduce((a, l) => a + l.total, 0);
-  const sale = service === 'SCREEN_PROTECTION';
-  const pay = sale ? await paymentFor(ctx, k.vendorId, p.paymentMethod, p.paymentReference) : null;
-  const payment = pay ? pay.method : null;
-
   const id = await nextId(ctx.db, 'KSO');
   await ctx.db.query(
     `insert into public.kiosk_orders (id, service, vendor_id, branch_id, customer_id, customer_name, customer_phone, created_by_staff, device, imei,
-       status, total, currency, payment_method, paid_at, notes, completed_at, complaint, parts_taken, payment_reference)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+       status, total, currency, notes, complaint)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'RECEIVED',$11,$12,$13,$14)`,
     [id, service, k.vendorId, k.branchId, cust.id, cust.full_name, cust.phone, ctx.p.principalId, device || null, imei,
-      sale ? 'COMPLETED' : 'RECEIVED', centsToDecimal(totalCents), CURRENCY, payment, sale ? new Date() : null, trim(p.notes) || null,
-      sale ? new Date() : null, complaint || null, sale, pay ? pay.reference : null]);
+      centsToDecimal(totalCents), CURRENCY, trim(p.notes) || null, complaint || null]);
   for (const l of lines) {
     await ctx.db.query(
       `insert into public.kiosk_order_lines (order_id, line_no, item_id, name, quantity, unit_price, line_total, warranty_days, stock_item_id)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
       [id, l.no, l.item.id, l.item.name, l.qty, centsToDecimal(l.unit), centsToDecimal(l.total), l.item.warranty_days, l.item.stock_item_id]);
-    // A product sold leaves this kiosk's store now; a repair's parts leave when the customer agrees.
-    if (sale && l.item.stock_item_id) await moveStock(ctx, k.branchId, l.item.stock_item_id, -l.qty, 'SALE', { orderId: id, refuseShort: true, label: l.item.name });
   }
   await audit(ctx, ACTIONS.KIOSK_ORDER_CREATED, 'KIOSK_ORDER', id, {
     newValue: centsToNumber(totalCents), vendorId: k.vendorId, branchId: k.branchId,
-    details: { service, customerId: cust.id, items: lines.map((l) => `${l.qty} x ${l.item.name}`), paymentMethod: payment },
+    details: { service, customerId: cust.id, items: lines.map((l) => `${l.qty} x ${l.item.name}`) },
   });
   const o = await loadOrder(ctx, id);
   return { ok: true, order: orderView(o, await orderLines(ctx, id)),
-    message: sale ? 'Sale completed. Print the receipt.' : 'Job card opened. Print it for the customer, then diagnose the device.' };
+    message: 'Job card opened. Print it for the customer, then diagnose the device.' };
+}
+
+/**
+ * A screen-protection order (owner decision 2026-12-19): the product from this kiosk's store, the customer's device from
+ * the catalogue (or written by hand), and its IMEI. A customer whose plan covers this IMEI gets a replacement at the plan's
+ * price. The kiosk prints a payment slip; the stock leaves and the plan starts only once the slip comes back paid.
+ */
+async function createProtectionOrder(ctx: Ctx, k: { vendorId: string; branchId: string }, cust: { id: string; full_name: string; phone: string },
+  p: { stockItemId?: string; productId?: string; device?: string; imei?: string; notes?: string; replacement?: boolean }) {
+  const st = (await ctx.db.query<StockRow & { kind: string }>(
+    `select s.*, coalesce(l.quantity, 0) as quantity, null as branch_name, sec.kind from public.kiosk_stock_items s
+       join public.kiosk_stock_sections sec on sec.id = s.section
+       left join public.kiosk_stock_levels l on l.stock_item_id = s.id and l.branch_id = $2
+      where s.id = $1`, [trim(p.stockItemId), k.branchId])).rows[0];
+  if (!st || !st.active || st.kind !== 'PROTECTION' || (st.branch_id && st.branch_id !== k.branchId)) throw fail('Choose the protection product.');
+  if (Number(st.quantity) < 1) throw fail(`"${st.name}" is out of stock at this kiosk.`);
+  let device = trim(p.device).replace(/\s+/g, ' ').slice(0, 160);
+  let productId: string | null = null;
+  if (trim(p.productId)) {
+    const pr = (await ctx.db.query<{ id: string; model: string; brand: string }>(
+      'select p.id, p.model, b.name as brand from public.products p join public.brands b on b.id = p.brand_id where p.id = $1', [trim(p.productId)])).rows[0];
+    if (!pr) throw fail('Choose the customer\u2019s device again.');
+    productId = pr.id; device = `${pr.brand} ${pr.model}`;
+  }
+  if (device.length < 2) throw fail('Choose the customer\u2019s device, or write it by hand.');
+  const imei = imeiOf(p.imei, true) as string;
+  let unit = toCentsOrNull(st.sell_price) ?? 0;
+  let planId: string | null = null;
+  if (p.replacement) {
+    const plan = await activePlan(ctx, cust.id, imei);
+    if (!plan) throw fail('This customer has no protection plan with replacements left for this IMEI.');
+    unit = toCentsOrNull(plan.replacement_price) ?? PROTECTION_PLAN.replacementPriceCents;
+    planId = plan.id;
+  }
+  const id = await nextId(ctx.db, 'KSO');
+  await ctx.db.query(
+    `insert into public.kiosk_orders (id, service, vendor_id, branch_id, customer_id, customer_name, customer_phone, created_by_staff, device, imei,
+       status, total, currency, notes, stock_item_id, product_id, plan_id, replacement)
+     values ($1,'SCREEN_PROTECTION',$2,$3,$4,$5,$6,$7,$8,$9,'AWAITING_PAYMENT',$10,$11,$12,$13,$14,$15,$16)`,
+    [id, k.vendorId, k.branchId, cust.id, cust.full_name, cust.phone, ctx.p.principalId, device, imei, centsToDecimal(unit), CURRENCY,
+      trim(p.notes) || null, st.id, productId, planId, !!p.replacement]);
+  await ctx.db.query(
+    `insert into public.kiosk_order_lines (order_id, line_no, kind, item_id, name, quantity, unit_price, line_total, stock_item_id)
+     values ($1, 1, 'ITEM', null, $2, 1, $3, $3, $4)`,
+    [id, (p.replacement ? 'Replacement \u00b7 ' : '') + st.name, centsToDecimal(unit), st.id]);
+  await audit(ctx, ACTIONS.KIOSK_ORDER_CREATED, 'KIOSK_ORDER', id, {
+    newValue: centsToNumber(unit), vendorId: k.vendorId, branchId: k.branchId,
+    details: { service: 'SCREEN_PROTECTION', customerId: cust.id, item: st.name, imei, replacement: !!p.replacement, planId: planId ?? undefined },
+  });
+  const o = await loadOrder(ctx, id);
+  return { ok: true, order: orderView(o, await orderLines(ctx, id)),
+    message: 'Order opened. Print the slip: the customer pays at the Carrefour POS and brings the stamped slip back.' };
 }
 
 /**
@@ -438,9 +521,10 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
   const k = kioskOf(ctx);
   const o = await loadOrder(ctx, p.orderId, true);
   const to = trim(p.status).toUpperCase();
-  const allowed = o.service === 'REPAIR' ? REPAIR_FLOW[o.status] ?? [] : (o.status === 'COMPLETED' ? ['CANCELLED'] : []);
+  const allowed = o.service === 'REPAIR' ? REPAIR_FLOW[o.status] ?? []
+    : o.status === 'AWAITING_PAYMENT' ? ['COMPLETED', 'CANCELLED'] : o.status === 'COMPLETED' ? ['CANCELLED'] : [];
   if (!allowed.includes(to)) throw fail(`This order is "${STATUS_LABEL[o.status] ?? o.status}" and cannot move to "${STATUS_LABEL[to] ?? to}".`);
-  if (to === 'CANCELLED' && o.service === 'SCREEN_PROTECTION' && ctx.p.role !== ROLES.KIOSK_ADMIN) {
+  if (to === 'CANCELLED' && o.service === 'SCREEN_PROTECTION' && o.status === 'COMPLETED' && ctx.p.role !== ROLES.KIOSK_ADMIN) {
     deny(ctx, 'kiosk.order.refund', o.id);
     throw fail('Only the kiosk admin can cancel a completed sale.');
   }
@@ -450,8 +534,33 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
   let payment: string | null = o.payment_method;
   let paymentRef: string | null = o.payment_reference;
   let paidAt: Date | null = o.paid_at;
+  // Protection paid at the Carrefour POS: the product leaves the store and the plan starts (or one replacement is used).
+  if (to === 'COMPLETED' && o.service === 'SCREEN_PROTECTION') {
+    const pay = paymentFor(p.paymentMethod, p.paymentReference);
+    const ord = o as OrderRow & { stock_item_id?: string | null; plan_id?: string | null; replacement?: boolean };
+    if (ord.stock_item_id) await moveStock(ctx, k.branchId, ord.stock_item_id, -1, 'SALE', { orderId: o.id, refuseShort: true });
+    let planId = ord.plan_id ?? null;
+    if (ord.replacement && planId) {
+      const r = await ctx.db.query('update public.kiosk_protection_plans set replacements_used = replacements_used + 1 where id = $1 and replacements_used < replacements_allowed and expires_at > now()', [planId]);
+      if (!r.rowCount) throw fail('The protection plan has no replacement left for this IMEI.');
+    } else if (o.imei) {
+      planId = await nextId(ctx.db, 'KPP');
+      await ctx.db.query(
+        `insert into public.kiosk_protection_plans (id, customer_id, imei, device, stock_item_id, first_order_id, branch_id, expires_at, replacements_allowed, replacement_price)
+         values ($1,$2,$3,$4,$5,$6,$7, now() + make_interval(months => $8), $9, $10)`,
+        [planId, o.customer_id, o.imei, o.device, ord.stock_item_id ?? null, o.id, k.branchId, PROTECTION_PLAN.months, PROTECTION_PLAN.replacements,
+          centsToDecimal(PROTECTION_PLAN.replacementPriceCents)]);
+      await audit(ctx, ACTIONS.KIOSK_PROTECTION_PLAN, 'KIOSK_ORDER', o.id, { newValue: planId, vendorId: k.vendorId, branchId: k.branchId, details: { imei: o.imei } });
+    }
+    await ctx.db.query(`update public.kiosk_orders set status = 'COMPLETED', payment_method = $2, payment_reference = $3, paid_at = now(), completed_at = now(),
+        parts_taken = true, plan_id = $4, updated_at = now() where id = $1`, [o.id, pay.method, pay.reference, planId]);
+    await audit(ctx, ACTIONS.KIOSK_ORDER_STATUS, 'KIOSK_ORDER', o.id, { oldValue: o.status, newValue: to, vendorId: k.vendorId, branchId: k.branchId,
+      details: { paymentReference: pay.reference, planId: planId ?? undefined } });
+    const done = await loadOrder(ctx, o.id);
+    return { ok: true, order: orderView(done, await orderLines(ctx, o.id)), message: 'Paid at the Carrefour POS. Fit the protection and print the receipt.' };
+  }
   if (to === 'DELIVERED') {
-    const pay = await paymentFor(ctx, k.vendorId, p.paymentMethod, p.paymentReference);
+    const pay = paymentFor(p.paymentMethod, p.paymentReference);
     payment = pay.method; paymentRef = pay.reference;
     paidAt = new Date();
     // A quoted repair can be settled at its final price when it is collected.
@@ -476,6 +585,12 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
     for (const t of parts) await moveStock(ctx, k.branchId, t.stock_item_id, -t.quantity, 'REPAIR', { orderId: o.id, refuseShort: true, label: t.name });
     partsTaken = true;
   }
+  // A refunded protection gives back its replacement, or ends the plan it started.
+  if (to === 'CANCELLED' && o.service === 'SCREEN_PROTECTION' && o.status === 'COMPLETED') {
+    const ord = o as OrderRow & { plan_id?: string | null; replacement?: boolean };
+    if (ord.plan_id && ord.replacement) await ctx.db.query('update public.kiosk_protection_plans set replacements_used = greatest(replacements_used - 1, 0) where id = $1', [ord.plan_id]);
+    else if (ord.plan_id) await ctx.db.query('update public.kiosk_protection_plans set expires_at = now() where id = $1 and first_order_id = $2', [ord.plan_id, o.id]);
+  }
   // A cancelled order puts what it took back into the store.
   if (to === 'CANCELLED' && o.parts_taken) {
     const taken = (await ctx.db.query<{ stock_item_id: string; quantity: number }>(
@@ -494,30 +609,40 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
   return { ok: true, order: orderView(n, await orderLines(ctx, o.id)), message: `${STATUS_LABEL[to]}.` };
 }
 
-/* ---------------------------------------------------------------- the kiosk's store */
+/* ---------------------------------------------------------------- the stores (owner decision 2026-12-19) */
+/*
+ * One store per branch, in sections. Only the stock manager (and the platform owner) changes stock: buys, transfers,
+ * counts, and hands received devices over to Qatar Mobile. A kiosk sees its own store; a sale or a repair takes from it.
+ */
 
-export const STOCK_SECTIONS = ['SPARE_PARTS', 'PROTECTION'] as const;
 const SECTION_LABEL: Record<string, string> = { RECEIVED_DEVICES: 'Received devices', SPARE_PARTS: 'Spare parts', PROTECTION: 'Protection and packaging' };
+export const COLLECTIONS = ['SMARTPHONE', 'TABLET', 'WATCH', 'LAPTOP', 'AUDIO', 'OTHER'] as const;
+const COLLECTION_LABEL: Record<string, string> = { SMARTPHONE: 'Smartphones', TABLET: 'Tablets', WATCH: 'Smartwatches', LAPTOP: 'Laptops', AUDIO: 'Headphones & earbuds', OTHER: 'Gaming & other' };
 
 interface StockRow {
   id: string; section: string; name: string; sku: string | null; category: string | null; unit_cost: string | null; low_stock_level: number; sell_price: string;
   vendor_id: string | null; branch_id: string | null; active: boolean; updated_at: Date; updated_by: string | null;
-  quantity?: number | null; branch_name?: string | null;
+  brand_id?: string | null; collection?: string | null; model?: string | null;
+  quantity?: number | null; branch_name?: string | null; section_name?: string | null; brand_name?: string | null;
 }
 
 function stockView(r: StockRow) {
   const q = Number(r.quantity ?? 0);
   return {
-    stockItemId: r.id, section: r.section, sectionLabel: SECTION_LABEL[r.section] ?? r.section, name: r.name, sku: r.sku ?? '',
-    category: r.category ?? '', unitCost: r.unit_cost === null ? null : centsToNumber(toCentsOrNull(r.unit_cost) ?? 0),
+    stockItemId: r.id, section: r.section, sectionLabel: r.section_name ?? SECTION_LABEL[r.section] ?? r.section, name: r.name, sku: r.sku ?? '',
+    category: r.category ?? '', brandId: r.brand_id ?? '', brand: r.brand_name ?? '', collection: r.collection ?? '',
+    collectionLabel: r.collection ? COLLECTION_LABEL[r.collection] ?? r.collection : '', model: r.model ?? '',
+    unitCost: r.unit_cost === null ? null : centsToNumber(toCentsOrNull(r.unit_cost) ?? 0),
     sellPrice: centsToNumber(toCentsOrNull(r.sell_price) ?? 0), lowStockLevel: r.low_stock_level, quantity: q, low: q <= r.low_stock_level, scope: r.branch_id ? 'KIOSK' : 'ALL',
     branchId: r.branch_id ?? '', branchName: r.branch_name ?? '', active: r.active, updatedAt: fmtDateTime(r.updated_at),
   };
 }
+const ITEM_JOINS = `left join public.kiosk_stock_sections sec on sec.id = s.section left join public.brands br on br.id = s.brand_id`;
+const ITEM_COLS = `s.*, sec.name as section_name, br.name as brand_name`;
 
 /** One stock movement: the level changes and the movement is recorded, in the caller's transaction. */
 export async function moveStock(ctx: Ctx, branchId: string, stockItemId: string, change: number, reason: string,
-  o: { orderId?: string; note?: string; refuseShort?: boolean; label?: string } = {}) {
+  o: { orderId?: string; note?: string; refuseShort?: boolean; label?: string; refId?: string } = {}) {
   if (!change) return 0;
   await ctx.db.query(
     `insert into public.kiosk_stock_levels (branch_id, stock_item_id, quantity) values ($1, $2, 0) on conflict (branch_id, stock_item_id) do nothing`,
@@ -525,197 +650,408 @@ export async function moveStock(ctx: Ctx, branchId: string, stockItemId: string,
   const cur = (await ctx.db.query<{ quantity: number }>(
     'select quantity from public.kiosk_stock_levels where branch_id = $1 and stock_item_id = $2 for update', [branchId, stockItemId])).rows[0]!;
   const after = cur.quantity + change;
-  if (after < 0 && o.refuseShort) throw fail(`Not enough "${o.label ?? 'stock'}" in this kiosk's store (${cur.quantity} left). Receive stock first.`);
+  if (after < 0 && o.refuseShort) throw fail(`Not enough "${o.label ?? 'stock'}" in the store (${cur.quantity} left).`);
   if (after < 0) throw fail(`The store cannot go below zero (${cur.quantity} left).`);
   await ctx.db.query('update public.kiosk_stock_levels set quantity = $3, updated_at = now() where branch_id = $1 and stock_item_id = $2',
     [branchId, stockItemId, after]);
   await ctx.db.query(
-    `insert into public.kiosk_stock_moves (branch_id, stock_item_id, change, quantity_after, reason, order_id, note, created_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8)`, [branchId, stockItemId, change, after, reason, o.orderId ?? null, o.note ?? null, ctx.p.name]);
+    `insert into public.kiosk_stock_moves (branch_id, stock_item_id, change, quantity_after, reason, order_id, note, created_by, ref_id)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [branchId, stockItemId, change, after, reason, o.orderId ?? null, o.note ?? null, ctx.p.name, o.refId ?? null]);
   return after;
 }
 
-/** kiosk.stock: this kiosk's store, by section. RECEIVED_DEVICES lists the trade-in devices received at this kiosk. */
+async function sectionsList(ctx: Ctx, includeInactive = false) {
+  return (await ctx.db.query<{ id: string; name: string; kind: string; display_order: number; active: boolean }>(
+    `select id, name, kind, display_order, active from public.kiosk_stock_sections ${includeInactive ? '' : 'where active'} order by display_order, name`)).rows
+    .map((r) => ({ sectionId: r.id, name: r.name, kind: r.kind, displayOrder: r.display_order, active: r.active }));
+}
+
+const RECEIVED_SQL = `select id, brand_snapshot, model_snapshot, storage_snapshot, color_snapshot, imei, status, device_received_at, final_customer_value, customer_name
+  from public.trade_ins where branch_id = $1 and device_received and collected_at is null order by device_received_at desc nulls last limit 300`;
+function receivedView(r: { id: string; brand_snapshot: string | null; model_snapshot: string | null; storage_snapshot: string | null; color_snapshot: string | null;
+  imei: string | null; status: string; device_received_at: Date | null; final_customer_value: string | null; customer_name: string | null }) {
+  return {
+    tradeInId: r.id, device: [r.brand_snapshot, r.model_snapshot, r.storage_snapshot].filter(Boolean).join(' '), color: r.color_snapshot ?? '',
+    imei: r.imei ?? '', status: r.status, statusLabel: r.status.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()),
+    receivedAt: fmtDateTime(r.device_received_at), value: centsToNumber(toCentsOrNull(r.final_customer_value) ?? 0), customer: r.customer_name ?? '',
+  };
+}
+
+async function storeItems(ctx: Ctx, branchId: string, section: string) {
+  return (await ctx.db.query<StockRow>(
+    `select ${ITEM_COLS}, coalesce(l.quantity, 0) as quantity, null as branch_name from public.kiosk_stock_items s ${ITEM_JOINS}
+       left join public.kiosk_stock_levels l on l.stock_item_id = s.id and l.branch_id = $1
+      where (s.branch_id is null or s.branch_id = $1) and s.section = $2 and (s.active or coalesce(l.quantity, 0) <> 0)
+      order by br.name nulls first, s.name`, [branchId, section])).rows;
+}
+
+/** kiosk.stock: this kiosk's store, read only. RECEIVED_DEVICES lists the trade-in devices received at this kiosk. */
 export async function kioskStock(ctx: Ctx, p: { section?: string }) {
   const k = kioskOf(ctx);
-  const section = trim(p.section).toUpperCase() || 'SPARE_PARTS';
+  const sections = await sectionsList(ctx);
+  const section = trim(p.section).toUpperCase() === 'RECEIVED_DEVICES' ? 'RECEIVED_DEVICES' : (trim(p.section) || sections[0]?.sectionId || 'SPARE_PARTS');
   if (section === 'RECEIVED_DEVICES') {
-    const rows = (await ctx.db.query<{ id: string; brand_snapshot: string | null; model_snapshot: string | null; storage_snapshot: string | null;
-      color_snapshot: string | null; imei: string | null; status: string; device_received_at: Date | null; final_customer_value: string | null; customer_name: string | null }>(
-      `select id, brand_snapshot, model_snapshot, storage_snapshot, color_snapshot, imei, status, device_received_at, final_customer_value, customer_name
-         from public.trade_ins where branch_id = $1 and device_received and collected_at is null
-        order by device_received_at desc nulls last limit 300`, [k.branchId])).rows;
-    return {
-      ok: true, section, sectionLabel: SECTION_LABEL[section], currency: CURRENCY,
-      devices: rows.map((r) => ({
-        tradeInId: r.id, device: [r.brand_snapshot, r.model_snapshot, r.storage_snapshot].filter(Boolean).join(' '), color: r.color_snapshot ?? '',
-        imei: r.imei ?? '', status: r.status, statusLabel: r.status.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()),
-        receivedAt: fmtDateTime(r.device_received_at), value: centsToNumber(toCentsOrNull(r.final_customer_value) ?? 0), customer: r.customer_name ?? '',
-      })),
-    };
+    const rows = (await ctx.db.query<Parameters<typeof receivedView>[0]>(RECEIVED_SQL, [k.branchId])).rows;
+    return { ok: true, section, sectionLabel: SECTION_LABEL.RECEIVED_DEVICES, sections, currency: CURRENCY, devices: rows.map(receivedView) };
   }
-  if (!(STOCK_SECTIONS as readonly string[]).includes(section)) throw invalid('Choose a section of the store.');
+  const sec = sections.find((x) => x.sectionId === section);
+  if (!sec) throw invalid('Choose a section of the store.');
+  return { ok: true, section, sectionLabel: sec.name, sections, currency: CURRENCY, items: (await storeItems(ctx, k.branchId, section)).map(stockView), canManage: false };
+}
+
+/** kiosk.stockMoves: the last movements of this kiosk's store (one item, or all). */
+export async function kioskStockMoves(ctx: Ctx, p: { stockItemId?: string }) {
+  const k = kioskOf(ctx);
+  return movesOf(ctx, k.branchId, trim(p.stockItemId) || null);
+}
+
+async function movesOf(ctx: Ctx, branchId: string | null, stockItemId: string | null) {
+  const rows = (await ctx.db.query<{ id: string; name: string; change: number; quantity_after: number; reason: string; order_id: string | null; ref_id: string | null;
+    note: string | null; created_by: string | null; created_at: Date; branch_name: string }>(
+    `select m.id, s.name, m.change, m.quantity_after, m.reason, m.order_id, m.ref_id, m.note, m.created_by, m.created_at, b.name as branch_name
+       from public.kiosk_stock_moves m join public.kiosk_stock_items s on s.id = m.stock_item_id join public.branches b on b.id = m.branch_id
+      where ($1::text is null or m.branch_id = $1) and ($2::text is null or m.stock_item_id = $2) order by m.id desc limit 300`, [branchId, stockItemId])).rows;
+  return { ok: true, moves: rows.map((m) => ({ name: m.name, change: m.change, quantityAfter: m.quantity_after, reason: m.reason, store: m.branch_name,
+    orderId: m.order_id ?? '', ref: m.ref_id ?? m.order_id ?? '', note: m.note ?? '', by: m.created_by ?? '', at: fmtDateTime(m.created_at) })) };
+}
+
+/* ---------- the stock manager ---------- */
+
+function stockManager(ctx: Ctx) {
+  if (!STOCK_MANAGERS.includes(ctx.p.role)) { deny(ctx, 'stock.manager', ctx.p.role); throw forbidden(); }
+}
+async function storeOf(ctx: Ctx, branchId: unknown): Promise<{ branchId: string; vendorId: string; name: string }> {
+  stockManager(ctx);
+  const r = (await ctx.db.query<{ branch_id: string; name: string; vendor_id: string; active: boolean }>(
+    `select s.branch_id, s.name, b.vendor_id, s.active from public.kiosk_stores s join public.branches b on b.id = s.branch_id where s.branch_id = $1`,
+    [trim(String(branchId ?? ''))])).rows[0];
+  if (!r) throw fail('Choose a store.');
+  if (!r.active) throw fail(`The store "${r.name}" is closed. Open it first.`);
+  return { branchId: r.branch_id, vendorId: r.vendor_id, name: r.name };
+}
+function qtyOf(v: unknown, what = 'quantity', min = 1): number {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > 100000) throw fail(`Enter the ${what} as a whole number${min > 0 ? ' above zero' : ''}.`);
+  return n;
+}
+function moneyOrNull(v: unknown, what: string): number | null {
+  if (v === undefined || v === null || v === '') return null;
+  let c: number; try { c = toCents(v); } catch { throw invalid(`Enter the ${what} as an amount.`); }
+  if (c < 0) throw fail(`The ${what} cannot be negative.`);
+  return c;
+}
+
+/** stock.stores: the stores, and every branch a store can be opened at. */
+export async function stockStores(ctx: Ctx) {
+  stockManager(ctx);
+  const stores = (await ctx.db.query<{ branch_id: string; name: string; active: boolean; branch_name: string; vendor_name: string; created_at: Date }>(
+    `select s.branch_id, s.name, s.active, b.name as branch_name, v.name as vendor_name, s.created_at from public.kiosk_stores s
+       join public.branches b on b.id = s.branch_id join public.vendors v on v.id = b.vendor_id order by v.name, b.name`)).rows;
+  const branches = (await ctx.db.query<{ id: string; name: string; vendor_name: string }>(
+    `select b.id, b.name, v.name as vendor_name from public.branches b join public.vendors v on v.id = b.vendor_id
+      where b.active and not exists (select 1 from public.kiosk_stores s where s.branch_id = b.id) order by v.name, b.name`)).rows;
+  return {
+    ok: true,
+    stores: stores.map((s) => ({ branchId: s.branch_id, name: s.name, active: s.active, branch: s.branch_name, vendor: s.vendor_name, opened: fmtDateTime(s.created_at) })),
+    branches: branches.map((b) => ({ branchId: b.id, name: b.name, vendor: b.vendor_name })),
+  };
+}
+
+/** stock.saveStore: open a store at a branch, rename it, close or reopen it. */
+export async function saveStore(ctx: Ctx, p: { branchId?: string; name?: string; active?: boolean }) {
+  stockManager(ctx);
+  const branchId = trim(p.branchId);
+  const b = (await ctx.db.query<{ id: string; name: string; vendor_id: string }>('select id, name, vendor_id from public.branches where id = $1', [branchId])).rows[0];
+  if (!b) throw fail('Choose the branch.');
+  const ex = (await ctx.db.query<{ name: string; active: boolean }>('select name, active from public.kiosk_stores where branch_id = $1 for update', [branchId])).rows[0];
+  const name = trim(p.name).replace(/\s+/g, ' ') || ex?.name || `${b.name} store`;
+  if (name.length < 2 || name.length > 120) throw fail('Give the store a name (2 to 120 characters).');
+  const active = p.active === undefined ? ex?.active ?? true : !!p.active;
+  if (ex && !active) {
+    const left = (await ctx.db.query<{ n: number }>('select coalesce(sum(quantity),0)::int as n from public.kiosk_stock_levels where branch_id = $1', [branchId])).rows[0]!.n;
+    if (left > 0) throw fail(`The store still holds ${left} item${left === 1 ? '' : 's'}. Transfer them before closing it.`);
+  }
+  await ctx.db.query(`insert into public.kiosk_stores (branch_id, name, active, created_by) values ($1,$2,$3,$4)
+    on conflict (branch_id) do update set name = excluded.name, active = excluded.active`, [branchId, name, active, ctx.p.principalId]);
+  await audit(ctx, ACTIONS.KIOSK_STORE_SAVED, 'BRANCH', branchId, { newValue: { name, active }, vendorId: b.vendor_id, branchId });
+  return { ok: true, message: ex ? 'Store saved.' : `Store opened at ${b.name}.` };
+}
+
+/** stock.sections: the store sections. */
+export async function stockSections(ctx: Ctx) {
+  stockManager(ctx);
+  return { ok: true, sections: await sectionsList(ctx, true) };
+}
+
+/** stock.saveSection: add a section or change one (name, kind, order, active). */
+export async function saveSection(ctx: Ctx, p: { sectionId?: string; name?: string; kind?: string; displayOrder?: unknown; active?: boolean }) {
+  stockManager(ctx);
+  const id0 = trim(p.sectionId);
+  const ex = id0 ? (await ctx.db.query<{ id: string; name: string; kind: string; display_order: number; active: boolean }>(
+    'select * from public.kiosk_stock_sections where id = $1 for update', [id0])).rows[0] : undefined;
+  if (id0 && !ex) throw notFound('Section not found.');
+  const name = p.name !== undefined ? trim(p.name).replace(/\s+/g, ' ') : ex?.name ?? '';
+  if (name.length < 2 || name.length > 80) throw fail('Give the section a name (2 to 80 characters).');
+  const kind = (trim(p.kind).toUpperCase() || ex?.kind || 'OTHER');
+  if (!['SPARE_PARTS', 'PROTECTION', 'OTHER'].includes(kind)) throw fail('Choose what the section holds: spare parts, protection, or other.');
+  if (ex && ['SPARE_PARTS', 'PROTECTION'].includes(ex.id) && kind !== ex.kind) throw fail('The built-in sections keep their kind.');
+  const order = p.displayOrder !== undefined && p.displayOrder !== '' ? qtyOf(p.displayOrder, 'order', 0) : ex?.display_order ?? 10;
+  const active = p.active === undefined ? ex?.active ?? true : !!p.active;
+  const id = ex ? ex.id : await nextId(ctx.db, 'SEC');
+  await ctx.db.query(`insert into public.kiosk_stock_sections (id, name, kind, display_order, active) values ($1,$2,$3,$4,$5)
+    on conflict (id) do update set name = excluded.name, kind = excluded.kind, display_order = excluded.display_order, active = excluded.active`, [id, name, kind, order, active]);
+  await audit(ctx, ACTIONS.KIOSK_SECTION_SAVED, 'KIOSK_STOCK_SECTION', id, { newValue: { name, kind, active } });
+  return { ok: true, sectionId: id, message: ex ? 'Section saved.' : 'Section added.' };
+}
+
+/** stock.items: every item, with its quantity in each store. */
+export async function stockItems(ctx: Ctx, p: { section?: string }) {
+  stockManager(ctx);
+  const section = trim(p.section) || null;
   const rows = (await ctx.db.query<StockRow>(
-    `select s.*, coalesce(l.quantity, 0) as quantity, b.name as branch_name from public.kiosk_stock_items s
-       left join public.kiosk_stock_levels l on l.stock_item_id = s.id and l.branch_id = $1
-       left join public.branches b on b.id = s.branch_id
-      where (s.branch_id is null or s.branch_id = $1) and s.section = $2 and (s.active or coalesce(l.quantity, 0) <> 0)
-      order by s.name`, [k.branchId, section])).rows;
-  return { ok: true, section, sectionLabel: SECTION_LABEL[section], currency: CURRENCY, items: rows.map(stockView), canManage: ctx.p.role === ROLES.KIOSK_ADMIN };
+    `select ${ITEM_COLS}, (select coalesce(sum(quantity),0)::int from public.kiosk_stock_levels l where l.stock_item_id = s.id) as quantity, null as branch_name
+       from public.kiosk_stock_items s ${ITEM_JOINS} where ($1::text is null or s.section = $1) order by sec.display_order, br.name nulls first, s.name`, [section])).rows;
+  const levels = (await ctx.db.query<{ stock_item_id: string; branch_id: string; quantity: number }>(
+    'select stock_item_id, branch_id, quantity from public.kiosk_stock_levels where quantity <> 0')).rows;
+  const by = new Map<string, Record<string, number>>();
+  for (const l of levels) { const m = by.get(l.stock_item_id) ?? {}; m[l.branch_id] = l.quantity; by.set(l.stock_item_id, m); }
+  const brands = (await ctx.db.query<{ id: string; name: string }>('select id, name from public.brands where active order by display_order, name')).rows;
+  return {
+    ok: true, currency: CURRENCY, sections: await sectionsList(ctx, true), brands: brands.map((b) => ({ brandId: b.id, name: b.name })),
+    collections: COLLECTIONS.map((c) => ({ code: c, label: COLLECTION_LABEL[c] })),
+    items: rows.map((r) => ({ ...stockView(r), levels: by.get(r.id) ?? {} })),
+  };
 }
 
-/** admin.kioskStockItems: every stock item, and each kiosk's level. */
-export async function adminStockItems(ctx: Ctx, p: { section?: string }) {
-  const section = trim(p.section).toUpperCase() || null;
-  const rows = (await ctx.db.query<StockRow & { total: number }>(
-    `select s.*, b.name as branch_name, (select coalesce(sum(quantity),0)::int from public.kiosk_stock_levels l where l.stock_item_id = s.id) as quantity
-       from public.kiosk_stock_items s left join public.branches b on b.id = s.branch_id
-      where ($1::text is null or s.section = $1) order by s.section, s.name`, [section])).rows;
-  return { ok: true, currency: CURRENCY, items: rows.map(stockView) };
+interface SaveStock { stockItemId?: string; section?: string; name?: string; sku?: string; category?: string; brandId?: string; brand?: string; collection?: string;
+  model?: string; unitCost?: unknown; sellPrice?: unknown; lowStockLevel?: unknown; active?: boolean; opening?: { branchId?: string; quantity?: unknown }[] }
+
+async function brandIdOf(ctx: Ctx, p: { brandId?: string; brand?: string }): Promise<string | null | undefined> {
+  if (p.brandId !== undefined && trim(p.brandId) === '' && p.brand === undefined) return null;
+  if (trim(p.brandId)) {
+    const b = (await ctx.db.query<{ id: string }>('select id from public.brands where id = $1', [trim(p.brandId)])).rows[0];
+    if (!b) throw fail('Choose the brand from the list.');
+    return b.id;
+  }
+  if (p.brand !== undefined) {
+    if (!trim(p.brand)) return null;
+    const b = (await ctx.db.query<{ id: string }>('select id from public.brands where lower(btrim(name)) = lower(btrim($1))', [trim(p.brand)])).rows[0];
+    if (!b) throw fail(`The brand "${trim(p.brand)}" is not in the catalogue.`);
+    return b.id;
+  }
+  return undefined;
+}
+function collectionOf(v: unknown): string | null | undefined {
+  if (v === undefined) return undefined;
+  const t = trim(String(v ?? '')).toUpperCase();
+  if (!t) return null;
+  const hit = COLLECTIONS.find((c) => c === t || COLLECTION_LABEL[c].toUpperCase() === t || COLLECTION_LABEL[c].toUpperCase().startsWith(t));
+  if (!hit) throw fail(`The collection "${trim(String(v))}" is not one of: ${COLLECTIONS.map((c) => COLLECTION_LABEL[c]).join(', ')}.`);
+  return hit;
 }
 
-/** kiosk.saveStockItem / admin.saveKioskStockItem: same rules as the service items. */
-export async function saveStockItem(ctx: Ctx, p: { stockItemId?: string; section?: string; name?: string; sku?: string; category?: string;
-  unitCost?: unknown; sellPrice?: unknown; lowStockLevel?: unknown; branchId?: string; active?: boolean }) {
-  const isPlatform = ADMIN_ONLY.includes(ctx.p.role);
-  const k = isPlatform ? null : kioskOf(ctx);
-  if (!isPlatform && ctx.p.role !== ROLES.KIOSK_ADMIN) { deny(ctx, 'kiosk.saveStockItem', ctx.p.role); throw forbidden(); }
+/**
+ * stock.saveItem / admin.saveKioskStockItem: add an item to the stock catalogue or change one. A new item can arrive with its
+ * opening quantity in one or more stores (recorded as a purchase, "Opening stock").
+ */
+export async function saveStockItem(ctx: Ctx, p: SaveStock) {
+  stockManager(ctx);
   let ex: StockRow | undefined;
   if (trim(p.stockItemId)) {
     ex = (await ctx.db.query<StockRow>('select * from public.kiosk_stock_items where id = $1 for update', [trim(p.stockItemId)])).rows[0];
     if (!ex) throw notFound('Item not found.');
-    if (k && ex.branch_id !== k.branchId) {
-      deny(ctx, 'kiosk.stockItem.scope', ex.id);
-      throw fail(ex.branch_id ? 'Item not found.' : 'This item is set by Qatar Mobile for every kiosk. Ask an administrator to change it.');
-    }
   }
-  const section = ex ? ex.section : trim(p.section).toUpperCase();
-  if (!(STOCK_SECTIONS as readonly string[]).includes(section)) throw fail('Choose the section: spare parts, or protection and packaging.');
+  const section = ex ? ex.section : trim(p.section);
+  const sec = (await ctx.db.query<{ id: string; kind: string }>('select id, kind from public.kiosk_stock_sections where id = $1', [section])).rows[0];
+  if (!sec) throw fail('Choose the section.');
   const name = p.name !== undefined ? trim(p.name).replace(/\s+/g, ' ') : ex?.name ?? '';
   if (name.length < 2 || name.length > 120) throw fail('Give the item a name (2 to 120 characters).');
-  let cost: string | null = ex?.unit_cost ?? null;
-  if (p.unitCost !== undefined) {
-    if (p.unitCost === '' || p.unitCost === null) cost = null;
-    else { let c: number; try { c = toCents(p.unitCost); } catch { throw invalid('Enter the cost as an amount.'); } if (c < 0) throw fail('The cost cannot be negative.'); cost = centsToDecimal(c); }
-  }
+  const costC = p.unitCost !== undefined ? moneyOrNull(p.unitCost, 'cost') : (ex?.unit_cost != null ? toCentsOrNull(ex.unit_cost) : null);
   let sell = ex ? (toCentsOrNull(ex.sell_price) ?? 0) : 0;
-  if (p.sellPrice !== undefined && p.sellPrice !== '' && p.sellPrice !== null) {
-    try { sell = toCents(p.sellPrice); } catch { throw invalid('Enter the selling price as an amount.'); }
-    if (sell < 0) throw fail('The selling price cannot be negative.');
-  }
-  const low = p.lowStockLevel !== undefined && p.lowStockLevel !== '' ? Number(p.lowStockLevel) : ex?.low_stock_level ?? 0;
-  if (!Number.isInteger(low) || low < 0 || low > 100000) throw fail('The low-stock level is a whole number.');
-  let branchId: string | null; let vendorId: string | null;
-  if (k) { branchId = k.branchId; vendorId = k.vendorId; }
-  else if (p.branchId !== undefined) {
-    branchId = trim(p.branchId) || null; vendorId = null;
-    if (branchId) {
-      const b = (await ctx.db.query<{ vendor_id: string }>('select vendor_id from public.branches where id = $1', [branchId])).rows[0];
-      if (!b) throw fail('That kiosk does not exist.');
-      vendorId = b.vendor_id;
-    }
-  } else { branchId = ex?.branch_id ?? null; vendorId = ex?.vendor_id ?? null; }
+  if (p.sellPrice !== undefined && p.sellPrice !== '' && p.sellPrice !== null) sell = moneyOrNull(p.sellPrice, 'selling price') ?? 0;
+  const low = p.lowStockLevel !== undefined && p.lowStockLevel !== '' ? qtyOf(p.lowStockLevel, 'low-stock level', 0) : ex?.low_stock_level ?? 0;
   const sku = p.sku !== undefined ? trim(p.sku) || null : ex?.sku ?? null;
+  if (sku) {
+    const dup = (await ctx.db.query<{ id: string }>('select id from public.kiosk_stock_items where lower(sku) = lower($1) and id <> $2', [sku, ex?.id ?? ''])).rows[0];
+    if (dup) throw fail(`The barcode / SKU "${sku}" is already used by another item.`);
+  }
+  const b = await brandIdOf(ctx, p);
+  const brandId = b === undefined ? ex?.brand_id ?? null : b;
+  const c = collectionOf(p.collection);
+  const collection = c === undefined ? ex?.collection ?? null : c;
+  const model = p.model !== undefined ? trim(p.model).slice(0, 120) || null : ex?.model ?? null;
   const category = p.category !== undefined ? trim(p.category) || null : ex?.category ?? null;
   const active = p.active !== undefined ? truthy(p.active) : ex?.active ?? true;
   let id: string;
   if (ex) {
     id = ex.id;
-    await ctx.db.query(`update public.kiosk_stock_items set name=$2, sku=$3, category=$4, unit_cost=$5, low_stock_level=$6, vendor_id=$7, branch_id=$8,
-      active=$9, updated_at=now(), updated_by=$10, sell_price=$11 where id=$1`, [id, name, sku, category, cost, low, vendorId, branchId, active, ctx.p.name, centsToDecimal(sell)]);
+    await ctx.db.query(`update public.kiosk_stock_items set name=$2, sku=$3, category=$4, unit_cost=$5, low_stock_level=$6, active=$7, updated_at=now(),
+      updated_by=$8, sell_price=$9, brand_id=$10, collection=$11, model=$12 where id=$1`,
+      [id, name, sku, category, costC === null ? null : centsToDecimal(costC), low, active, ctx.p.name, centsToDecimal(sell), brandId, collection, model]);
   } else {
     id = await nextId(ctx.db, 'KST');
-    await ctx.db.query(`insert into public.kiosk_stock_items (id, section, name, sku, category, unit_cost, low_stock_level, vendor_id, branch_id, active, updated_by, sell_price)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [id, section, name, sku, category, cost, low, vendorId, branchId, active, ctx.p.name, centsToDecimal(sell)]);
+    await ctx.db.query(`insert into public.kiosk_stock_items (id, section, name, sku, category, unit_cost, low_stock_level, active, updated_by, sell_price, brand_id, collection, model)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [id, section, name, sku, category, costC === null ? null : centsToDecimal(costC), low, active, ctx.p.name, centsToDecimal(sell), brandId, collection, model]);
   }
-  await audit(ctx, ACTIONS.KIOSK_STOCK_ITEM_SAVED, 'KIOSK_STOCK_ITEM', id, {
-    newValue: { section, name, active, branchId }, vendorId: vendorId ?? undefined, branchId: branchId ?? undefined,
-  });
-  return { ok: true, stockItemId: id, message: ex ? 'Saved.' : 'Item added to the store.' };
+  await audit(ctx, ACTIONS.KIOSK_STOCK_ITEM_SAVED, 'KIOSK_STOCK_ITEM', id, { newValue: { section, name, sku, active } });
+  let opened = 0;
+  for (const o of p.opening ?? []) {
+    if (o.quantity === undefined || o.quantity === '' || Number(o.quantity) === 0) continue;
+    const st = await storeOf(ctx, o.branchId);
+    const q = qtyOf(o.quantity);
+    await purchaseInto(ctx, st, null, null, 'Opening stock', [{ id, name, qty: q, costC }]);
+    opened += q;
+  }
+  return { ok: true, stockItemId: id, message: (ex ? 'Saved.' : 'Item added.') + (opened ? ` ${opened} in stock.` : '') };
 }
 
-/** kiosk.moveStock: stock received at the kiosk (any kiosk staff), or a count correction (kiosk admin, with a reason). */
-export async function kioskMoveStock(ctx: Ctx, p: { stockItemId?: string; quantity?: unknown; reason?: string; note?: string }) {
-  const k = kioskOf(ctx);
-  const st = (await ctx.db.query<{ id: string; branch_id: string | null; name: string }>(
-    'select id, branch_id, name from public.kiosk_stock_items where id = $1', [trim(p.stockItemId)])).rows[0];
-  if (!st || (st.branch_id && st.branch_id !== k.branchId)) throw notFound('Item not found.');
-  const reason = trim(p.reason).toUpperCase() || 'RECEIVED';
-  const q = Number(p.quantity);
-  if (!Number.isInteger(q) || q === 0 || Math.abs(q) > 100000) throw fail('Enter a whole quantity.');
-  const note = trim(p.note);
-  if (reason === 'RECEIVED') { if (q < 0) throw fail('Received stock is a positive quantity.'); }
-  else if (reason === 'ADJUSTMENT') {
-    if (ctx.p.role !== ROLES.KIOSK_ADMIN) { deny(ctx, 'kiosk.stock.adjust', st.id); throw fail('Only the kiosk admin can correct the count.'); }
-    if (!note) throw fail('Say why the count is corrected.');
-  } else throw fail('Choose: received, or a correction.');
-  const after = await moveStock(ctx, k.branchId, st.id, q, reason, { note: note || undefined });
-  await audit(ctx, ACTIONS.KIOSK_STOCK_MOVED, 'KIOSK_STOCK_ITEM', st.id, {
-    newValue: after, vendorId: k.vendorId, branchId: k.branchId, details: { change: q, reason, note: note || undefined },
+/** stock.bulkItems: many items at once (a pasted sheet). An item whose barcode / SKU already exists gets the quantity added. */
+export async function bulkStockItems(ctx: Ctx, p: { section?: string; branchId?: string; rows?: SaveStock[] & { quantity?: unknown }[] }) {
+  stockManager(ctx);
+  const rows = (p.rows ?? []) as (SaveStock & { quantity?: unknown })[];
+  if (!rows.length) throw fail('Paste at least one line.');
+  if (rows.length > 500) throw fail('Five hundred lines at most at a time.');
+  const st = trim(p.branchId) ? await storeOf(ctx, p.branchId) : null;
+  let added = 0, updated = 0, units = 0;
+  for (const [i, r] of rows.entries()) {
+    try {
+      const sku = trim(r.sku);
+      const ex = sku ? (await ctx.db.query<{ id: string }>('select id from public.kiosk_stock_items where lower(sku) = lower($1)', [sku])).rows[0] : undefined;
+      const q = r.quantity === undefined || r.quantity === '' ? 0 : qtyOf(r.quantity, 'quantity', 0);
+      if (q && !st) throw fail('Choose the store the quantities go into.');
+      const res = await saveStockItem(ctx, { ...r, sku: ex ? undefined : r.sku, stockItemId: ex?.id, section: ex ? undefined : trim(r.section) || trim(p.section),
+        opening: q && st ? [{ branchId: st.branchId, quantity: q }] : [] });
+      if (ex) updated++; else added++;
+      units += q;
+      void res;
+    } catch (e) {
+      throw fail(`Line ${i + 1}: ${(e as Error).message}`);
+    }
+  }
+  return { ok: true, added, updated, units, message: `${added} item${added === 1 ? '' : 's'} added, ${updated} updated${units ? `, ${units} in stock` : ''}.` };
+}
+
+async function purchaseInto(ctx: Ctx, st: { branchId: string; vendorId: string; name: string }, supplier: string | null, reference: string | null, note: string,
+  lines: { id: string; name: string; qty: number; costC: number | null }[]) {
+  const pid = await nextId(ctx.db, 'KPU');
+  const total = lines.reduce((a, l) => a + (l.costC ?? 0) * l.qty, 0);
+  await ctx.db.query(`insert into public.kiosk_purchases (id, branch_id, supplier, reference, note, total_cost, lines, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [pid, st.branchId, supplier, reference, note || null, centsToDecimal(total),
+      JSON.stringify(lines.map((l) => ({ stockItemId: l.id, name: l.name, quantity: l.qty, unitCost: l.costC === null ? null : centsToNumber(l.costC) }))), ctx.p.name]);
+  for (const l of lines) await moveStock(ctx, st.branchId, l.id, l.qty, 'PURCHASE', { refId: pid, note: [supplier, reference, note].filter(Boolean).join(' · ') || undefined });
+  await audit(ctx, ACTIONS.KIOSK_PURCHASE, 'KIOSK_PURCHASE', pid, { newValue: centsToNumber(total), vendorId: st.vendorId, branchId: st.branchId,
+    details: { supplier: supplier ?? undefined, lines: lines.map((l) => `${l.qty} x ${l.name}`) } });
+  return pid;
+}
+
+/** stock.purchase: stock bought into one store. A cost given updates the item's unit cost. */
+export async function stockPurchase(ctx: Ctx, p: { branchId?: string; supplier?: string; reference?: string; note?: string; lines?: { stockItemId?: string; quantity?: unknown; unitCost?: unknown }[] }) {
+  const st = await storeOf(ctx, p.branchId);
+  const want = (p.lines ?? []).filter((l) => trim(l.stockItemId));
+  if (!want.length) throw fail('Add at least one item.');
+  const items = (await ctx.db.query<{ id: string; name: string; unit_cost: string | null }>('select id, name, unit_cost from public.kiosk_stock_items where id = any($1::text[])',
+    [want.map((l) => trim(l.stockItemId))])).rows;
+  const lines = want.map((l) => {
+    const it = items.find((x) => x.id === trim(l.stockItemId));
+    if (!it) throw notFound('Item not found.');
+    const c = moneyOrNull(l.unitCost, 'cost');
+    return { id: it.id, name: it.name, qty: qtyOf(l.quantity), costC: c ?? toCentsOrNull(it.unit_cost) };
   });
-  return { ok: true, quantity: after, message: `${st.name}: ${after} in the store.` };
+  for (const l of lines) if (l.costC !== null) await ctx.db.query('update public.kiosk_stock_items set unit_cost = $2, updated_at = now() where id = $1', [l.id, centsToDecimal(l.costC)]);
+  const pid = await purchaseInto(ctx, st, trim(p.supplier) || null, trim(p.reference) || null, trim(p.note), lines);
+  return { ok: true, purchaseId: pid, message: `Purchase ${pid}: ${lines.reduce((a, l) => a + l.qty, 0)} item(s) into ${st.name}.` };
+}
+
+/** stock.transfer: stock moved from one store to another. */
+export async function stockTransfer(ctx: Ctx, p: { fromBranchId?: string; toBranchId?: string; note?: string; lines?: { stockItemId?: string; quantity?: unknown }[] }) {
+  const from = await storeOf(ctx, p.fromBranchId);
+  const to = await storeOf(ctx, p.toBranchId);
+  if (from.branchId === to.branchId) throw fail('Choose two different stores.');
+  const want = (p.lines ?? []).filter((l) => trim(l.stockItemId));
+  if (!want.length) throw fail('Add at least one item.');
+  const items = (await ctx.db.query<{ id: string; name: string }>('select id, name from public.kiosk_stock_items where id = any($1::text[])', [want.map((l) => trim(l.stockItemId))])).rows;
+  const lines = want.map((l) => { const it = items.find((x) => x.id === trim(l.stockItemId)); if (!it) throw notFound('Item not found.'); return { id: it.id, name: it.name, qty: qtyOf(l.quantity) }; });
+  const tid = await nextId(ctx.db, 'KTR');
+  const note = trim(p.note);
+  await ctx.db.query(`insert into public.kiosk_transfers (id, from_branch_id, to_branch_id, note, lines, created_by) values ($1,$2,$3,$4,$5,$6)`,
+    [tid, from.branchId, to.branchId, note || null, JSON.stringify(lines.map((l) => ({ stockItemId: l.id, name: l.name, quantity: l.qty }))), ctx.p.name]);
+  for (const l of lines) {
+    await moveStock(ctx, from.branchId, l.id, -l.qty, 'TRANSFER_OUT', { refId: tid, refuseShort: true, label: l.name, note: `To ${to.name}` + (note ? ` · ${note}` : '') });
+    await moveStock(ctx, to.branchId, l.id, l.qty, 'TRANSFER_IN', { refId: tid, note: `From ${from.name}` + (note ? ` · ${note}` : '') });
+  }
+  await audit(ctx, ACTIONS.KIOSK_TRANSFER, 'KIOSK_TRANSFER', tid, { newValue: lines.length, branchId: from.branchId,
+    details: { from: from.branchId, to: to.branchId, lines: lines.map((l) => `${l.qty} x ${l.name}`) } });
+  return { ok: true, transferId: tid, message: `Transfer ${tid}: ${lines.reduce((a, l) => a + l.qty, 0)} item(s) from ${from.name} to ${to.name}.` };
+}
+
+/** stock.moves: the movements of one store, or of every store. */
+export async function stockMoves(ctx: Ctx, p: { branchId?: string; stockItemId?: string }) {
+  stockManager(ctx);
+  return movesOf(ctx, trim(p.branchId) || null, trim(p.stockItemId) || null);
+}
+
+/** stock.store: one store's sections and items (for the count, the purchase and the transfer screens). */
+export async function stockStore(ctx: Ctx, p: { branchId?: string; section?: string }) {
+  const st = await storeOf(ctx, p.branchId);
+  const sections = await sectionsList(ctx);
+  const section = trim(p.section) || sections[0]?.sectionId || 'SPARE_PARTS';
+  if (section === 'RECEIVED_DEVICES') {
+    const rows = (await ctx.db.query<Parameters<typeof receivedView>[0]>(RECEIVED_SQL, [st.branchId])).rows;
+    return { ok: true, store: st, section, sections, currency: CURRENCY, devices: rows.map(receivedView) };
+  }
+  return { ok: true, store: st, section, sections, currency: CURRENCY, items: (await storeItems(ctx, st.branchId, section)).map(stockView) };
 }
 
 /**
- * kiosk.stockCount: a barcode stock count (owner request 2026-12-18). The staff scan each item's barcode
- * (its SKU) and the counted quantities are compared with the store; the kiosk admin applies the
- * differences as corrections, each one a recorded movement noted "Stock count".
+ * stock.count: a barcode stock count of one store's section (owner requests 2026-12-18/19). Items not scanned count as 0;
+ * the stock manager applies the differences, each one a movement "Stock count".
  */
-export async function kioskStockCount(ctx: Ctx, p: { section?: string; counts?: { stockItemId?: string; counted?: unknown }[]; note?: string; apply?: boolean }) {
-  const k = kioskOf(ctx);
-  const section = trim(p.section).toUpperCase() || 'SPARE_PARTS';
-  if (!(STOCK_SECTIONS as readonly string[]).includes(section)) throw invalid('Choose a section of the store.');
+export async function stockCount(ctx: Ctx, p: { branchId?: string; section?: string; counts?: { stockItemId?: string; counted?: unknown }[]; note?: string; apply?: boolean }) {
+  const st = await storeOf(ctx, p.branchId);
+  const section = trim(p.section) || 'SPARE_PARTS';
+  const sec = (await ctx.db.query<{ name: string }>('select name from public.kiosk_stock_sections where id = $1', [section])).rows[0];
+  if (!sec) throw invalid('Choose a section of the store.');
   const counts = new Map<string, number>();
-  for (const c of p.counts ?? []) {
-    const n = Number(c.counted);
-    if (!Number.isInteger(n) || n < 0 || n > 100000) throw fail('Counts are whole numbers, 0 or more.');
-    counts.set(trim(c.stockItemId), n);
-  }
-  const rows = (await ctx.db.query<StockRow>(
-    `select s.*, coalesce(l.quantity, 0) as quantity, null as branch_name from public.kiosk_stock_items s
-       left join public.kiosk_stock_levels l on l.stock_item_id = s.id and l.branch_id = $1
-      where (s.branch_id is null or s.branch_id = $1) and s.section = $2 and (s.active or coalesce(l.quantity, 0) <> 0)
-      order by s.name`, [k.branchId, section])).rows;
+  for (const c of p.counts ?? []) counts.set(trim(c.stockItemId), qtyOf(c.counted, 'count', 0));
+  const rows = await storeItems(ctx, st.branchId, section);
   for (const id of counts.keys()) if (!rows.some((r) => r.id === id)) throw notFound('Item not found.');
-  // Items not scanned count as 0: a count covers the whole section.
   const lines = rows.map((r) => {
     const expected = Number(r.quantity ?? 0); const counted = counts.get(r.id) ?? 0;
     return { stockItemId: r.id, name: r.name, sku: r.sku ?? '', expected, counted, difference: counted - expected };
   });
   const diffs = lines.filter((l) => l.difference !== 0);
-  if (!p.apply) return { ok: true, section, sectionLabel: SECTION_LABEL[section], lines, differences: diffs.length, applied: false };
-  if (ctx.p.role !== ROLES.KIOSK_ADMIN) { deny(ctx, 'kiosk.stock.count', section); throw fail('Only the kiosk admin can apply a stock count.'); }
+  if (!p.apply) return { ok: true, section, sectionLabel: sec.name, lines, differences: diffs.length, applied: false };
   const note = ('Stock count' + (trim(p.note) ? ': ' + trim(p.note) : '')).slice(0, 500);
   for (const d of diffs) {
-    const after = await moveStock(ctx, k.branchId, d.stockItemId, d.difference, 'ADJUSTMENT', { note });
+    const after = await moveStock(ctx, st.branchId, d.stockItemId, d.difference, 'COUNT', { note });
     await audit(ctx, ACTIONS.KIOSK_STOCK_MOVED, 'KIOSK_STOCK_ITEM', d.stockItemId, {
-      newValue: after, vendorId: k.vendorId, branchId: k.branchId, details: { change: d.difference, reason: 'ADJUSTMENT', note, count: d.counted },
+      newValue: after, vendorId: st.vendorId, branchId: st.branchId, details: { change: d.difference, reason: 'COUNT', note, count: d.counted },
     });
   }
-  return { ok: true, section, sectionLabel: SECTION_LABEL[section], lines, differences: diffs.length, applied: true,
+  return { ok: true, section, sectionLabel: sec.name, lines, differences: diffs.length, applied: true,
     message: diffs.length ? `Stock count applied: ${diffs.length} item${diffs.length === 1 ? '' : 's'} corrected.` : 'Stock count matches the store. Nothing to correct.' };
 }
 
-/* ---------- handover of received devices to Qatar Mobile (owner request 2026-12-18) ----------
-   The kiosk hands its received devices to Qatar Mobile's storekeeper: one confirmation creates the
-   collection note and marks every device on it collected (the existing collection records), and the
-   handover receipt is printed for the storekeeper to sign. */
+/* ---------- handover of received devices to Qatar Mobile (owner requests 2026-12-18/19) ----------
+   The stock manager hands a store's received devices to Qatar Mobile's storekeeper: one confirmation creates the
+   collection note and marks every device on it collected, and the handover receipt prints for the storekeeper to sign. */
 const HANDOVER_ELIGIBLE = `t.branch_id = $1 and t.voucher_id is not null and t.collected_at is null and t.status = 'READY_FOR_COLLECTION'
   and not exists (select 1 from public.collection_items i join public.collections c on c.id = i.batch_id
                    where i.trade_in_id = t.id and i.item_status = 'PENDING' and c.status in ('DRAFT','READY_FOR_COLLECTION','PARTIALLY_COLLECTED','COLLECTION_EXCEPTION'))`;
 
-/** kiosk.handovers: the devices ready to hand over, and this kiosk's past handovers. */
-export async function kioskHandovers(ctx: Ctx) {
-  const k = kioskOf(ctx);
+/** stock.handovers: one store's devices ready to hand over, and its past handovers. */
+export async function stockHandovers(ctx: Ctx, p: { branchId?: string }) {
+  const st = await storeOf(ctx, p.branchId);
   const ready = (await ctx.db.query<{ id: string; brand_snapshot: string | null; model_snapshot: string | null; storage_snapshot: string | null; imei: string | null;
     final_customer_value: string | null; device_received_at: Date | null }>(
     `select t.id, t.brand_snapshot, t.model_snapshot, t.storage_snapshot, t.imei, t.final_customer_value, t.device_received_at
-       from public.trade_ins t where ${HANDOVER_ELIGIBLE} order by t.device_received_at nulls last, t.id`, [k.branchId])).rows;
+       from public.trade_ins t where ${HANDOVER_ELIGIBLE} order by t.device_received_at nulls last, t.id`, [st.branchId])).rows;
   const past = (await ctx.db.query<{ id: string; device_count: number; collected_device_count: number; customer_value_total: string; collected_at: Date | null; created_at: Date; notes: string | null }>(
     `select id, device_count, collected_device_count, customer_value_total, collected_at, created_at, notes from public.collections
-      where branch_id = $1 order by created_at desc limit 50`, [k.branchId])).rows;
+      where branch_id = $1 order by created_at desc limit 50`, [st.branchId])).rows;
   return {
-    ok: true, currency: CURRENCY,
+    ok: true, currency: CURRENCY, store: st,
     devices: ready.map((r) => ({ tradeInId: r.id, device: [r.brand_snapshot, r.model_snapshot, r.storage_snapshot].filter(Boolean).join(' '), imei: r.imei ?? '',
       value: centsToNumber(toCentsOrNull(r.final_customer_value) ?? 0), receivedAt: fmtDateTime(r.device_received_at) })),
     handovers: past.map((b) => ({ handoverId: b.id, devices: b.collected_device_count || b.device_count, value: centsToNumber(toCentsOrNull(b.customer_value_total) ?? 0),
@@ -728,38 +1064,39 @@ function storekeeperOf(notes: string | null): string {
   return m ? m[1].trim() : '';
 }
 
-/** kiosk.handover: confirm the transfer of the chosen devices to Qatar Mobile's storekeeper. */
-export async function kioskHandover(ctx: Ctx, p: { tradeInIds?: string[]; storekeeper?: string; note?: string }) {
-  const k = kioskOf(ctx);
+/** stock.handover: confirm the transfer of the chosen devices to Qatar Mobile's storekeeper. */
+export async function stockHandover(ctx: Ctx, p: { branchId?: string; tradeInIds?: string[]; storekeeper?: string; note?: string }) {
+  const st = await storeOf(ctx, p.branchId);
   const storekeeper = trim(p.storekeeper);
   if (storekeeper.length < 2) throw fail('Enter the name of Qatar Mobile\u2019s storekeeper who receives the devices.');
   const ids = (p.tradeInIds ?? []).map((x) => trim(x)).filter(Boolean);
   if (!ids.length) throw fail('Choose the devices to hand over.');
-  const ok = (await ctx.db.query<{ id: string }>(`select t.id from public.trade_ins t where ${HANDOVER_ELIGIBLE} and t.id = any($2::text[])`, [k.branchId, ids])).rows;
-  if (ok.length !== new Set(ids).size) throw fail('Some of those devices are not in this kiosk\u2019s store or are already handed over. Refresh and try again.');
-  const note = `Handed over at the kiosk by ${ctx.p.name} · Qatar Mobile storekeeper: ${storekeeper}` + (trim(p.note) ? ` · ${trim(p.note)}` : '');
-  const made = await createBatch(ctx, { vendorId: k.vendorId, branchId: k.branchId, tradeInIds: ids, notes: note });
+  const ok = (await ctx.db.query<{ id: string }>(`select t.id from public.trade_ins t where ${HANDOVER_ELIGIBLE} and t.id = any($2::text[])`, [st.branchId, ids])).rows;
+  if (ok.length !== new Set(ids).size) throw fail('Some of those devices are not in this store or are already handed over. Refresh and try again.');
+  const note = `Handed over by ${ctx.p.name} · Qatar Mobile storekeeper: ${storekeeper}` + (trim(p.note) ? ` · ${trim(p.note)}` : '');
+  const made = await createBatch(ctx, { vendorId: st.vendorId, branchId: st.branchId, tradeInIds: ids, notes: note });
   await markCollected(ctx, made.batchId, { items: [] });
   await ctx.db.query(`update public.trade_ins set collected_by = $2 where collection_batch_id = $1 and collected_at is not null`,
     [made.batchId, `${storekeeper} (Qatar Mobile storekeeper) · handed over by ${ctx.p.name} (${ctx.p.principalId})`]);
-  const doc = await kioskHandoverDoc(ctx, { handoverId: made.batchId });
+  const doc = await stockHandoverDoc(ctx, { handoverId: made.batchId });
   return { ...doc, message: `${made.deviceCount} device${made.deviceCount === 1 ? '' : 's'} handed over to Qatar Mobile. Print the receipt for the storekeeper to sign.` };
 }
 
-/** kiosk.handoverDoc: the handover receipt (reprint). */
-export async function kioskHandoverDoc(ctx: Ctx, p: { handoverId?: string }) {
-  const k = kioskOf(ctx);
+/** stock.handoverDoc: the handover receipt (reprint). */
+export async function stockHandoverDoc(ctx: Ctx, p: { handoverId?: string }) {
+  stockManager(ctx);
   const b = (await ctx.db.query<{ id: string; branch_id: string | null; notes: string | null; collected_at: Date | null; created_at: Date; customer_value_total: string;
-    vendor_name: string; branch_name: string | null }>(
-    `select c.id, c.branch_id, c.notes, c.collected_at, c.created_at, c.customer_value_total, v.name as vendor_name, br.name as branch_name
-       from public.collections c join public.vendors v on v.id = c.vendor_id left join public.branches br on br.id = c.branch_id where c.id = $1`, [trim(p.handoverId)])).rows[0];
-  if (!b || b.branch_id !== k.branchId) throw notFound('Handover not found.');
+    vendor_name: string; branch_name: string | null; store_name: string | null }>(
+    `select c.id, c.branch_id, c.notes, c.collected_at, c.created_at, c.customer_value_total, v.name as vendor_name, br.name as branch_name, s.name as store_name
+       from public.collections c join public.vendors v on v.id = c.vendor_id left join public.branches br on br.id = c.branch_id
+       left join public.kiosk_stores s on s.branch_id = c.branch_id where c.id = $1`, [trim(p.handoverId)])).rows[0];
+  if (!b) throw notFound('Handover not found.');
   const lines = (await ctx.db.query<{ trade_in_id: string; device_snapshot: string | null; imei: string | null; grade_code: string | null; customer_value: string; item_status: string }>(
     `select trade_in_id, device_snapshot, imei, grade_code, customer_value, item_status from public.collection_items where batch_id = $1 order by trade_in_id`, [b.id])).rows;
-  const by = /Handed over at the kiosk by ([^·]+)/.exec(b.notes ?? '');
+  const by = /Handed over (?:at the kiosk )?by ([^·]+)/.exec(b.notes ?? '');
   return {
     ok: true, handover: {
-      handoverId: b.id, at: fmtDateTime(b.collected_at ?? b.created_at), vendorName: b.vendor_name, branchName: b.branch_name ?? '',
+      handoverId: b.id, at: fmtDateTime(b.collected_at ?? b.created_at), vendorName: b.vendor_name, branchName: b.branch_name ?? '', storeName: b.store_name ?? '',
       handedOverBy: by ? by[1].trim() : '', storekeeper: storekeeperOf(b.notes), currency: CURRENCY,
       total: centsToNumber(toCentsOrNull(b.customer_value_total) ?? 0),
       lines: lines.map((l) => ({ tradeInId: l.trade_in_id, device: l.device_snapshot ?? '', imei: l.imei ?? '', grade: l.grade_code ?? '',
@@ -768,14 +1105,48 @@ export async function kioskHandoverDoc(ctx: Ctx, p: { handoverId?: string }) {
   };
 }
 
-/** kiosk.stockMoves: the last movements of this kiosk's store (one item, or all). */
-export async function kioskStockMoves(ctx: Ctx, p: { stockItemId?: string }) {
-  const k = kioskOf(ctx);
-  const rows = (await ctx.db.query<{ id: string; name: string; change: number; quantity_after: number; reason: string; order_id: string | null;
-    note: string | null; created_by: string | null; created_at: Date }>(
-    `select m.id, s.name, m.change, m.quantity_after, m.reason, m.order_id, m.note, m.created_by, m.created_at
-       from public.kiosk_stock_moves m join public.kiosk_stock_items s on s.id = m.stock_item_id
-      where m.branch_id = $1 and ($2::text is null or m.stock_item_id = $2) order by m.id desc limit 200`, [k.branchId, trim(p.stockItemId) || null])).rows;
-  return { ok: true, moves: rows.map((m) => ({ name: m.name, change: m.change, quantityAfter: m.quantity_after, reason: m.reason,
-    orderId: m.order_id ?? '', note: m.note ?? '', by: m.created_by ?? '', at: fmtDateTime(m.created_at) })) };
+/** stock.dashboard: every store at a glance. */
+export async function stockDashboard(ctx: Ctx) {
+  stockManager(ctx);
+  const stores = (await ctx.db.query<{ branch_id: string; name: string; active: boolean; vendor_name: string; items: number; units: number; cost: string; sell: string; low: number }>(
+    `select s.branch_id, s.name, s.active, v.name as vendor_name,
+            count(l.*) filter (where l.quantity > 0)::int as items, coalesce(sum(l.quantity) filter (where l.quantity > 0), 0)::int as units,
+            coalesce(sum(l.quantity * coalesce(i.unit_cost, 0)) filter (where l.quantity > 0), 0)::text as cost,
+            coalesce(sum(l.quantity * i.sell_price) filter (where l.quantity > 0), 0)::text as sell,
+            count(*) filter (where i.active and coalesce(l.quantity, 0) <= i.low_stock_level and i.low_stock_level > 0)::int as low
+       from public.kiosk_stores s join public.branches b on b.id = s.branch_id join public.vendors v on v.id = b.vendor_id
+       left join public.kiosk_stock_levels l on l.branch_id = s.branch_id left join public.kiosk_stock_items i on i.id = l.stock_item_id
+      group by s.branch_id, s.name, s.active, v.name order by v.name, s.name`)).rows;
+  const dev = (await ctx.db.query<{ branch_id: string; n: number; ready: number }>(
+    `select t.branch_id, count(*)::int as n, count(*) filter (where t.voucher_id is not null and t.status = 'READY_FOR_COLLECTION')::int as ready
+       from public.trade_ins t where t.device_received and t.collected_at is null and t.branch_id in (select branch_id from public.kiosk_stores) group by t.branch_id`)).rows;
+  const sales = (await ctx.db.query<{ branch_id: string; service: string; n: number; total: string; waiting: number }>(
+    `select branch_id, service, count(*) filter (where status in ('COMPLETED','DELIVERED') and coalesce(paid_at, created_at) > now() - interval '30 days')::int as n,
+            coalesce(sum(total) filter (where status in ('COMPLETED','DELIVERED') and coalesce(paid_at, created_at) > now() - interval '30 days'), 0)::text as total,
+            count(*) filter (where status in ('AWAITING_PAYMENT','READY'))::int as waiting
+       from public.kiosk_orders group by branch_id, service`)).rows;
+  const lowItems = (await ctx.db.query<{ name: string; store: string; quantity: number; low_stock_level: number }>(
+    `select i.name, s.name as store, coalesce(l.quantity, 0) as quantity, i.low_stock_level from public.kiosk_stores s
+       cross join public.kiosk_stock_items i left join public.kiosk_stock_levels l on l.branch_id = s.branch_id and l.stock_item_id = i.id
+      where s.active and i.active and i.low_stock_level > 0 and coalesce(l.quantity, 0) <= i.low_stock_level and (i.branch_id is null or i.branch_id = s.branch_id)
+      order by coalesce(l.quantity, 0), i.name limit 30`)).rows;
+  const num = (v: string) => centsToNumber(toCentsOrNull(v) ?? 0);
+  const view = stores.map((s) => {
+    const d = dev.find((x) => x.branch_id === s.branch_id);
+    const sv = (svc: string) => sales.find((x) => x.branch_id === s.branch_id && x.service === svc);
+    return {
+      branchId: s.branch_id, name: s.name, vendor: s.vendor_name, active: s.active, items: s.items, units: s.units, costValue: num(s.cost), sellValue: num(s.sell), low: s.low,
+      devices: d?.n ?? 0, readyToHandOver: d?.ready ?? 0,
+      protection: { sold: sv('SCREEN_PROTECTION')?.n ?? 0, total: num(sv('SCREEN_PROTECTION')?.total ?? '0'), waiting: sv('SCREEN_PROTECTION')?.waiting ?? 0 },
+      repair: { delivered: sv('REPAIR')?.n ?? 0, total: num(sv('REPAIR')?.total ?? '0'), waiting: sv('REPAIR')?.waiting ?? 0 },
+    };
+  });
+  const sum = (f: (x: (typeof view)[number]) => number) => view.reduce((a, x) => a + f(x), 0);
+  return {
+    ok: true, currency: CURRENCY, stores: view,
+    totals: { stores: view.length, units: sum((x) => x.units), costValue: sum((x) => x.costValue), sellValue: sum((x) => x.sellValue), low: sum((x) => x.low),
+      devices: sum((x) => x.devices), readyToHandOver: sum((x) => x.readyToHandOver), sales30: sum((x) => x.protection.total + x.repair.total) },
+    lowItems: lowItems.map((l) => ({ name: l.name, store: l.store, quantity: l.quantity, lowStockLevel: l.low_stock_level })),
+    moves: (await movesOf(ctx, null, null)).moves.slice(0, 15),
+  };
 }

@@ -1,14 +1,19 @@
 /*
- * qm-kiosk-services.js — the kiosk's other services (Kiosk Management System, phase 2, owner request 2026-12-18).
+ * qm-kiosk-services.js — the kiosk's other services (Kiosk Management System; owner requests 2026-12-18/19).
  *
  *   Repair             a manual job card: the customer's problem → the technician's diagnosis, the labour price and
- *                      the spare parts from the kiosk's store at their prices → the customer agrees (the parts leave
- *                      the store) → ready → delivered and paid. Every step prints.
- *   Screen protection  the products of the catalogue, a quantity each, paid now (they leave the store).
- *   Store              one store per kiosk, in three sections: received devices (the trade-ins received here),
- *                      spare parts, protection and packaging. Receive stock; the kiosk admin corrects the count.
- *   Services & prices  configurable: the kiosk admin manages the items of their kiosk; a platform admin manages the
- *                      items for every kiosk or one kiosk (Admin › Kiosk services).
+ *                      the spare parts from the kiosk's store → the customer agrees (the parts leave the store) →
+ *                      ready → the payment slip: the customer pays at the Carrefour POS, the slip comes back stamped,
+ *                      the staff record the POS receipt number and hand the device over.
+ *   Screen protection  1. the product (from this kiosk's store) 2. the customer's device from the trade-in catalogue,
+ *                      or written by hand 3. the IMEI: a plan of 3 replacements within a year at 20 QAR for that IMEI
+ *                      → the payment slip → paid at the Carrefour POS → fitted, the service receipt prints.
+ *   Store              this kiosk's store, read only: received devices, spare parts, protection. Stock is bought,
+ *                      moved, counted and handed over only by the stock manager (qm-stock.js).
+ *   Services & prices  configurable repair templates and extras.
+ *
+ *   Every print is English only, A4, two-sided: the slip or receipt on the front, the terms and policy on the back.
+ *   Slips are not payment receipts: all payment is made at the Carrefour POS.
  */
 (function () {
   'use strict';
@@ -33,9 +38,10 @@
     '.ks-pill.RECEIVED,.ks-pill.DIAGNOSED{background:#FDF4E3;color:#8A5A00}.ks-pill.IN_PROGRESS{background:#E7F1F7;color:#0E5C7A}',
     '.ks-pill.READY{background:#E8F5EE;color:#1E7A47}.ks-pill.DELIVERED,.ks-pill.COMPLETED{background:#E8F5EE;color:#1E7A47}.ks-pill.CANCELLED{background:#FCEAE9;color:#B3261E}',
     '.ks-low{color:#B3261E;font-weight:700}',
+    '.ks-prod{cursor:pointer;border:2px solid var(--line);font:inherit;color:inherit;display:flex;flex-direction:column;gap:4px;padding:14px 16px}.ks-prod b{font-size:15.5px}.ks-prod.on{border-color:#0E7C93;background:#F1FAFC}.ks-prod:disabled{opacity:.55;cursor:not-allowed}',
     '.ks-print{position:fixed;inset:0;z-index:4000;background:rgba(15,19,22,.6);display:flex;flex-direction:column;align-items:center;padding:16px;overflow:auto}',
     '.ks-print .ks-pbar{display:flex;gap:8px;margin-bottom:12px}.ks-print iframe{width:min(820px,100%);height:calc(100vh - 90px);border:0;border-radius:12px;background:#fff}',
-    '.kq-card h3{margin:18px 0 8px}',
+    '.kq-card h3{margin:22px 0 10px}.kq-card h3:first-child{margin-top:0}',
     'textarea.ks-ta{width:100%;min-height:90px;box-sizing:border-box;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px}'
   ].join('\n');
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
@@ -44,32 +50,19 @@
   function money(v) { return QM.money(v || 0) + ' ' + CUR; }
   function ta(value, placeholder) { var t = document.createElement('textarea'); t.className = 'ks-ta'; t.value = value || ''; if (placeholder) t.placeholder = placeholder; return t; }
   function pill(status, label) { return el('span', 'ks-pill ' + status, label || status); }
-  // At a Carrefour kiosk the customer pays at the Carrefour (MAF) POS counter; Qatar Mobile staff take no money
-  // (Repair Acknowledgement, clause 04). The staff record the POS receipt number.
-  function atPartnerPos() { return /carrefour/i.test((Q.ctx() || {}).vendorName || ''); }
+  // All payment is made at the Carrefour POS counter (owner decision 2026-12-19); Qatar Mobile staff take no money.
+  // The staff record the POS receipt number from the stamped slip.
   function payLabel(o) {
     if (o.paymentMethod === 'PARTNER_POS') return 'Paid at the Carrefour POS' + (o.paymentReference ? ' · receipt ' + o.paymentReference : '');
     return o.paymentMethod === 'CARD' ? 'Card' : o.paymentMethod === 'CASH' ? 'Cash' : '';
   }
-  function payLabelAr(o) { return o.paymentMethod === 'PARTNER_POS' ? 'مدفوع عند كاشير كارفور' : o.paymentMethod === 'CARD' ? 'بطاقة' : 'نقداً'; }
   function payFields(host, tag) {
-    var pos = atPartnerPos();
-    var pay = pos ? QM.select([{ value: 'PARTNER_POS', label: 'Paid at the Carrefour POS counter' }], 'PARTNER_POS')
-      : QM.select([{ value: '', label: 'How did the customer pay?' }, { value: 'CASH', label: 'Cash' }, { value: 'CARD', label: 'Card' }], '');
-    pay.setAttribute('data-qm', tag); host.appendChild(QM.field('Payment', pay));
-    var ref = null;
-    if (pos) {
-      ref = QM.input('text', '', 'Carrefour POS receipt number'); ref.setAttribute('data-qm', tag + '-ref');
-      host.appendChild(QM.field('POS receipt number', ref));
-      host.appendChild(el('p', 'soft', 'The customer pays at the Carrefour POS counter. Qatar Mobile staff do not take any money.'));
-    }
+    var ref = QM.input('text', '', 'From the stamped slip'); ref.setAttribute('data-qm', tag + '-ref'); ref.setAttribute('autocomplete', 'off');
+    host.appendChild(QM.field('Carrefour POS receipt number', ref));
+    host.appendChild(el('p', 'soft', 'Check the Carrefour stamp on the slip, then enter the POS receipt number. Qatar Mobile staff do not take any money.'));
     return {
-      check: function () {
-        if (!pay.value) { QM.toast('Choose how the customer paid.', 'danger'); return false; }
-        if (ref && !ref.value.trim()) { QM.toast('Enter the Carrefour POS receipt number.', 'danger'); ref.focus(); return false; }
-        return true;
-      },
-      params: function () { return { paymentMethod: pay.value, paymentReference: ref ? ref.value.trim() : '' }; }
+      check: function () { if (!ref.value.trim()) { QM.toast('Enter the Carrefour POS receipt number.', 'danger'); ref.focus(); return false; } return true; },
+      params: function () { return { paymentMethod: 'PARTNER_POS', paymentReference: ref.value.trim() }; }
     };
   }
   function back(label, go) { return { label: label, go: go }; }
@@ -90,41 +83,89 @@
     if (!text || typeof window.qrcode !== 'function') return '';
     try { var q = window.qrcode(0, 'M'); q.addData(String(text)); q.make(); return q.createSvgTag({ cellSize: 3, margin: 0, scalable: true }); } catch (e) { return ''; }
   }
+  var PROTECTION_POLICY = {
+    title: 'SCREEN PROTECTION PLAN',
+    paragraphs: [
+      'The plan starts on the day the protection is paid for at the Carrefour POS and lasts 12 months.',
+      'It covers 3 replacements of the screen protector at 20 QAR each, for the same device (the IMEI or serial number on this receipt) and the same customer.',
+      'A replacement is fitted at any Qatar Mobile kiosk on showing this receipt or the registered mobile number; the IMEI is checked against the plan.',
+      'The plan is not transferable and has no cash value. It does not cover the device itself, its screen, or damage to the device.',
+      'Unused replacements end when the plan expires. A protection that has been fitted cannot be refunded.'
+    ]
+  };
+  var NOT_PAID_STEPS = ['Take this slip to any Carrefour checkout.', 'Pay the amount shown and have this slip stamped by the cashier.',
+    'Bring the stamped slip back to the Qatar Mobile kiosk to receive the service.'];
+
+  // One A4 sheet, two-sided: the slip / receipt on the front, the terms and policy on the back (owner request 2026-12-19).
+  function slipTitle(o) {
+    var paid = !!o.paymentReference;
+    if (o.service === 'REPAIR') {
+      if (o.status === 'DELIVERED') return 'Repair · service receipt';
+      if (o.status === 'READY') return 'Repair · payment slip';
+      return 'Repair · job card';
+    }
+    return paid ? 'Screen protection · service receipt' : 'Screen protection · payment slip';
+  }
   function printOrderNow(o) {
     var ctx = Q.ctx() || {};
     var qr = orderQr(o.orderId);
     var repair = o.service === 'REPAIR';
-    var title = repair ? (o.status === 'DELIVERED' ? 'Repair invoice · فاتورة صيانة' : 'Repair job card · بطاقة صيانة') : 'Sales receipt · إيصال بيع';
+    var paid = !!o.paymentReference;
+    var payable = !paid && o.status !== 'CANCELLED' && (!repair || o.status === 'READY');
+    var place = [ctx.vendorName, ctx.branchName].filter(Boolean).join(' · ');
     var rows = (o.lines || []).map(function (l) {
-      return '<tr><td>' + esc(l.name) + (l.kind === 'PART' ? ' <small>(part)</small>' : '') + (l.warrantyDays ? '<br><small>Warranty ' + esc(l.warrantyDays) + ' days</small>' : '') +
+      return '<tr><td>' + esc(l.name) + (l.kind === 'PART' ? ' <span class="tag">part</span>' : l.kind === 'LABOUR' ? ' <span class="tag">labour</span>' : '') +
+        (l.warrantyDays ? '<div class="sub">Warranty ' + esc(l.warrantyDays) + ' days</div>' : '') +
         '</td><td class="n">' + esc(l.quantity) + '</td><td class="n">' + esc(QM.money(l.unitPrice)) + '</td><td class="n">' + esc(QM.money(l.lineTotal)) + '</td></tr>';
     }).join('');
-    var kv = function (k, v) { return v ? '<tr><th>' + esc(k) + '</th><td>' + esc(v) + '</td></tr>' : ''; };
-    var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' +
-      'body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1F2024;margin:28px;font-size:14px}h1{font-size:20px;margin:0 0 4px;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif}' +
-      '.top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #16BCDC;padding-bottom:12px;margin-bottom:16px}' +
-      '.brand{font-weight:800;font-size:18px;color:#0E7C93}.ref{font-family:monospace;font-size:15px;text-align:end}' +
-      'table{width:100%;border-collapse:collapse;margin:8px 0 14px}th,td{padding:6px 4px;border-bottom:1px solid #E2E8F0;text-align:start;vertical-align:top}' +
-      '.kv th{width:32%;color:#56606B;font-weight:600}.lines th{background:#1F2024;color:#fff}.n{text-align:end;white-space:nowrap}' +
-      '.tot td{font-weight:800;font-size:16px;border-bottom:0}.box{border:1px solid #E2E8F0;border-radius:8px;padding:10px;margin:8px 0;white-space:pre-wrap}' +
-      '.qr{display:flex;align-items:center;gap:12px;margin-top:18px}.qr svg{width:28mm;height:28mm}.qr small{font-family:monospace}' +
-      '.sig{display:flex;gap:40px;margin-top:40px}.sig div{flex:1;border-top:1px solid #999;padding-top:6px;color:#56606B}small{color:#56606B}' +
-      '</style></head><body><div class="top"><div><div class="brand">Qatar Mobile · قطر موبايل</div><div>' + esc([ctx.vendorName, ctx.branchName].filter(Boolean).join(' – ')) +
-      '</div></div><div class="ref"><h1>' + esc(title) + '</h1>' + esc(o.orderId) + '<br>' + esc(o.createdAt) + '</div></div>' +
-      '<table class="kv">' + kv('Customer · العميل', o.customerName) + kv('Mobile · الجوال', o.customerPhone) + kv('Device · الجهاز', o.device) + kv('IMEI / Serial', o.imei) +
-      kv('Status · الحالة', o.statusLabel) + kv('Received by · استلمه', o.staffName) + kv('Diagnosed by · شخّصه', o.diagnosedBy) + '</table>' +
-      (o.complaint ? '<b>Customer\u2019s problem · مشكلة العميل</b><div class="box">' + esc(o.complaint) + '</div>' : '') +
-      (o.diagnosis ? '<b>Diagnosis · التشخيص</b><div class="box">' + esc(o.diagnosis) + '</div>' : '') +
-      (rows ? '<table class="lines"><thead><tr><th>Item · البند</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Total</th></tr></thead><tbody>' + rows +
-        '</tbody><tfoot><tr class="tot"><td colspan="3">Total · الإجمالي</td><td class="n">' + esc(QM.money(o.total)) + ' ' + esc(o.currency || CUR) + '</td></tr></tfoot></table>' : '') +
-      (o.paymentMethod ? '<p>Paid · مدفوع: <b>' + esc(payLabel(o) + ' · ' + payLabelAr(o)) + '</b> ' + esc(o.paidAt) + '</p>' : '') +
-      (repair && !o.paymentMethod ? '<p><small>The final price is confirmed when the customer agrees to the diagnosis. Keep this card to collect the device.</small></p>' : '') +
-      '<div class="sig"><div>Customer signature · توقيع العميل</div><div>Staff · الموظف</div></div>' +
-      (qr ? '<div class="qr" data-qm="order-qr">' + qr + '<div>Reference · المرجع<br><small>' + esc(o.orderId) + '</small></div></div>' : '') +
-      // The Repair & Trade-in Acknowledgement – Carrefour on one page of small print after every job card, invoice and receipt (owner request 2026-12-19).
-      (atPartnerPos() && window.QM_ACK ? '<div data-qm="order-terms" style="break-before:page;page-break-before:always;padding-top:4px">' +
-        QM_ACK.compact({ reference: o.orderId, date: String(o.createdAt || '').slice(0, 10), name: o.customerName, phone: o.customerPhone, device: o.device, imei: o.imei,
-          tradeIn: false, staff: o.staffName || '' }) + '</div>' : '') + '<style>@page{size:A4;margin:12mm}</style></body></html>';
+    var kv = function (k, v) { return v ? '<div class="kv"><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>' : ''; };
+    var notice = o.status === 'CANCELLED' ? '<div class="note void"><b>CANCELLED</b> ' + esc(o.statusNote || '') + '</div>'
+      : paid ? '<div class="note ok"><b>Paid at the Carrefour POS</b> · POS receipt no. <b>' + esc(o.paymentReference) + '</b>' + (o.paidAt ? ' · ' + esc(o.paidAt) : '') +
+        '<div class="sub">This is a service record, not a payment receipt. The payment receipt is issued by Carrefour.</div></div>'
+      : payable ? '<div class="note pay"><div class="nt">NOT A PAYMENT RECEIPT</div><ol>' + NOT_PAID_STEPS.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol></div>'
+      : '<div class="note"><b>Not a payment receipt.</b> The price is confirmed when the customer agrees to the diagnosis. Keep this card to collect the device; payment is made at the Carrefour POS when the repair is ready.</div>';
+    var plan = !repair ? '<div class="plan"><b>' + (o.replacement ? 'Replacement under the screen protection plan' : 'Includes the screen protection plan') + '</b>' +
+      '<div class="sub">' + (o.replacement ? 'One of the 3 replacements of the plan for IMEI ' : '3 replacements within 12 months at 20 QAR each for IMEI ') + esc(o.imei || '—') +
+      (o.planId ? ' · plan ' + esc(o.planId) : '') + '. See the policy overleaf.</div></div>' : '';
+    var stamp = payable || paid ? '<div class="stamp"><span>Carrefour POS stamp</span></div>' : '';
+    var css = '@page{size:A4;margin:12mm}*{box-sizing:border-box}html,body{margin:0}' +
+      'body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1F2024;font-size:12.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      '.sheet{max-width:186mm;margin:0 auto}' +
+      '.top{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:10px;border-bottom:3px solid #16BCDC}' +
+      '.brand{font-size:22px;font-weight:800;letter-spacing:-.01em;color:#0B1F2A}.brand i{font-style:normal;color:#16BCDC}.where{color:#56606B;font-size:12px;margin-top:2px}' +
+      '.doc{text-align:right}.doc h1{margin:0;font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:#0E5C7A}.doc .ref{font:600 14px ui-monospace,Menlo,Consolas,monospace;margin-top:3px}.doc .d{color:#56606B;font-size:11.5px}' +
+      '.note{margin:14px 0;border-radius:10px;padding:10px 14px;background:#F4F7F9;border:1px solid #DCE3E8}.note .sub{color:#56606B;font-size:11.5px;margin-top:2px}' +
+      '.note.pay{background:#FFF8E6;border:1.5px solid #E0A100}.note.pay .nt{font-weight:800;letter-spacing:.08em;color:#8A5A00;font-size:13px}.note.pay ol{margin:6px 0 0;padding-left:20px}' +
+      '.note.ok{background:#EAF7F0;border-color:#9AD3B2}.note.void{background:#FCEAE9;border-color:#F0B4AF;color:#8C1D18}' +
+      '.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;margin:12px 0}.kv{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dotted #CBD5E1;padding:4px 0}.kv span{color:#56606B}.kv b{font-weight:600;text-align:right}' +
+      'h3{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#56606B;margin:14px 0 4px}.box{border:1px solid #DCE3E8;border-radius:8px;padding:8px 10px;white-space:pre-wrap}' +
+      'table{width:100%;border-collapse:collapse;margin:10px 0 0}th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;text-align:left;color:#fff;background:#0B1F2A;padding:7px 8px}' +
+      'td{padding:8px;border-bottom:1px solid #E2E8F0;vertical-align:top}.n{text-align:right;white-space:nowrap}.sub{color:#56606B;font-size:11px}.tag{font-size:10px;color:#0E5C7A;background:#E7F4F8;border-radius:4px;padding:0 4px}' +
+      '.tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;padding:10px 12px;background:#0B1F2A;color:#fff;border-radius:8px}.tot b{font-size:20px}' +
+      '.plan{margin-top:12px;border-left:4px solid #16BCDC;background:#F1FAFC;padding:8px 12px;border-radius:0 8px 8px 0}' +
+      '.foot{display:grid;grid-template-columns:' + (stamp ? '1fr 1fr 1.1fr' : '1fr 1fr') + ';gap:18px;margin-top:28px;align-items:end}.sig{border-top:1px solid #9AA5B1;padding-top:5px;color:#56606B;font-size:11px}' +
+      '.stamp{border:1.5px dashed #9AA5B1;border-radius:10px;height:34mm;display:flex;align-items:flex-end;justify-content:center;padding:6px;color:#9AA5B1;font-size:11px;letter-spacing:.06em;text-transform:uppercase}' +
+      '.qr{display:flex;align-items:center;gap:12px;margin-top:20px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
+      '.back{break-before:page;page-break-before:always}';
+    var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body><div class="sheet">' +
+      '<div class="top"><div><div class="brand">Qatar <i>Mobile</i></div><div class="where">' + esc(place ? 'Kiosk · ' + place : 'Kiosk') + '</div></div>' +
+      '<div class="doc"><h1>' + esc(slipTitle(o)) + '</h1><div class="ref">' + esc(o.orderId) + '</div><div class="d">' + esc(o.createdAt) + '</div></div></div>' +
+      notice +
+      '<div class="grid">' + kv('Customer', o.customerName) + kv('Mobile', o.customerPhone) + kv('Device', o.device) + kv('IMEI / serial', o.imei) +
+      kv('Status', o.statusLabel) + kv('Staff', o.staffName) + (repair ? kv('Diagnosed by', o.diagnosedBy) : '') + (paid ? kv('Paid', o.paidAt) : '') + '</div>' +
+      (o.complaint ? '<h3>Customer\u2019s problem</h3><div class="box">' + esc(o.complaint) + '</div>' : '') +
+      (o.diagnosis ? '<h3>Diagnosis</h3><div class="box">' + esc(o.diagnosis) + '</div>' : '') +
+      (rows ? '<table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<div class="tot"><span>' + (payable ? 'Amount to pay at the Carrefour POS' : paid ? 'Total paid at the Carrefour POS' : 'Estimated total') + '</span><b>' +
+        esc(QM.money(o.total)) + ' ' + esc(o.currency || CUR) + '</b></div>' : '') +
+      plan +
+      '<div class="foot"><div class="sig">Customer signature<br>' + esc(o.customerName || '') + '</div><div class="sig">Qatar Mobile staff<br>' + esc(o.staffName || '') + '</div>' + stamp + '</div>' +
+      (qr ? '<div class="qr" data-qm="order-qr">' + qr + '<div>Reference<b>' + esc(o.orderId) + '</b>Scan at the kiosk to open this ' + (repair ? 'job' : 'order') + '.</div></div>' : '') +
+      '</div>' +
+      // The back: terms, conditions and policy on one page of small print.
+      (window.QM_ACK ? '<div class="back sheet" data-qm="order-terms">' + QM_ACK.compact({ title: 'Qatar Mobile · Terms, Conditions & Policy',
+        reference: o.orderId, date: String(o.createdAt || '').slice(0, 10), name: o.customerName, phone: o.customerPhone, device: o.device, imei: o.imei,
+        tradeIn: false, staff: o.staffName || '', extra: repair ? [] : [PROTECTION_POLICY] }) + '</div>' : '') + '</body></html>';
     showPrint(html, 'kiosk-print-order');
   }
   function showPrint(html, tag, extra) {
@@ -222,14 +263,18 @@
     var card = el('div', 'kq-card');
     var head = el('div'); head.appendChild(pill(o.status, o.statusLabel)); head.style.marginBottom = '10px'; card.appendChild(head);
     card.appendChild(Q.kv([['Customer', o.customerName], ['Mobile', o.customerPhone], ['Device', o.device], ['IMEI / serial', o.imei],
-      ['Received by', o.staffName], ['Opened', o.createdAt], ['Diagnosed by', o.diagnosedBy], ['Paid', o.paymentMethod ? payLabel(o) + ' · ' + o.paidAt : '']]));
+      ['Received by', o.staffName], ['Opened', o.createdAt], ['Diagnosed by', o.diagnosedBy], ['Paid', o.paymentMethod ? payLabel(o) + ' · ' + o.paidAt : ''],
+      ['Protection plan', !repair && o.status === 'COMPLETED' ? (o.replacement ? 'Replacement · plan ' : 'Plan ') + (o.planId || '') : '']]));
+    if (o.status === 'AWAITING_PAYMENT' || (repair && o.status === 'READY'))
+      card.appendChild(el('div', 'notice warn', 'Waiting for payment: the customer pays ' + money(o.total) + ' at the Carrefour POS and brings the stamped slip back.'));
     if (o.complaint) { card.appendChild(el('h3', null, 'The customer\u2019s problem')); card.appendChild(el('p', null, o.complaint)); }
     if (o.diagnosis) { card.appendChild(el('h3', null, 'Diagnosis')); card.appendChild(el('p', null, o.diagnosis)); }
     if (o.lines && o.lines.length) card.appendChild(linesTable(o));
     if (o.statusNote) card.appendChild(el('p', 'soft', 'Note: ' + o.statusNote));
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
     var a = el('div', 'kq-actions');
-    var pr = QM.button(repair ? 'Print job card' : 'Print receipt', function () { printOrder(o); }, 'secondary'); pr.setAttribute('data-qm', 'order-print');
+    var prLabel = o.paymentReference ? 'Print receipt' : (o.status === 'READY' || o.status === 'AWAITING_PAYMENT') ? 'Print payment slip' : 'Print job card';
+    var pr = QM.button(prLabel, function () { printOrder(o); }, 'secondary'); pr.setAttribute('data-qm', 'order-print');
 
     function step(status, extra) {
       var p = { orderId: o.orderId, status: status, idempotencyKey: Q.key() };
@@ -250,11 +295,21 @@
       var rd = QM.button('Repair done · ready for collection', function () { step('READY'); }); rd.setAttribute('data-qm', 'repair-ready'); a.appendChild(rd);
     }
     if (o.status === 'READY') {
-      var dl = QM.button('Hand over · take payment', function () { deliver(o, step); }); dl.setAttribute('data-qm', 'repair-deliver'); a.appendChild(dl);
+      var dl = QM.button('Paid at Carrefour · hand over', function () { deliver(o, step); }); dl.setAttribute('data-qm', 'repair-deliver'); a.appendChild(dl);
+    }
+    if (o.status === 'AWAITING_PAYMENT') {
+      var pd = QM.button('Paid at Carrefour · fit the protection', function () {
+        var body = el('div'); body.appendChild(el('p', null, 'Amount: ' + money(o.total) + '.'));
+        var pay = payFields(body, 'protection-pay');
+        QM.modal({ title: 'Confirm the payment · ' + o.orderId, body: body, confirmLabel: 'Confirm', collect: function () { return pay.check() ? pay.params() : false; } })
+          .then(function (x) { if (x) step('COMPLETED', x).then(function (n) { if (n) printOrder(n); }); });
+      });
+      pd.setAttribute('data-qm', 'protection-paid'); a.appendChild(pd);
     }
     a.appendChild(pr);
-    if ((o.next || []).indexOf('CANCELLED') > -1 && (repair || Q.isAdmin())) {
-      a.appendChild(QM.button(repair ? (o.status === 'DIAGNOSED' ? 'Customer declines' : 'Cancel') : 'Refund (cancel sale)', function () {
+    var cancellable = (o.next || []).indexOf('CANCELLED') > -1 && (repair || o.status === 'AWAITING_PAYMENT' || Q.isAdmin());
+    if (cancellable) {
+      a.appendChild(QM.button(repair ? (o.status === 'DIAGNOSED' ? 'Customer declines' : 'Cancel') : o.status === 'AWAITING_PAYMENT' ? 'Cancel (not paid)' : 'Refund (cancel sale)', function () {
         var why = QM.input('text', '', 'Reason');
         QM.modal({ title: 'Cancel ' + o.orderId + '?', body: QM.field('Reason', why), confirmLabel: 'Cancel order', collect: function () {
           if (!why.value.trim()) { QM.toast('Give the reason.', 'danger'); return false; } return { note: why.value.trim() };
@@ -267,15 +322,10 @@
 
   function deliver(o, step) {
     var body = el('div');
-    body.appendChild(el('p', null, 'Total to pay: ' + money(o.total) + '.'));
+    body.appendChild(el('p', null, 'Amount on the slip: ' + money(o.total) + '.'));
     var pay = payFields(body, 'repair-pay');
-    var price = QM.input('number', '', 'Only if the final price is different'); var why = QM.input('text', '', 'Reason');
-    body.appendChild(QM.field('Final price (optional)', price)); body.appendChild(QM.field('Reason for a different price', why));
-    QM.modal({ title: 'Hand over ' + o.orderId, body: body, confirmLabel: 'Delivered and paid', collect: function () {
-      if (!pay.check()) return false;
-      var x = pay.params();
-      if (price.value.trim()) { x.finalPrice = price.value.trim(); x.note = why.value.trim(); }
-      return x;
+    QM.modal({ title: 'Hand over ' + o.orderId, body: body, confirmLabel: 'Paid · hand over the device', collect: function () {
+      return pay.check() ? pay.params() : false;
     } }).then(function (x) { if (x) step('DELIVERED', x).then(function (n) { if (n) printOrder(n); }); });
   }
 
@@ -336,7 +386,7 @@
 
   /* ================================================================ Screen protection */
   function protection() {
-    var m = Q.screen('Screen protection', 'Sell and fit protection products. Paid at the counter.', back('Home', Q.home));
+    var m = Q.screen('Screen protection', 'Products from this kiosk\u2019s store. The customer pays at the Carrefour POS.', back('Home', Q.home));
     var bar = el('div', 'kq-actions'); bar.style.marginTop = '0';
     var nb = QM.button('New sale', function () { Q.customerStep(newSale, 'Screen protection'); }); nb.setAttribute('data-qm', 'protection-new');
     bar.appendChild(nb); m.appendChild(bar);
@@ -344,78 +394,152 @@
     listOrders(card, 'SCREEN_PROTECTION');
   }
 
+  var catalog = null;
+  function loadCatalog() {
+    if (catalog) return Promise.resolve(catalog);
+    return QM.call('public.catalogTree', {}).then(function (r) { if (r && r.ok) catalog = r; return catalog || { brands: [], products: [] }; });
+  }
+
+  // 1. the product  2. the customer's device (catalogue, or by hand)  3. the IMEI → the plan  → the payment slip.
   function newSale(c) {
-    var m = Q.screen('New sale · ' + c.name, c.phone, back('Screen protection', protection));
+    var m = Q.screen('Screen protection · ' + c.name, c.phone, back('Screen protection', protection));
     var card = el('div', 'kq-card'); m.appendChild(card);
-    var list = el('div', 'ks-grid'); card.appendChild(list);
-    var device = QM.input('text', '', 'The customer\u2019s device (optional)');
-    card.appendChild(QM.field('Device', device));
+    var st = { stockItemId: '', productId: '', device: '', manual: false, plan: null, replacement: false, items: [] };
+
+    card.appendChild(el('h3', null, '1 · The product'));
+    var prodBox = el('div', 'ks-grid'); card.appendChild(prodBox);
+
+    card.appendChild(el('h3', null, '2 · The customer\u2019s device'));
+    var devBox = el('div'); card.appendChild(devBox);
+    var brandSel = QM.select([{ value: '', label: 'Loading the catalogue…' }], ''); brandSel.setAttribute('data-qm', 'protection-brand');
+    var search = QM.input('search', '', 'Search the model'); search.setAttribute('data-qm', 'protection-model-search');
+    var modelSel = QM.select([{ value: '', label: 'Choose the brand first' }], ''); modelSel.setAttribute('data-qm', 'protection-model');
+    var row = el('div', 'kq-row'); row.appendChild(QM.field('Brand', brandSel)); row.appendChild(QM.field('Model', modelSel)); devBox.appendChild(row);
+    devBox.appendChild(QM.field('Find a model', search));
+    var manualIn = QM.input('text', '', 'e.g. Nothing Phone (2)'); manualIn.setAttribute('data-qm', 'protection-device');
+    var manualField = QM.field('Device (written by hand)', manualIn); manualField.style.display = 'none'; devBox.appendChild(manualField);
+    var mbtn = QM.button('Not in the list? Write it by hand', function () {
+      st.manual = !st.manual; manualField.style.display = st.manual ? '' : 'none'; row.style.display = st.manual ? 'none' : '';
+      search.parentNode.style.display = st.manual ? 'none' : ''; mbtn.textContent = st.manual ? 'Choose from the catalogue' : 'Not in the list? Write it by hand';
+      if (st.manual) manualIn.focus();
+    }, 'secondary small');
+    mbtn.setAttribute('data-qm', 'protection-manual'); devBox.appendChild(mbtn);
+
+    card.appendChild(el('h3', null, '3 · IMEI'));
+    var imei = QM.input('text', '', '15 digits (dial *#06#) or the serial number'); imei.setAttribute('data-qm', 'protection-imei'); imei.setAttribute('inputmode', 'numeric');
+    card.appendChild(QM.field('IMEI or serial number', imei, 'The plan gives this device 3 replacements within 12 months at 20 QAR each.'));
+    var planBox = el('div'); card.appendChild(planBox);
     var total = el('div', 'ks-total'); card.appendChild(total);
-    var pay = payFields(card, 'protection-pay');
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
-    var qty = {}; var items = [];
+
+    function item() { return st.items.filter(function (i) { return i.stockItemId === st.stockItemId; })[0]; }
     function recalc() {
-      var t = 0; items.forEach(function (i) { t += i.price * (Number(qty[i.itemId]) || 0); });
-      total.textContent = 'Total: ' + money(t);
+      var it = item();
+      if (!it) { total.textContent = ''; return; }
+      var price = st.replacement && st.plan ? st.plan.price : it.sellPrice;
+      total.textContent = 'To pay at the Carrefour POS: ' + money(price) + (st.replacement ? ' (replacement under the plan)' : '');
     }
-    QM.call('kiosk.serviceItems', { service: 'SCREEN_PROTECTION' }).then(function (res) {
-      items = (res && res.ok && res.items) || [];
-      if (!items.length) list.appendChild(el('p', 'soft', 'No protection products are set up yet. The kiosk admin adds them in Services & prices.'));
-      items.forEach(function (i) {
-        var b = el('div', 'kq-card'); b.style.margin = '0';
-        b.appendChild(el('b', null, i.name)); if (i.nameAr) b.appendChild(el('div', 'soft', i.nameAr));
-        b.appendChild(el('div', null, money(i.price) + (i.warrantyDays ? ' · warranty ' + i.warrantyDays + ' days' : '')));
-        var q = QM.input('number', '0'); q.min = 0; q.setAttribute('data-qm', 'protection-qty');
-        q.oninput = function () { qty[i.itemId] = q.value; recalc(); };
-        b.appendChild(QM.field('Quantity', q));
-        list.appendChild(b);
+    function drawPlan() {
+      QM.clear(planBox);
+      if (!st.plan) { st.replacement = false; recalc(); return; }
+      var p = st.plan;
+      var box = el('div', 'notice ok'); box.setAttribute('data-qm', 'protection-plan');
+      box.appendChild(el('b', null, 'Protection plan found for this IMEI'));
+      box.appendChild(el('div', null, p.used + ' of ' + p.allowed + ' replacements used · valid until ' + p.expires + (p.device ? ' · ' + p.device : '')));
+      var lab = el('label'); lab.style.display = 'flex'; lab.style.gap = '8px'; lab.style.marginTop = '8px'; lab.style.alignItems = 'center';
+      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = st.replacement; cb.setAttribute('data-qm', 'protection-replacement');
+      cb.onchange = function () { st.replacement = cb.checked; recalc(); };
+      lab.appendChild(cb); lab.appendChild(el('span', null, 'Apply the plan: replacement at ' + money(p.price) + ' instead of the full price'));
+      box.appendChild(lab); planBox.appendChild(box); recalc();
+    }
+    // The discount appears only when the IMEI matches the customer's plan.
+    var timer = null;
+    imei.oninput = function () {
+      clearTimeout(timer); st.plan = null; drawPlan();
+      var v = imei.value.trim(); if (v.length < 6) return;
+      timer = setTimeout(function () {
+        QM.call('kiosk.protectionQuote', { customerId: c.customerId, imei: v }).then(function (r) {
+          if (r && r.ok && imei.value.trim() === v) { st.plan = r.plan; drawPlan(); }
+        });
+      }, 350);
+    };
+
+    QM.call('kiosk.protectionQuote', { customerId: c.customerId }).then(function (res) {
+      if (!QM.report(res)) return;
+      st.items = res.items || [];
+      if (!st.items.length) { prodBox.appendChild(el('p', 'soft', 'No protection products in this kiosk\u2019s store. The stock manager adds them.')); return; }
+      st.items.forEach(function (i) {
+        var b = el('button', 'kq-card ks-prod'); b.type = 'button'; b.style.margin = '0'; b.style.textAlign = 'start'; b.setAttribute('data-qm', 'protection-product');
+        b.appendChild(el('b', null, i.name));
+        b.appendChild(el('div', null, money(i.sellPrice)));
+        b.appendChild(el('div', i.quantity > 0 ? 'soft' : 'ks-low', i.quantity > 0 ? i.quantity + ' in store' : 'Out of stock'));
+        if (i.quantity < 1) b.disabled = true;
+        b.onclick = function () {
+          st.stockItemId = i.stockItemId;
+          Array.prototype.forEach.call(prodBox.children, function (x) { x.classList.toggle('on', x === b); });
+          recalc();
+        };
+        prodBox.appendChild(b);
       });
-      recalc();
     });
+    loadCatalog().then(function (cat) {
+      var brands = (cat.brands || []).filter(function (b) { return (cat.products || []).some(function (p) { return p.brandId === b.brandId; }); });
+      QM.clear(brandSel);
+      brandSel.appendChild(new Option('Choose the brand', ''));
+      brands.forEach(function (b) { brandSel.appendChild(new Option(b.name, b.brandId)); });
+      function models() {
+        var q = search.value.trim().toLowerCase();
+        var list = (cat.products || []).filter(function (p) {
+          return (!brandSel.value || p.brandId === brandSel.value) && (!q || (p.model + ' ' + (p.keywords || '')).toLowerCase().indexOf(q) > -1);
+        });
+        QM.clear(modelSel);
+        modelSel.appendChild(new Option(list.length ? 'Choose the model' : (brandSel.value || q ? 'No model found' : 'Choose the brand first'), ''));
+        var bn = {}; (cat.brands || []).forEach(function (b) { bn[b.brandId] = b.name; });
+        list.slice(0, 300).forEach(function (p) { modelSel.appendChild(new Option((brandSel.value ? '' : bn[p.brandId] + ' ') + p.model, p.productId)); });
+        if (list.length === 1) modelSel.value = list[0].productId;
+      }
+      brandSel.onchange = models; search.oninput = models; models();
+    });
+
     var a = el('div', 'kq-actions');
-    var go = QM.button('Complete sale', function () {
-      var lines = items.filter(function (i) { return Number(qty[i.itemId]) > 0; }).map(function (i) { return { itemId: i.itemId, quantity: Number(qty[i.itemId]) }; });
-      if (!pay.check()) return;
+    var go = QM.button('Print the payment slip', function () {
+      if (!st.stockItemId) { Q.message(msg, 'Choose the protection product.'); return; }
+      var device = st.manual ? manualIn.value.trim() : '';
+      if (!st.manual && !modelSel.value) { Q.message(msg, 'Choose the customer\u2019s device, or write it by hand.'); return; }
+      if (st.manual && device.length < 2) { Q.message(msg, 'Write the customer\u2019s device.'); manualIn.focus(); return; }
+      if (!imei.value.trim()) { Q.message(msg, 'Enter the IMEI of the customer\u2019s device (dial *#06#).'); imei.focus(); return; }
       go.disabled = true;
-      QM.call('kiosk.createOrder', Object.assign({ service: 'SCREEN_PROTECTION', customerId: c.customerId, device: device.value, lines: lines,
-        idempotencyKey: Q.key() }, pay.params())).then(function (res) {
+      QM.call('kiosk.createOrder', { service: 'SCREEN_PROTECTION', customerId: c.customerId, stockItemId: st.stockItemId,
+        productId: st.manual ? '' : modelSel.value, device: device, imei: imei.value.trim(), replacement: !!(st.replacement && st.plan),
+        idempotencyKey: Q.key() }).then(function (res) {
         go.disabled = false;
-        if (!res || !res.ok) { Q.message(msg, (res && res.message) || 'The sale could not be completed.'); return; }
+        if (!res || !res.ok) { Q.message(msg, (res && res.message) || 'The order could not be opened.'); return; }
         QM.toast(res.message, 'ok'); renderOrder(res.order); printOrder(res.order);
       });
     });
     go.setAttribute('data-qm', 'protection-complete'); a.appendChild(go); card.appendChild(a);
   }
 
-  /* ================================================================ Store */
-  var SECTIONS = [['RECEIVED_DEVICES', 'Received devices'], ['SPARE_PARTS', 'Spare parts'], ['PROTECTION', 'Protection and packaging']];
+  /* ================================================================ Store (read only) */
+  // The kiosk sees its store; only the stock manager buys, moves, counts and hands over (owner decision 2026-12-19).
   function store(section) {
     section = section || 'RECEIVED_DEVICES';
-    var m = Q.screen('Store', 'This kiosk\u2019s store.', back('Home', Q.home));
-    var tabs = el('div', 'ks-tabs');
-    SECTIONS.forEach(function (s) {
-      var b = QM.button(s[1], function () { store(s[0]); }, 'secondary' + (s[0] === section ? ' on' : ''));
-      b.setAttribute('data-qm', 'store-' + s[0].toLowerCase()); tabs.appendChild(b);
-    });
-    m.appendChild(tabs);
+    var m = Q.screen('Store', 'This kiosk\u2019s store. Stock is managed by the stock manager; the kiosk sells from it.', back('Home', Q.home));
+    var tabs = el('div', 'ks-tabs'); m.appendChild(tabs);
     var card = el('div', 'kq-card'); m.appendChild(card);
     card.appendChild(QM.loadingBlock());
     QM.call('kiosk.stock', { section: section }).then(function (res) {
       QM.clear(card);
       if (!QM.report(res)) return;
+      var secs = [['RECEIVED_DEVICES', 'Received devices']].concat((res.sections || []).map(function (x) { return [x.sectionId, x.name]; }));
+      tabs.style.gridTemplateColumns = 'repeat(' + Math.min(secs.length, 4) + ',minmax(0,1fr))';
+      secs.forEach(function (x) {
+        var b = QM.button(x[1], function () { store(x[0]); }, 'secondary' + (x[0] === section ? ' on' : ''));
+        b.setAttribute('data-qm', 'store-' + x[0].toLowerCase()); tabs.appendChild(b);
+      });
       var sc = el('div', 'kq-scroll');
       if (section === 'RECEIVED_DEVICES') {
-        if (!res.devices.length) {
-          card.appendChild(el('p', 'soft', 'No devices in the store. Devices handed over to Qatar Mobile are listed under Handovers.'));
-          var eb = QM.button('Handovers', handoverList, 'secondary'); eb.setAttribute('data-qm', 'store-handovers'); card.appendChild(eb);
-          return;
-        }
-        var dbar = el('div', 'kq-actions'); dbar.style.margin = '0 0 12px';
-        var ho = QM.button('Hand over to Qatar Mobile', handover); ho.setAttribute('data-qm', 'store-handover'); dbar.appendChild(ho);
-        var dc = QM.button('Stock count (barcode)', function () { deviceCount(res.devices); }, 'secondary'); dc.setAttribute('data-qm', 'store-count');
-        dbar.appendChild(dc);
-        var hl = QM.button('Handovers', handoverList, 'secondary'); hl.setAttribute('data-qm', 'store-handovers'); dbar.appendChild(hl);
-        card.appendChild(dbar);
+        if (!res.devices.length) { card.appendChild(el('p', 'soft', 'No devices in the store. Devices handed over to Qatar Mobile leave the store.')); return; }
         card.appendChild(sc);
         sc.appendChild(QM.table([
           { key: 'tradeInId', label: 'Trade-in' }, { key: 'receivedAt', label: 'Received' }, { key: 'device', label: 'Device' },
@@ -424,244 +548,16 @@
         return;
       }
       var bar = el('div', 'kq-actions'); bar.style.margin = '0 0 12px';
-      if (res.canManage) {
-        var add = QM.button('New item', function () { editStock(null, section, 'kiosk.saveStockItem', function () { store(section); }); }, 'secondary');
-        add.setAttribute('data-qm', 'store-new'); bar.appendChild(add);
-      }
-      bar.appendChild(QM.button('Movements', function () { moves(section); }, 'secondary'));
-      var cnt = QM.button('Stock count (barcode)', function () { stockCount(section, res.items, res.canManage); }, 'secondary'); cnt.setAttribute('data-qm', 'store-count');
-      bar.appendChild(cnt);
+      var mv = QM.button('Movements', function () { moves(section); }, 'secondary'); mv.setAttribute('data-qm', 'store-moves'); bar.appendChild(mv);
       card.appendChild(bar);
-      if (!res.items.length) { card.appendChild(el('p', 'soft', 'Nothing in this section yet.' + (res.canManage ? ' Add the first item.' : ''))); return; }
+      if (!res.items.length) { card.appendChild(el('p', 'soft', 'Nothing in this section yet.')); return; }
       card.appendChild(sc);
       sc.appendChild(QM.table([
-        { key: 'name', label: 'Item' }, { key: 'sku', label: 'SKU' },
+        { key: 'name', label: 'Item' }, { key: 'brand', label: 'Brand', render: function (i) { return [i.brand, i.model].filter(Boolean).join(' · ') || '—'; } },
+        { key: 'sku', label: 'Barcode' },
         { key: 'quantity', label: 'In store', render: function (i) { return el('span', i.low ? 'ks-low' : null, String(i.quantity) + (i.low ? ' · low' : '')); } },
-        { key: 'sellPrice', label: 'Price', render: function (i) { return money(i.sellPrice); } },
-        { key: 'x', label: '', render: function (i) {
-          var d = el('div', 'kq-actions'); d.style.margin = '0';
-          var rc = QM.button('Receive', function () { move(i, 'RECEIVED', section); }, 'secondary small'); rc.setAttribute('data-qm', 'store-receive'); d.appendChild(rc);
-          if (res.canManage) {
-            d.appendChild(QM.button('Correct', function () { move(i, 'ADJUSTMENT', section); }, 'secondary small'));
-            if (i.scope === 'KIOSK') d.appendChild(QM.button('Edit', function () { editStock(i, section, 'kiosk.saveStockItem', function () { store(section); }); }, 'secondary small'));
-          }
-          return d;
-        } }
+        { key: 'sellPrice', label: 'Price', render: function (i) { return money(i.sellPrice); } }
       ], res.items));
-    });
-  }
-
-  /* ---------- handover to Qatar Mobile (owner request 2026-12-18) ----------
-     The staff choose the devices, enter the name of Qatar Mobile's storekeeper and confirm: the devices
-     leave the kiosk store and the handover receipt prints for the storekeeper to sign. */
-  function handover() {
-    var m = Q.screen('Hand over to Qatar Mobile', 'Devices that leave this kiosk with Qatar Mobile\u2019s storekeeper.', back('Store', function () { store('RECEIVED_DEVICES'); }));
-    var card = el('div', 'kq-card'); m.appendChild(card);
-    card.appendChild(QM.loadingBlock());
-    QM.call('kiosk.handovers', {}).then(function (res) {
-      QM.clear(card);
-      if (!QM.report(res)) return;
-      if (!res.devices.length) { card.appendChild(el('p', 'soft', 'No device is ready to hand over. A device is ready once its trade-in is completed and paid out.')); return; }
-      var picked = {}; res.devices.forEach(function (d) { picked[d.tradeInId] = true; });
-      var status = el('p', 'soft');
-      var sc = el('div', 'kq-scroll');
-      function total() {
-        var n = 0, v = 0; res.devices.forEach(function (d) { if (picked[d.tradeInId]) { n++; v += d.value; } });
-        status.textContent = n + ' of ' + res.devices.length + ' devices · ' + money(v); return n;
-      }
-      sc.appendChild(QM.table([
-        { key: 'x', label: '', render: function (d) {
-          var c = document.createElement('input'); c.type = 'checkbox'; c.checked = true; c.setAttribute('data-qm', 'handover-pick');
-          c.onchange = function () { picked[d.tradeInId] = c.checked; total(); }; return c; } },
-        { key: 'tradeInId', label: 'Trade-in' }, { key: 'device', label: 'Device' }, { key: 'imei', label: 'IMEI' },
-        { key: 'value', label: 'Value', render: function (d) { return money(d.value); } }
-      ], res.devices));
-      card.appendChild(sc); card.appendChild(status); total();
-      var who = QM.input('text', '', 'Full name'); who.setAttribute('data-qm', 'handover-storekeeper');
-      var note = QM.input('text', '', 'Optional'); note.setAttribute('data-qm', 'handover-note');
-      card.appendChild(QM.field('Qatar Mobile storekeeper', who)); card.appendChild(QM.field('Note', note));
-      var a = el('div', 'kq-actions');
-      var go = QM.button('Confirm the handover', function () {
-        var ids = res.devices.filter(function (d) { return picked[d.tradeInId]; }).map(function (d) { return d.tradeInId; });
-        if (!ids.length) { QM.toast('Choose the devices to hand over.', 'danger'); return; }
-        if (who.value.trim().length < 2) { QM.toast('Enter the storekeeper\u2019s name.', 'danger'); who.focus(); return; }
-        QM.modal({ title: 'Confirm the handover', body: el('p', null, ids.length + ' device' + (ids.length === 1 ? '' : 's') + ' leave this kiosk with ' + who.value.trim() +
-          ' (Qatar Mobile). They are removed from the kiosk store.'), confirmLabel: 'Confirm' }).then(function (ok) {
-          if (!ok) return;
-          QM.call('kiosk.handover', { tradeInIds: ids, storekeeper: who.value.trim(), note: note.value.trim() }).then(function (r) {
-            if (!QM.report(r)) return;
-            store('RECEIVED_DEVICES'); printHandover(r.handover);
-          });
-        });
-      });
-      go.setAttribute('data-qm', 'handover-confirm'); a.appendChild(go); card.appendChild(a);
-    });
-  }
-
-  function handoverList() {
-    var m = Q.screen('Handovers to Qatar Mobile', null, back('Store', function () { store('RECEIVED_DEVICES'); }));
-    var card = el('div', 'kq-card'); m.appendChild(card);
-    QM.call('kiosk.handovers', {}).then(function (res) {
-      if (!QM.report(res)) return;
-      if (!res.handovers.length) { card.appendChild(el('p', 'soft', 'No handovers yet.')); return; }
-      var sc = el('div', 'kq-scroll'); card.appendChild(sc);
-      sc.appendChild(QM.table([
-        { key: 'handoverId', label: 'Reference' }, { key: 'at', label: 'Date' }, { key: 'devices', label: 'Devices' },
-        { key: 'storekeeper', label: 'Storekeeper' }, { key: 'value', label: 'Value', render: function (h) { return money(h.value); } },
-        { key: 'x', label: '', render: function (h) {
-          var b = QM.button('Receipt', function () { QM.call('kiosk.handoverDoc', { handoverId: h.handoverId }).then(function (r) { if (QM.report(r)) printHandover(r.handover); }); }, 'secondary small');
-          b.setAttribute('data-qm', 'handover-reprint'); return b; } }
-      ], res.handovers));
-    });
-  }
-
-  function printHandover(h) {
-    if (typeof window.qrcode !== 'function' && !printHandover.loading) {
-      printHandover.loading = true;
-      var sc = document.createElement('script'); sc.src = '/vendor/qrcode-generator-1.4.4.min.js';
-      sc.onload = sc.onerror = function () { printHandover.loading = false; printHandover(h); };
-      document.head.appendChild(sc); return;
-    }
-    var qr = orderQr(h.handoverId);
-    var rows = (h.lines || []).map(function (l, i) {
-      return '<tr><td class="n">' + (i + 1) + '</td><td>' + esc(l.tradeInId) + '</td><td>' + esc(l.device) + '</td><td class="mono">' + esc(l.imei) + '</td><td>' + esc(l.grade) +
-        '</td><td class="n">' + esc(QM.money(l.value)) + '</td></tr>';
-    }).join('');
-    var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(h.handoverId) + '</title><style>' +
-      'body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1F2024;margin:28px;font-size:13px}h1{font-size:19px;margin:0 0 4px;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif}' +
-      '.top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #16BCDC;padding-bottom:12px;margin-bottom:14px}' +
-      '.brand{font-weight:800;font-size:18px;color:#0E7C93}.ref{text-align:end;font-family:monospace;font-size:14px}' +
-      'table{width:100%;border-collapse:collapse;margin:8px 0 14px}th,td{padding:6px 4px;border-bottom:1px solid #E2E8F0;text-align:start;vertical-align:top}' +
-      '.kv th{width:34%;color:#56606B;font-weight:600}.lines th{background:#1F2024;color:#fff}.n{text-align:end;white-space:nowrap}.mono{font-family:monospace}' +
-      '.tot td{font-weight:800;font-size:15px;border-bottom:0}.box{border:1px solid #E2E8F0;border-radius:8px;padding:10px;margin:10px 0}' +
-      '.sig{display:flex;gap:40px;margin-top:46px}.sig div{flex:1;border-top:1px solid #999;padding-top:6px;color:#56606B}' +
-      '.qr{display:flex;align-items:center;gap:12px;margin-top:20px}.qr svg{width:28mm;height:28mm}.qr small{font-family:monospace}' +
-      '</style></head><body><div class="top"><div><div class="brand">Qatar Mobile · قطر موبايل</div><div>' + esc([h.vendorName, h.branchName].filter(Boolean).join(' – ')) +
-      '</div></div><div class="ref"><h1>Stock handover receipt · إيصال تسليم مخزون</h1>' + esc(h.handoverId) + '<br>' + esc(h.at) + '</div></div>' +
-      '<table class="kv"><tr><th>From · من</th><td>' + esc([h.vendorName, h.branchName].filter(Boolean).join(' – ')) + ' kiosk</td></tr>' +
-      '<tr><th>Handed over by · سلّمه</th><td>' + esc(h.handedOverBy) + '</td></tr><tr><th>Received by · استلمه</th><td>' + esc(h.storekeeper) + ' (Qatar Mobile storekeeper · أمين مخزن قطر موبايل)</td></tr>' +
-      '<tr><th>Devices · عدد الأجهزة</th><td>' + esc((h.lines || []).length) + '</td></tr></table>' +
-      '<table class="lines"><thead><tr><th class="n">#</th><th>Trade-in</th><th>Device · الجهاز</th><th>IMEI</th><th>Grade</th><th class="n">Value</th></tr></thead><tbody>' + rows +
-      '</tbody><tfoot><tr class="tot"><td colspan="5">Total · الإجمالي</td><td class="n">' + esc(QM.money(h.total)) + ' ' + esc(h.currency || CUR) + '</td></tr></tfoot></table>' +
-      '<div class="box">Qatar Mobile\u2019s storekeeper has received the devices listed above in the condition recorded at inspection.<div dir="rtl" lang="ar">استلم أمين مخزن قطر موبايل الأجهزة المذكورة أعلاه بالحالة المسجلة عند الفحص.</div></div>' +
-      '<div class="sig"><div>Kiosk staff · موظف الكشك<br>' + esc(h.handedOverBy) + '</div><div>Qatar Mobile storekeeper · أمين المخزن<br>' + esc(h.storekeeper) + '</div></div>' +
-      (qr ? '<div class="qr" data-qm="handover-qr">' + qr + '<div>Reference · المرجع<br><small>' + esc(h.handoverId) + '</small></div></div>' : '') + '</body></html>';
-    showPrint(html, 'kiosk-print-handover');
-  }
-
-  /* ---------- barcode stock count (owner request 2026-12-18) ----------
-     A USB / Bluetooth scanner types the code and Enter into the scan box; on a phone or tablet the camera
-     button reads it. Each scan adds one to that item. */
-  function scanBox(onCode) {
-    var row = el('div', 'kq-actions'); row.style.margin = '0 0 12px';
-    var inp = QM.input('text', '', 'Scan or type the barcode, then Enter'); inp.setAttribute('data-qm', 'count-scan'); inp.setAttribute('autocomplete', 'off');
-    inp.style.flex = '1'; inp.style.minWidth = '220px';
-    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); var v = inp.value.trim(); inp.value = ''; if (v) onCode(v); } });
-    row.appendChild(inp);
-    var add = QM.button('Add', function () { var v = inp.value.trim(); inp.value = ''; if (v) onCode(v); inp.focus(); }, 'secondary'); add.setAttribute('data-qm', 'count-add'); row.appendChild(add);
-    if (window.QMImei && window.QMImei.scan) {
-      // The camera stays open scan after scan until Cancel (owner request 2026-12-18).
-      var cam = function () {
-        window.QMImei.scan({ raw: true }).then(function (v) { if (v && v[0]) onCode(v[0]); setTimeout(cam, 700); },
-          function (e) { if (e && e.code !== 'CANCELLED') QM.toast(e.message, 'danger'); });
-      };
-      var cb = QM.button('Scan with camera', cam); cb.setAttribute('data-qm', 'count-camera'); row.insertBefore(cb, row.firstChild);
-    }
-    setTimeout(function () { try { inp.focus(); } catch (e) { /* not on screen */ } }, 50);
-    return row;
-  }
-  function beep(ok) {
-    try { var a = new (window.AudioContext || window.webkitAudioContext)(); var o = a.createOscillator(); o.frequency.value = ok ? 880 : 220; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.12); } catch (e) { /* no sound */ }
-  }
-
-  function stockCount(section, items, canManage) {
-    var m = Q.screen('Stock count', 'Scan every item in this section. Items not scanned count as 0.', back('Store', function () { store(section); }));
-    var counted = {}; var unknown = [];
-    var card = el('div', 'kq-card'); m.appendChild(card);
-    var status = el('p', 'soft');
-    card.appendChild(scanBox(function (code) {
-      var c = code.toLowerCase();
-      var it = items.filter(function (i) { return i.sku && i.sku.toLowerCase() === c; })[0];
-      if (!it) { unknown.push(code); beep(false); QM.toast('Unknown barcode: ' + code, 'danger'); draw(); return; }
-      counted[it.stockItemId] = (counted[it.stockItemId] || 0) + 1; beep(true); draw();
-    }));
-    card.appendChild(status);
-    var sc = el('div', 'kq-scroll'); card.appendChild(sc);
-    var acts = el('div', 'kq-actions'); card.appendChild(acts);
-    function setQty(i) {
-      var q = QM.input('number', String(counted[i.stockItemId] || 0)); q.setAttribute('data-qm', 'count-qty');
-      QM.modal({ title: i.name, body: QM.field('Counted', q), confirmLabel: 'Save', collect: function () { var n = Number(q.value); if (!Number.isInteger(n) || n < 0) { QM.toast('A whole number, 0 or more.', 'danger'); return false; } return n; } })
-        .then(function (n) { if (n === false || n === null || n === undefined) return; counted[i.stockItemId] = n; draw(); });
-    }
-    function draw() {
-      QM.clear(sc);
-      var rows = items.map(function (i) { var n = counted[i.stockItemId] || 0; return { i: i, n: n, d: n - i.quantity }; });
-      var diff = rows.filter(function (r) { return r.d !== 0; }).length;
-      status.textContent = Object.keys(counted).length + ' of ' + items.length + ' items scanned · ' + diff + ' difference' + (diff === 1 ? '' : 's') +
-        (unknown.length ? ' · ' + unknown.length + ' unknown barcode' + (unknown.length === 1 ? '' : 's') : '');
-      sc.appendChild(QM.table([
-        { key: 'name', label: 'Item', render: function (r) { return r.i.name; } }, { key: 'sku', label: 'Barcode', render: function (r) { return r.i.sku || '—'; } },
-        { key: 'q', label: 'In store', render: function (r) { return String(r.i.quantity); } },
-        { key: 'n', label: 'Counted', render: function (r) { var b = QM.button(String(r.n), function () { setQty(r.i); }, 'secondary small'); b.setAttribute('data-qm', 'count-edit'); return b; } },
-        { key: 'd', label: 'Difference', render: function (r) { return el('span', r.d ? 'ks-low' : null, r.d > 0 ? '+' + r.d : String(r.d)); } }
-      ], rows));
-    }
-    draw();
-    if (canManage) {
-      var ap = QM.button('Apply the count', function () {
-        var counts = items.map(function (i) { return { stockItemId: i.stockItemId, counted: counted[i.stockItemId] || 0 }; });
-        QM.call('kiosk.stockCount', { section: section, counts: counts, apply: false }).then(function (pre) {
-          if (!QM.report(pre)) return;
-          if (!pre.differences) { QM.toast('The count matches the store. Nothing to correct.', 'ok'); return; }
-          var note = QM.input('text', '', 'Note (optional)');
-          var body = el('div'); body.appendChild(el('p', null, pre.differences + ' item' + (pre.differences === 1 ? '' : 's') + ' will be corrected to the counted quantity.')); body.appendChild(QM.field('Note', note));
-          QM.modal({ title: 'Apply the stock count', body: body, confirmLabel: 'Apply', collect: function () { return { note: note.value.trim() }; } }).then(function (x) {
-            if (!x) return;
-            QM.call('kiosk.stockCount', { section: section, counts: counts, apply: true, note: x.note }).then(function (r) { if (QM.report(r)) store(section); });
-          });
-        });
-      });
-      ap.setAttribute('data-qm', 'count-apply'); acts.appendChild(ap);
-    } else acts.appendChild(el('p', 'soft', 'The kiosk admin applies the count.'));
-  }
-
-  // Received devices: scan each device's IMEI (or the trade-in reference) to confirm it is on the shelf.
-  function deviceCount(devices) {
-    var m = Q.screen('Stock count · received devices', 'Scan the IMEI of every device on the shelf.', back('Store', function () { store('RECEIVED_DEVICES'); }));
-    var seen = {}; var unknown = [];
-    var card = el('div', 'kq-card'); m.appendChild(card);
-    var status = el('p', 'soft');
-    card.appendChild(scanBox(function (code) {
-      var c = code.replace(/\s/g, '').toLowerCase();
-      var d = devices.filter(function (x) { return (x.imei && x.imei.toLowerCase() === c) || x.tradeInId.toLowerCase() === c; })[0];
-      if (!d) { unknown.push(code); beep(false); QM.toast('Not a device of this store: ' + code, 'danger'); draw(); return; }
-      seen[d.tradeInId] = true; beep(true); draw();
-    }));
-    card.appendChild(status);
-    var sc = el('div', 'kq-scroll'); card.appendChild(sc);
-    function draw() {
-      QM.clear(sc);
-      var found = devices.filter(function (d) { return seen[d.tradeInId]; }).length;
-      status.textContent = found + ' of ' + devices.length + ' devices found · ' + (devices.length - found) + ' missing' + (unknown.length ? ' · ' + unknown.length + ' unknown' : '');
-      sc.appendChild(QM.table([
-        { key: 'tradeInId', label: 'Trade-in' }, { key: 'device', label: 'Device' }, { key: 'imei', label: 'IMEI' },
-        { key: 's', label: 'Count', render: function (d) { return el('span', seen[d.tradeInId] ? null : 'ks-low', seen[d.tradeInId] ? '✓ Found' : 'Missing'); } }
-      ], devices));
-    }
-    draw();
-  }
-
-  function move(i, reason, section) {
-    var body = el('div');
-    var q = QM.input('number', '', reason === 'RECEIVED' ? 'How many arrived' : 'e.g. -2 or 3'); q.setAttribute('data-qm', 'store-qty');
-    var note = QM.input('text', '', reason === 'RECEIVED' ? 'Supplier / delivery note (optional)' : 'Reason');
-    body.appendChild(el('p', null, i.name + ': ' + i.quantity + ' in the store.'));
-    body.appendChild(QM.field(reason === 'RECEIVED' ? 'Quantity received' : 'Change (+ or −)', q)); body.appendChild(QM.field('Note', note));
-    QM.modal({ title: reason === 'RECEIVED' ? 'Receive stock' : 'Correct the count', body: body, confirmLabel: 'Save', collect: function () {
-      if (!q.value.trim()) { QM.toast('Enter the quantity.', 'danger'); return false; } return { quantity: Number(q.value), note: note.value.trim() };
-    } }).then(function (x) {
-      if (!x) return;
-      QM.call('kiosk.moveStock', { stockItemId: i.stockItemId, quantity: x.quantity, reason: reason, note: x.note }).then(function (r) { if (QM.report(r)) store(section); });
     });
   }
 
@@ -674,40 +570,12 @@
       var sc = el('div', 'kq-scroll'); card.appendChild(sc);
       sc.appendChild(QM.table([
         { key: 'at', label: 'When' }, { key: 'name', label: 'Item' }, { key: 'change', label: 'Change', render: function (x) { return (x.change > 0 ? '+' : '') + x.change; } },
-        { key: 'quantityAfter', label: 'After' }, { key: 'reason', label: 'Why' }, { key: 'orderId', label: 'Order' }, { key: 'note', label: 'Note' }, { key: 'by', label: 'By' }
+        { key: 'quantityAfter', label: 'After' }, { key: 'reason', label: 'Why' }, { key: 'ref', label: 'Reference' }, { key: 'note', label: 'Note' }, { key: 'by', label: 'By' }
       ], res.moves));
     });
   }
 
   /* ================================================================ Services & prices (configurable) */
-  function editStock(i, section, action, done, branches) {
-    var body = el('div');
-    var name = QM.input('text', i ? i.name : '', 'Name'); name.setAttribute('data-qm', 'stock-name');
-    var sku = QM.input('text', i ? i.sku : '', 'Optional');
-    var sell = QM.input('number', i ? String(i.sellPrice) : '', 'Selling price'); sell.setAttribute('data-qm', 'stock-price');
-    var cost = QM.input('number', i && i.unitCost !== null ? String(i.unitCost) : '', 'Optional');
-    var low = QM.input('number', i ? String(i.lowStockLevel) : '0');
-    var sec = QM.select([{ value: 'SPARE_PARTS', label: 'Spare parts' }, { value: 'PROTECTION', label: 'Protection and packaging' }], i ? i.section : section || 'SPARE_PARTS');
-    if (!i) body.appendChild(QM.field('Section', sec));
-    body.appendChild(QM.field('Name', name)); body.appendChild(QM.field('Barcode / SKU', sku));
-    body.appendChild(QM.field('Selling price (' + CUR + ')', sell)); body.appendChild(QM.field('Cost (' + CUR + ')', cost));
-    body.appendChild(QM.field('Warn when stock is at or below', low));
-    var scope = null;
-    if (branches) {
-      scope = QM.select([{ value: '', label: 'Every kiosk' }].concat(branches.map(function (b) { return { value: b.branchId, label: b.name }; })), i ? i.branchId : '');
-      body.appendChild(QM.field('Applies to', scope));
-    }
-    var active = QM.select([{ value: 'true', label: 'Active' }, { value: 'false', label: 'Not used any more' }], i && !i.active ? 'false' : 'true');
-    if (i) body.appendChild(QM.field('Status', active));
-    QM.modal({ title: i ? 'Edit store item' : 'New store item', body: body, confirmLabel: 'Save', collect: function () {
-      if (name.value.trim().length < 2) { QM.toast('Give the item a name.', 'danger'); return false; }
-      var x = { name: name.value.trim(), sku: sku.value.trim(), sellPrice: sell.value.trim() || '0', unitCost: cost.value.trim(), lowStockLevel: low.value.trim() || '0', active: active.value === 'true' };
-      if (i) x.stockItemId = i.stockItemId; else x.section = sec.value;
-      if (scope) x.branchId = scope.value;
-      return x;
-    } }).then(function (x) { if (x) QM.call(action, x).then(function (r) { if (QM.report(r)) done(); }); });
-  }
-
   function editItem(i, action, done, stockItems, branches) {
     var body = el('div');
     var svc = QM.select([{ value: 'SCREEN_PROTECTION', label: 'Screen protection product' }, { value: 'REPAIR', label: 'Repair (labour template)' }], i ? i.service : 'SCREEN_PROTECTION');
@@ -767,7 +635,7 @@
     });
   }
 
-  window.QMKioskServices = { repairs: repairs, protection: protection, store: store, catalogue: catalogue, printOrder: printOrder, showPrint: showPrint };
+  window.QMKioskServices = { repairs: repairs, protection: protection, store: store, catalogue: catalogue, printOrder: printOrder, showPrint: showPrint, qr: orderQr, esc: esc };
 
   /* ================================================================ platform admin: Admin › Kiosk services */
   if (typeof window.buildFrame === 'function') {
@@ -791,24 +659,16 @@
     var bar = el('div', 'kq-actions'); wrap.appendChild(bar);
     var h1 = el('h3', null, 'Services & prices'); wrap.appendChild(h1);
     var t1 = el('div'); wrap.appendChild(t1);
-    var h2 = el('h3', null, 'Store items'); wrap.appendChild(h2);
-    var t2 = el('div'); wrap.appendChild(t2);
+    wrap.appendChild(el('p', 'soft', 'Store items, purchases, transfers, counts and handovers are in Stock.'));
     function load() {
-      QM.clear(t1); QM.clear(t2); QM.clear(bar);
+      QM.clear(t1); QM.clear(bar);
       Promise.all([QM.call('admin.kioskServiceItems', {}), QM.call('admin.kioskStockItems', {})]).then(function (rs) {
         if (!QM.report(rs[0]) || !QM.report(rs[1])) return;
         var branches = rs[0].branches || []; var stockItems = rs[1].items || [];
         bar.appendChild(QM.button('New service item', function () { editItem(null, 'admin.saveKioskServiceItem', load, stockItems, branches); }));
-        bar.appendChild(QM.button('New store item', function () { editStock(null, 'SPARE_PARTS', 'admin.saveKioskStockItem', load, branches); }, 'secondary'));
         t1.appendChild(rs[0].items.length ? itemsTable(rs[0].items, function (i) {
           return QM.button('Edit', function () { editItem(i, 'admin.saveKioskServiceItem', load, stockItems, branches); }, 'secondary small');
         }) : el('p', 'soft', 'No items yet.'));
-        t2.appendChild(stockItems.length ? QM.table([
-          { key: 'section', label: 'Section', render: function (i) { return i.sectionLabel; } }, { key: 'name', label: 'Item' }, { key: 'sku', label: 'SKU' },
-          { key: 'sellPrice', label: 'Price', render: function (i) { return money(i.sellPrice); } },
-          { key: 'quantity', label: 'In all stores' }, { key: 'scope', label: 'Applies to', render: function (i) { return i.scope === 'ALL' ? 'Every kiosk' : i.branchName; } },
-          { key: 'x', label: '', render: function (i) { return QM.button('Edit', function () { editStock(i, i.section, 'admin.saveKioskStockItem', load, branches); }, 'secondary small'); } }
-        ], stockItems) : el('p', 'soft', 'No store items yet.'));
       });
     }
     load();

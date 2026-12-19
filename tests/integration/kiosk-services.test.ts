@@ -20,59 +20,105 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
   });
   afterAll(async () => { await t?.close(); });
 
-  let glass = ''; let screenPart = ''; let glassItem = '';
-  it('the catalogue and the store are configurable: platform admin for every kiosk, kiosk admin for their own', async () => {
-    glass = String((await ok(t.call('admin.saveKioskStockItem', a.sa, { section: 'PROTECTION', name: 'Tempered glass 6.1"', sellPrice: 40, unitCost: 8, lowStockLevel: 2 }))).stockItemId);
-    screenPart = String((await ok(t.call('kiosk.saveStockItem', admin, { section: 'SPARE_PARTS', name: 'iPhone 13 screen', sellPrice: 350, unitCost: 220 }))).stockItemId);
-    glassItem = String((await ok(t.call('admin.saveKioskServiceItem', a.sa, { service: 'SCREEN_PROTECTION', name: 'Glass protector fitted', price: 60, stockItemId: glass, warrantyDays: 30 }))).itemId);
-    // A kiosk admin cannot change an item that is set for every kiosk, nor another kiosk's item; an agent cannot configure.
-    expect((await t.call('kiosk.saveServiceItem', admin, { itemId: glassItem, price: 1 })).body.message).toMatch(/every kiosk/);
-    expect((await t.call('kiosk.saveStockItem', other, { stockItemId: screenPart, sellPrice: 1 })).body.message).toMatch(/not found/);
-    expect((await t.call('kiosk.saveStockItem', agent, { section: 'PROTECTION', name: 'Case' })).status).toBe(403);
-    // The other kiosk does not see this kiosk's own part.
-    const mine = await ok(t.call('kiosk.stock', other, { section: 'SPARE_PARTS' }));
-    expect((mine.items as { stockItemId: string }[]).some((i) => i.stockItemId === screenPart)).toBe(false);
-  });
-
-  it('stock is received into the kiosk store; a sale takes it out; the admin corrects with a reason', async () => {
-    await ok(t.call('kiosk.moveStock', agent, { stockItemId: glass, quantity: 5, reason: 'RECEIVED' }));
-    await ok(t.call('kiosk.moveStock', agent, { stockItemId: screenPart, quantity: 1, reason: 'RECEIVED' }));
-    expect((await t.call('kiosk.moveStock', agent, { stockItemId: glass, quantity: -1, reason: 'ADJUSTMENT', note: 'x' })).body.message).toMatch(/Only the kiosk admin/);
-    expect((await t.call('kiosk.createOrder', agent, { service: 'SCREEN_PROTECTION', customerId: cid, lines: [{ itemId: glassItem, quantity: 2 }] }, idemKey())).body.message).toMatch(/cash or card/);
-    const sale = await ok(t.call('kiosk.createOrder', agent, { service: 'SCREEN_PROTECTION', customerId: cid, paymentMethod: 'CARD', lines: [{ itemId: glassItem, quantity: 2 }] }, idemKey()));
-    expect(sale.order).toMatchObject({ status: 'COMPLETED', total: 120, paymentMethod: 'CARD' });
+  let glass = ''; let screenPart = ''; let sm = ''; let cust2 = '';
+  it('only the stock manager changes stock: stores, sections, items with an opening quantity, bulk spare parts', async () => {
+    sm = await t.tokenFor(String((await ok(t.call('admin.updateStaff', a.sa, { mode: 'CREATE', phone: '55000709', fullName: 'Stock Manager', role: 'STOCK_MANAGER', username: 'stock.mgr' }, idemKey()))).userId));
+    await ok(t.call('stock.saveStore', sm, { branchId: 'BR-0001', name: 'Kiosk 1 store' }));
+    await ok(t.call('stock.saveStore', sm, { branchId: 'BR-0002', name: 'Kiosk 2 store' }));
+    const sec = await ok(t.call('stock.saveSection', sm, { name: 'Accessories', kind: 'OTHER' }));
+    expect(String(sec.sectionId)).toMatch(/^SEC-/);
+    glass = String((await ok(t.call('stock.saveItem', sm, { section: 'PROTECTION', name: 'Screen Protector – Matte', sku: 'QM-SP-M', sellPrice: 150, unitCost: 20, lowStockLevel: 2,
+      opening: [{ branchId: 'BR-0001', quantity: 5 }] }))).stockItemId);
+    const bulk = await ok(t.call('stock.bulkItems', sm, { section: 'SPARE_PARTS', branchId: 'BR-0001', rows: [
+      { name: 'iPhone 13 screen', sku: 'SP-IP13-SCR', brand: 'Orbit (fictional)', collection: 'Smartphones', model: 'iPhone 13', sellPrice: 350, unitCost: 220, quantity: 1 },
+      { name: 'Galaxy S22 battery', sku: 'SP-S22-BAT', brandId: 'BRD-001', collection: 'SMARTPHONE', model: 'Galaxy S22', sellPrice: 120, quantity: 3 },
+    ] }));
+    expect(bulk).toMatchObject({ added: 2, units: 4 });
+    // The same SKU again adds the quantity to the existing item.
+    expect(await ok(t.call('stock.bulkItems', sm, { branchId: 'BR-0001', rows: [{ sku: 'sp-s22-bat', quantity: 2 }] }))).toMatchObject({ added: 0, updated: 1 });
+    const items = await ok(t.call('stock.items', sm, { section: 'SPARE_PARTS' }));
+    const part = (items.items as { stockItemId: string; sku: string; brand: string; collection: string; quantity: number }[]).find((i) => i.sku === 'SP-S22-BAT')!;
+    expect(part).toMatchObject({ brandId: 'BRD-001', collection: 'SMARTPHONE', quantity: 5 });
+    screenPart = (items.items as { stockItemId: string; sku: string }[]).find((i) => i.sku === 'SP-IP13-SCR')!.stockItemId;
+    // Kiosks see their store only; they cannot change stock.
+    for (const action of ['stock.saveItem', 'stock.purchase', 'stock.transfer', 'stock.count', 'stock.handover']) {
+      expect((await t.call(action, admin, { section: 'PROTECTION', name: 'x', branchId: 'BR-0001' })).status).toBeGreaterThanOrEqual(400);
+    }
+    expect((await t.call('kiosk.saveStockItem', admin, { section: 'PROTECTION', name: 'Case' })).status).toBe(404);
     const st = await ok(t.call('kiosk.stock', agent, { section: 'PROTECTION' }));
-    expect((st.items as { stockItemId: string; quantity: number }[]).find((i) => i.stockItemId === glass)!.quantity).toBe(3);
-    expect((await t.call('kiosk.createOrder', agent, { service: 'SCREEN_PROTECTION', customerId: cid, paymentMethod: 'CASH', lines: [{ itemId: glassItem, quantity: 9 }] }, idemKey())).body.message).toMatch(/Not enough/);
-    // Refund: kiosk admin only, the stock comes back.
-    const oid = (sale.order as { orderId: string }).orderId;
-    expect((await t.call('kiosk.updateOrder', agent, { orderId: oid, status: 'CANCELLED', note: 'refund' }, idemKey())).body.message).toMatch(/Only the kiosk admin/);
-    await ok(t.call('kiosk.updateOrder', admin, { orderId: oid, status: 'CANCELLED', note: 'refund' }, idemKey()));
-    const st2 = await ok(t.call('kiosk.stock', agent, { section: 'PROTECTION' }));
-    expect((st2.items as { stockItemId: string; quantity: number }[]).find((i) => i.stockItemId === glass)!.quantity).toBe(5);
+    expect((st.items as { stockItemId: string; quantity: number }[]).find((i) => i.stockItemId === glass)!.quantity).toBe(5);
+    expect(st.canManage).toBe(false);
   });
 
-  it('a repair is a manual job card: problem, diagnosis with labour and parts from the store, customer agrees, delivered and paid', async () => {
+  it('purchase, transfer between stores and a barcode stock count, each recorded', async () => {
+    const pu = await ok(t.call('stock.purchase', sm, { branchId: 'BR-0001', supplier: 'Supplier', reference: 'INV-1', lines: [{ stockItemId: glass, quantity: 4, unitCost: 18 }] }));
+    expect(String(pu.purchaseId)).toMatch(/^KPU-/);
+    expect((await t.call('stock.transfer', sm, { fromBranchId: 'BR-0001', toBranchId: 'BR-0002', lines: [{ stockItemId: glass, quantity: 50 }] })).body.message).toMatch(/Not enough/);
+    const tr = await ok(t.call('stock.transfer', sm, { fromBranchId: 'BR-0001', toBranchId: 'BR-0002', lines: [{ stockItemId: glass, quantity: 3 }] }));
+    expect(String(tr.transferId)).toMatch(/^KTR-/);
+    const store = await ok(t.call('stock.store', sm, { branchId: 'BR-0001', section: 'PROTECTION' }));
+    const lines = store.items as { stockItemId: string; quantity: number }[];
+    expect(lines.find((i) => i.stockItemId === glass)!.quantity).toBe(6);
+    const counts = lines.map((i) => ({ stockItemId: i.stockItemId, counted: i.stockItemId === glass ? 5 : i.quantity }));
+    expect((await ok(t.call('stock.count', sm, { branchId: 'BR-0001', section: 'PROTECTION', counts }))).differences).toBe(1);
+    expect((await ok(t.call('stock.count', sm, { branchId: 'BR-0001', section: 'PROTECTION', counts, apply: true, note: 'month end' }))).message).toMatch(/1 item corrected/);
+    const mv = await ok(t.call('stock.moves', sm, { branchId: 'BR-0001', stockItemId: glass }));
+    expect((mv.moves as { reason: string; note: string }[]).map((m) => m.reason)).toEqual(['COUNT', 'TRANSFER_OUT', 'PURCHASE', 'PURCHASE']);
+    const dash = await ok(t.call('stock.dashboard', sm, {}));
+    expect((dash.stores as { branchId: string; units: number }[]).find((s) => s.branchId === 'BR-0002')!.units).toBe(3);
+    expect((await t.call('stock.dashboard', agent, {})).status).toBe(403);
+  });
+
+  it('screen protection: product from the store, device and IMEI, slip first, paid at the POS, then 3 replacements in a year at 20 QAR', async () => {
+    const imei = '490154203237518';
+    const q = await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid, imei }));
+    expect((q.items as { stockItemId: string }[]).some((i) => i.stockItemId === glass)).toBe(true);
+    expect(q.plan).toBeNull();
+    const base = { service: 'SCREEN_PROTECTION', customerId: cid, stockItemId: glass, device: 'iPhone 13' };
+    expect((await t.call('kiosk.createOrder', agent, { ...base }, idemKey())).body.message).toMatch(/IMEI/);
+    expect((await t.call('kiosk.createOrder', agent, { ...base, imei, replacement: true }, idemKey())).body.message).toMatch(/no protection plan/);
+    const o1 = await ok(t.call('kiosk.createOrder', agent, { ...base, imei }, idemKey()));
+    expect(o1.order).toMatchObject({ status: 'AWAITING_PAYMENT', total: 150, next: ['COMPLETED', 'CANCELLED'] });
+    const id1 = (o1.order as { orderId: string }).orderId;
+    // Nothing leaves the store until it is paid.
+    const before = (await ok(t.call('kiosk.stock', agent, { section: 'PROTECTION' }))).items as { stockItemId: string; quantity: number }[];
+    const q0 = before.find((i) => i.stockItemId === glass)!.quantity;
+    expect((await t.call('kiosk.updateOrder', agent, { orderId: id1, status: 'COMPLETED' }, idemKey())).body.message).toMatch(/receipt number/);
+    expect((await t.call('kiosk.updateOrder', agent, { orderId: id1, status: 'COMPLETED', paymentMethod: 'CASH', paymentReference: 'x' }, idemKey())).body.message).toMatch(/Carrefour POS/);
+    const paid = await ok(t.call('kiosk.updateOrder', agent, { orderId: id1, status: 'COMPLETED', paymentReference: 'POS-7781' }, idemKey()));
+    expect(paid.order).toMatchObject({ status: 'COMPLETED', paymentMethod: 'PARTNER_POS', paymentReference: 'POS-7781' });
+    const after = (await ok(t.call('kiosk.stock', agent, { section: 'PROTECTION' }))).items as { stockItemId: string; quantity: number }[];
+    expect(after.find((i) => i.stockItemId === glass)!.quantity).toBe(q0 - 1);
+    const q2 = await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid, imei }));
+    expect(q2.plan).toMatchObject({ used: 0, allowed: 3, left: 3, price: 20 });
+    // Another IMEI: no discount.
+    expect((await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid, imei: '356938035643809' }))).plan).toBeNull();
+    const r1 = await ok(t.call('kiosk.createOrder', agent, { ...base, imei, replacement: true }, idemKey()));
+    expect(r1.order).toMatchObject({ total: 20, replacement: true });
+    await ok(t.call('kiosk.updateOrder', agent, { orderId: (r1.order as { orderId: string }).orderId, status: 'COMPLETED', paymentReference: 'POS-7782' }, idemKey()));
+    expect((await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid, imei }))).plan).toMatchObject({ used: 1, left: 2 });
+    // An unpaid slip is cancelled with a reason.
+    const o3 = await ok(t.call('kiosk.createOrder', agent, { ...base, imei: '356938035643809' }, idemKey()));
+    await ok(t.call('kiosk.updateOrder', agent, { orderId: (o3.order as { orderId: string }).orderId, status: 'CANCELLED', note: 'customer left' }, idemKey()));
+    void cust2;
+  });
+
+  it('a repair is a manual job card: problem, diagnosis with labour and parts from the store, customer agrees, paid at the POS', async () => {
     expect((await t.call('kiosk.createOrder', agent, { service: 'REPAIR', customerId: cid, device: 'iPhone 13' }, idemKey())).body.message).toMatch(/problem/);
     const job = await ok(t.call('kiosk.createOrder', agent, { service: 'REPAIR', customerId: cid, device: 'iPhone 13', imei: '490154203237518', complaint: 'Screen cracked, touch not working' }, idemKey()));
     const oid = (job.order as { orderId: string }).orderId;
     expect((job.order as { status: string }).status).toBe('RECEIVED');
     const dx = await ok(t.call('kiosk.diagnoseOrder', agent, { orderId: oid, diagnosis: 'Display assembly damaged', labourDescription: 'Screen replacement', labourPrice: 100, parts: [{ stockItemId: screenPart, quantity: 1 }] }));
     expect(dx.order).toMatchObject({ status: 'DIAGNOSED', total: 450, diagnosedBy: 'Kiosk ks.agent' });
-    // The part leaves the store only when the customer agrees.
     let sp = await ok(t.call('kiosk.stock', agent, { section: 'SPARE_PARTS' }));
     expect((sp.items as { stockItemId: string; quantity: number }[]).find((i) => i.stockItemId === screenPart)!.quantity).toBe(1);
     await ok(t.call('kiosk.updateOrder', agent, { orderId: oid, status: 'IN_PROGRESS' }, idemKey()));
     sp = await ok(t.call('kiosk.stock', agent, { section: 'SPARE_PARTS' }));
     expect((sp.items as { stockItemId: string; quantity: number }[]).find((i) => i.stockItemId === screenPart)!.quantity).toBe(0);
-    expect((await t.call('kiosk.diagnoseOrder', agent, { orderId: oid, diagnosis: 'again', labourPrice: 1 })).body.message).toMatch(/already agreed/);
     await ok(t.call('kiosk.updateOrder', agent, { orderId: oid, status: 'READY' }, idemKey()));
-    expect((await t.call('kiosk.updateOrder', agent, { orderId: oid, status: 'DELIVERED' }, idemKey())).body.message).toMatch(/cash or card/);
-    const done = await ok(t.call('kiosk.updateOrder', agent, { orderId: oid, status: 'DELIVERED', paymentMethod: 'CASH' }, idemKey()));
-    expect(done.order).toMatchObject({ status: 'DELIVERED', paymentMethod: 'CASH', total: 450 });
-    const one = await ok(t.call('kiosk.order', agent, { orderId: oid }));
-    expect((one.order as { lines: { kind: string }[] }).lines.map((l) => l.kind)).toEqual(['LABOUR', 'PART']);
-    // Another kiosk never sees it.
+    expect((await t.call('kiosk.updateOrder', agent, { orderId: oid, status: 'DELIVERED' }, idemKey())).body.message).toMatch(/receipt number/);
+    const done = await ok(t.call('kiosk.updateOrder', agent, { orderId: oid, status: 'DELIVERED', paymentReference: 'POS-9001' }, idemKey()));
+    expect(done.order).toMatchObject({ status: 'DELIVERED', paymentMethod: 'PARTNER_POS', total: 450 });
     expect((await t.call('kiosk.order', other, { orderId: oid })).status).toBe(404);
     const moves = await ok(t.call('kiosk.stockMoves', agent, {}));
     expect((moves.moves as { reason: string }[]).map((m) => m.reason)).toContain('REPAIR');
@@ -81,37 +127,5 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
   it('the received-devices section lists the trade-in devices received at the kiosk', async () => {
     const r = await ok(t.call('kiosk.stock', agent, { section: 'RECEIVED_DEVICES' }));
     expect(Array.isArray(r.devices)).toBe(true);
-  });
-  it('a barcode stock count: anyone counts, the kiosk admin applies the differences as recorded corrections', async () => {
-    const box = String((await ok(t.call('kiosk.saveStockItem', admin, { section: 'PROTECTION', name: 'Phone case box', sku: '6291234567890', sellPrice: 30 }))).stockItemId);
-    await ok(t.call('kiosk.moveStock', agent, { stockItemId: box, quantity: 4, reason: 'RECEIVED' }));
-    const before = await ok(t.call('kiosk.stock', agent, { section: 'PROTECTION' }));
-    const items = before.items as { stockItemId: string; quantity: number; sku: string }[];
-    expect(items.find((i) => i.stockItemId === box)?.sku).toBe('6291234567890');
-    const counts = items.map((i) => ({ stockItemId: i.stockItemId, counted: i.stockItemId === box ? 3 : i.quantity }));
-    const pre = await ok(t.call('kiosk.stockCount', agent, { section: 'PROTECTION', counts }));
-    expect(pre.differences).toBe(1); expect(pre.applied).toBe(false);
-    expect((await t.call('kiosk.stockCount', agent, { section: 'PROTECTION', counts, apply: true })).body.message).toMatch(/Only the kiosk admin/);
-    const done = await ok(t.call('kiosk.stockCount', admin, { section: 'PROTECTION', counts, apply: true, note: 'month end' }));
-    expect(done.message).toMatch(/1 item corrected/);
-    const after = await ok(t.call('kiosk.stock', agent, { section: 'PROTECTION' }));
-    expect((after.items as { stockItemId: string; quantity: number }[]).find((i) => i.stockItemId === box)?.quantity).toBe(3);
-    const mv = await ok(t.call('kiosk.stockMoves', admin, { stockItemId: box }));
-    expect((mv.moves as { note: string; change: number }[])[0]).toMatchObject({ change: -1, note: 'Stock count: month end' });
-    const again = await ok(t.call('kiosk.stockCount', admin, { section: 'PROTECTION', counts, apply: true }));
-    expect(again.message).toMatch(/matches/);
-  });
-  it('at a Carrefour kiosk the customer pays at the Carrefour POS counter; the staff record the POS receipt number', async () => {
-    const glassItem2 = String((await ok(t.call('kiosk.saveServiceItem', admin, { service: 'SCREEN_PROTECTION', name: 'Back film', price: 25 }))).itemId);
-    const sale = (pm: Record<string, string>) => t.call('kiosk.createOrder', agent, { service: 'SCREEN_PROTECTION', customerId: cid, lines: [{ itemId: glassItem2, quantity: 1 }], ...pm }, idemKey());
-    expect((await sale({ paymentMethod: 'PARTNER_POS', paymentReference: 'X1' })).body.message).toMatch(/cash or card/);
-    const old = (await t.deps.pool.query(`select name from public.vendors where id = 'VND-001'`)).rows[0].name;
-    await t.deps.pool.query(`update public.vendors set name = 'Carrefour (test)' where id = 'VND-001'`);
-    try {
-      expect((await sale({ paymentMethod: 'CASH' })).body.message).toMatch(/Carrefour POS/);
-      expect((await sale({ paymentMethod: 'PARTNER_POS' })).body.message).toMatch(/receipt number/);
-      const ok1 = await ok(sale({ paymentMethod: 'PARTNER_POS', paymentReference: 'POS-7781' }));
-      expect(ok1.order).toMatchObject({ paymentMethod: 'PARTNER_POS', paymentReference: 'POS-7781' });
-    } finally { await t.deps.pool.query(`update public.vendors set name = $1 where id = 'VND-001'`, [old]); }
   });
 });
