@@ -10320,7 +10320,11 @@
                       },
                       "paymentMethod": {
                         "type": "string",
-                        "maxLength": 10
+                        "maxLength": 20
+                      },
+                      "paymentReference": {
+                        "type": "string",
+                        "maxLength": 60
                       },
                       "complaint": {
                         "type": "string",
@@ -12709,6 +12713,13 @@
                           }
                         },
                         "additionalProperties": false
+                      },
+                      "idDocument": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "dataConsent": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -12888,7 +12899,11 @@
                       },
                       "paymentMethod": {
                         "type": "string",
-                        "maxLength": 10
+                        "maxLength": 20
+                      },
+                      "paymentReference": {
+                        "type": "string",
+                        "maxLength": 60
                       },
                       "finalPrice": {
                         "anyOf": [

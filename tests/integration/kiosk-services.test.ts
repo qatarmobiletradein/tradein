@@ -101,4 +101,17 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     const again = await ok(t.call('kiosk.stockCount', admin, { section: 'PROTECTION', counts, apply: true }));
     expect(again.message).toMatch(/matches/);
   });
+  it('at a Carrefour kiosk the customer pays at the Carrefour POS counter; the staff record the POS receipt number', async () => {
+    const glassItem2 = String((await ok(t.call('kiosk.saveServiceItem', admin, { service: 'SCREEN_PROTECTION', name: 'Back film', price: 25 }))).itemId);
+    const sale = (pm: Record<string, string>) => t.call('kiosk.createOrder', agent, { service: 'SCREEN_PROTECTION', customerId: cid, lines: [{ itemId: glassItem2, quantity: 1 }], ...pm }, idemKey());
+    expect((await sale({ paymentMethod: 'PARTNER_POS', paymentReference: 'X1' })).body.message).toMatch(/cash or card/);
+    const old = (await t.deps.pool.query(`select name from public.vendors where id = 'VND-001'`)).rows[0].name;
+    await t.deps.pool.query(`update public.vendors set name = 'Carrefour (test)' where id = 'VND-001'`);
+    try {
+      expect((await sale({ paymentMethod: 'CASH' })).body.message).toMatch(/Carrefour POS/);
+      expect((await sale({ paymentMethod: 'PARTNER_POS' })).body.message).toMatch(/receipt number/);
+      const ok1 = await ok(sale({ paymentMethod: 'PARTNER_POS', paymentReference: 'POS-7781' }));
+      expect(ok1.order).toMatchObject({ paymentMethod: 'PARTNER_POS', paymentReference: 'POS-7781' });
+    } finally { await t.deps.pool.query(`update public.vendors set name = $1 where id = 'VND-001'`, [old]); }
+  });
 });

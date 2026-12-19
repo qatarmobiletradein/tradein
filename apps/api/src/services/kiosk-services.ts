@@ -28,7 +28,7 @@ import { createBatch, markCollected } from './collections.js';
 
 export const KIOSK_SERVICES = ['REPAIR', 'SCREEN_PROTECTION'] as const;
 export type KioskService = (typeof KIOSK_SERVICES)[number];
-export const KIOSK_PAYMENT_METHODS = ['CASH', 'CARD'] as const;
+export const KIOSK_PAYMENT_METHODS = ['CASH', 'CARD', 'PARTNER_POS'] as const;
 
 /** What a repair can move to from where it is. */
 const REPAIR_FLOW: Record<string, readonly string[]> = {
@@ -53,7 +53,7 @@ interface ItemRow {
 interface OrderRow {
   id: string; service: KioskService; vendor_id: string; branch_id: string; customer_id: string; customer_name: string | null;
   customer_phone: string | null; created_by_staff: string; device: string | null; imei: string | null; status: string;
-  total: string; currency: string; payment_method: string | null; paid_at: Date | null; notes: string | null;
+  total: string; currency: string; payment_method: string | null; payment_reference: string | null; paid_at: Date | null; notes: string | null;
   status_note: string | null; created_at: Date; updated_at: Date; completed_at: Date | null;
   complaint: string | null; diagnosis: string | null; diagnosed_by: string | null; diagnosed_at: Date | null;
   labour_description: string | null; labour_price: string | null; parts_taken: boolean;
@@ -215,7 +215,7 @@ function orderView(o: OrderRow, lines?: { line_no: number; kind: string; item_id
     orderId: o.id, service: o.service, status: o.status, statusLabel: STATUS_LABEL[o.status] ?? o.status, next,
     customerName: o.customer_name ?? '', customerPhone: formatPhone(o.customer_phone), device: o.device ?? '', imei: o.imei ?? '',
     total: centsToNumber(toCentsOrNull(o.total) ?? 0), currency: o.currency?.trim() || CURRENCY,
-    paymentMethod: o.payment_method ?? '', paidAt: fmtDateTime(o.paid_at), notes: o.notes ?? '', statusNote: o.status_note ?? '',
+    paymentMethod: o.payment_method ?? '', paymentReference: o.payment_reference ?? '', paidAt: fmtDateTime(o.paid_at), notes: o.notes ?? '', statusNote: o.status_note ?? '',
     createdAt: fmtDateTime(o.created_at), updatedAt: fmtDateTime(o.updated_at), completedAt: fmtDateTime(o.completed_at),
     complaint: o.complaint ?? '', diagnosis: o.diagnosis ?? '', diagnosedBy: o.diagnosed_by ?? '', diagnosedAt: fmtDateTime(o.diagnosed_at),
     labourDescription: o.labour_description ?? '', labourPrice: o.labour_price === null ? null : centsToNumber(toCentsOrNull(o.labour_price) ?? 0),
@@ -247,15 +247,27 @@ async function orderLines(ctx: Ctx, orderId: string) {
     'select line_no, kind, item_id, stock_item_id, name, quantity, unit_price, line_total, warranty_days from public.kiosk_order_lines where order_id = $1 order by line_no', [orderId])).rows;
 }
 
-function paymentOf(v: unknown): string {
+/** A Carrefour kiosk takes no money: the customer pays at Carrefour's (MAF) POS counter (Repair Acknowledgement, clause 04). */
+async function paysAtPartnerPos(ctx: Ctx, vendorId: string): Promise<boolean> {
+  const v = (await ctx.db.query<{ name: string; code: string | null }>('select name, code from public.vendors where id = $1', [vendorId])).rows[0];
+  return !!v && (/carrefour/i.test(v.name) || (v.code ?? '').toUpperCase() === 'CAR');
+}
+
+async function paymentFor(ctx: Ctx, vendorId: string, v: unknown, ref: unknown): Promise<{ method: string; reference: string | null }> {
   const m = trim(String(v ?? '')).toUpperCase();
-  if (!(KIOSK_PAYMENT_METHODS as readonly string[]).includes(m)) throw fail('Choose how the customer paid: cash or card.');
-  return m;
+  const reference = trim(String(ref ?? '')) || null;
+  if (await paysAtPartnerPos(ctx, vendorId)) {
+    if (m !== 'PARTNER_POS') throw fail('At this kiosk the customer pays at the Carrefour POS counter. Choose "Paid at the Carrefour POS".');
+    if (!reference) throw fail('Enter the Carrefour POS receipt number.');
+    return { method: m, reference };
+  }
+  if (m !== 'CASH' && m !== 'CARD') throw fail('Choose how the customer paid: cash or card.');
+  return { method: m, reference };
 }
 
 /** kiosk.createOrder: a repair job (received) or a screen-protection sale (paid and completed now). */
 export async function createOrder(ctx: Ctx, p: {
-  service?: string; customerId?: string; device?: string; imei?: string; notes?: string; paymentMethod?: string; complaint?: string;
+  service?: string; customerId?: string; device?: string; imei?: string; notes?: string; paymentMethod?: string; paymentReference?: string; complaint?: string;
   lines?: { itemId?: string; quantity?: unknown; price?: unknown }[];
 }) {
   const k = kioskOf(ctx);
@@ -298,16 +310,17 @@ export async function createOrder(ctx: Ctx, p: {
   });
   const totalCents = lines.reduce((a, l) => a + l.total, 0);
   const sale = service === 'SCREEN_PROTECTION';
-  const payment = sale ? paymentOf(p.paymentMethod) : null;
+  const pay = sale ? await paymentFor(ctx, k.vendorId, p.paymentMethod, p.paymentReference) : null;
+  const payment = pay ? pay.method : null;
 
   const id = await nextId(ctx.db, 'KSO');
   await ctx.db.query(
     `insert into public.kiosk_orders (id, service, vendor_id, branch_id, customer_id, customer_name, customer_phone, created_by_staff, device, imei,
-       status, total, currency, payment_method, paid_at, notes, completed_at, complaint, parts_taken)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+       status, total, currency, payment_method, paid_at, notes, completed_at, complaint, parts_taken, payment_reference)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
     [id, service, k.vendorId, k.branchId, cust.id, cust.full_name, cust.phone, ctx.p.principalId, device || null, imei,
       sale ? 'COMPLETED' : 'RECEIVED', centsToDecimal(totalCents), CURRENCY, payment, sale ? new Date() : null, trim(p.notes) || null,
-      sale ? new Date() : null, complaint || null, sale]);
+      sale ? new Date() : null, complaint || null, sale, pay ? pay.reference : null]);
   for (const l of lines) {
     await ctx.db.query(
       `insert into public.kiosk_order_lines (order_id, line_no, item_id, name, quantity, unit_price, line_total, warranty_days, stock_item_id)
@@ -421,7 +434,7 @@ export async function kioskOrder(ctx: Ctx, p: { orderId: string }) {
 }
 
 /** kiosk.updateOrder: the next step of a repair; delivered means paid. A completed sale can only be cancelled (refund). */
-export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: string; note?: string; paymentMethod?: string; finalPrice?: unknown }) {
+export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: string; note?: string; paymentMethod?: string; paymentReference?: string; finalPrice?: unknown }) {
   const k = kioskOf(ctx);
   const o = await loadOrder(ctx, p.orderId, true);
   const to = trim(p.status).toUpperCase();
@@ -435,9 +448,11 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
   if (to === 'CANCELLED' && !note) throw fail('Say why the order is cancelled.');
   let total = toCentsOrNull(o.total) ?? 0;
   let payment: string | null = o.payment_method;
+  let paymentRef: string | null = o.payment_reference;
   let paidAt: Date | null = o.paid_at;
   if (to === 'DELIVERED') {
-    payment = paymentOf(p.paymentMethod);
+    const pay = await paymentFor(ctx, k.vendorId, p.paymentMethod, p.paymentReference);
+    payment = pay.method; paymentRef = pay.reference;
     paidAt = new Date();
     // A quoted repair can be settled at its final price when it is collected.
     if (p.finalPrice !== undefined && p.finalPrice !== '' && p.finalPrice !== null) {
@@ -469,8 +484,8 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
   }
   await ctx.db.query(
     `update public.kiosk_orders set status = $2, status_note = coalesce($3, status_note), payment_method = $4, paid_at = $5, total = $6,
-       completed_at = case when $7 then now() else completed_at end, parts_taken = $8 and $2 <> 'CANCELLED', updated_at = now() where id = $1`,
-    [o.id, to, note || null, payment, paidAt, centsToDecimal(total), done, partsTaken]);
+       completed_at = case when $7 then now() else completed_at end, parts_taken = $8 and $2 <> 'CANCELLED', payment_reference = $9, updated_at = now() where id = $1`,
+    [o.id, to, note || null, payment, paidAt, centsToDecimal(total), done, partsTaken, paymentRef]);
   await audit(ctx, ACTIONS.KIOSK_ORDER_STATUS, 'KIOSK_ORDER', o.id, {
     oldValue: o.status, newValue: to, vendorId: k.vendorId, branchId: k.branchId,
     details: { note: note || undefined, paymentMethod: to === 'DELIVERED' ? payment : undefined, total: centsToNumber(total) },

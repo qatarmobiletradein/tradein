@@ -8,6 +8,7 @@ import { HAS_DB } from '../helpers/db.js';
 import { createTestApp, idemKey, makeImei, GOOD_ANSWERS, type TestApp } from '../helpers/app.js';
 import { actors, ok, submit, ALL_GOOD_TECH_ANSWERS, type Actors } from '../helpers/flow.js';
 
+const ID = { idDocument: '28763400123', dataConsent: true };
 const PNG = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]).toString('base64')}`;
 
 /** The staff member inspects at the counter with the technician's screen and rules (owner decision 2026-12-18). */
@@ -65,10 +66,15 @@ describe.skipIf(!HAS_DB)('kiosk agents', () => {
   it('enters the trade-in through the website\'s create path, at the agent\'s own kiosk, channel KIOSK', async () => {
     const cid = (await ok(t.call('kiosk.findCustomer', agent, { phone: '55000777' })).then((r) => r.customer as { customerId: string })).customerId;
     const imei = makeImei();
+    // A QID / passport and the customer's consent are required (Repair Acknowledgement, clause 08).
+    expect((await t.call('kiosk.submitTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei }, idemKey())).body.message).toMatch(/QID or passport/);
+    expect((await t.call('kiosk.submitTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei, idDocument: '28763400123' }, idemKey())).body.message).toMatch(/consent/);
     // The screen asks for another branch: the server places it at the kiosk anyway.
     const res = await ok(t.call('kiosk.submitTradeIn', agent, {
-      customerId: cid, vendorId: 'VND-001', branchId: 'BR-0002', variantId: 'VAR-000001', imei,
+      customerId: cid, vendorId: 'VND-001', branchId: 'BR-0002', variantId: 'VAR-000001', imei, ...ID,
     }, idemKey()));
+    const idRow = (await t.deps.pool.query('select customer_id_document, data_consent_at is not null as consent from public.trade_ins where id = $1', [res.tradeInId])).rows[0];
+    expect(idRow).toEqual({ customer_id_document: '28763400123', consent: true });
     const row = (await t.deps.pool.query('select customer_id, vendor_id, branch_id, channel, created_by_staff, status from public.trade_ins where id = $1', [res.tradeInId])).rows[0];
     expect(row).toEqual({ customer_id: cid, vendor_id: 'VND-001', branch_id: 'BR-0001', channel: 'KIOSK', created_by_staff: agentId, status: 'PENDING_TECHNICIAN' });
     // The customer answered nothing: no "customer said", no estimate before the inspection.
@@ -76,7 +82,7 @@ describe.skipIf(!HAS_DB)('kiosk agents', () => {
     expect(q).toEqual({ condition_answers: {}, estimated_value: null });
     expect(res.estimate).toBeNull();
     // One open trade-in per device, whichever channel.
-    const again = await t.call('kiosk.submitTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei }, idemKey());
+    const again = await t.call('kiosk.submitTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei, ...ID }, idemKey());
     expect(again.body.message).toMatch(/already has an open trade-in/);
     const list = await ok(t.call('kiosk.tradeIns', agent));
     expect((list.tradeIns as { tradeInId: string }[]).map((x) => x.tradeInId)).toContain(res.tradeInId);
@@ -133,7 +139,7 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
 
   async function counterTradeIn(who: string) {
     const imei = makeImei();
-    const r = await ok(t.call('kiosk.submitTradeIn', who, { customerId: cid, variantId: 'VAR-000001', imei }, idemKey()));
+    const r = await ok(t.call('kiosk.submitTradeIn', who, { customerId: cid, variantId: 'VAR-000001', imei, ...ID }, idemKey()));
     return { tradeInId: String(r.tradeInId), imei };
   }
 
@@ -184,10 +190,10 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
 
   it('a device that is not in the list: the kiosk admin writes it and its base price; graded and valued as usual', async () => {
     const manual = { brand: 'Nothing', model: 'Phone (3)', storage: '256GB', color: 'White', basePrice: 1500 };
-    expect((await t.call('kiosk.submitTradeIn', agent, { customerId: cid, imei: makeImei(), manual }, idemKey())).body.message).toMatch(/Only the kiosk admin/);
-    expect((await t.call('kiosk.submitTradeIn', admin, { customerId: cid, imei: makeImei(), manual: { ...manual, basePrice: '' } }, idemKey())).body.message).toMatch(/base price/);
+    expect((await t.call('kiosk.submitTradeIn', agent, { customerId: cid, imei: makeImei(), manual, ...ID }, idemKey())).body.message).toMatch(/Only the kiosk admin/);
+    expect((await t.call('kiosk.submitTradeIn', admin, { customerId: cid, imei: makeImei(), manual: { ...manual, basePrice: '' }, ...ID }, idemKey())).body.message).toMatch(/base price/);
     const imei = makeImei();
-    const r = await ok(t.call('kiosk.submitTradeIn', admin, { customerId: cid, imei, manual }, idemKey()));
+    const r = await ok(t.call('kiosk.submitTradeIn', admin, { customerId: cid, imei, manual, ...ID }, idemKey()));
     const tradeInId = String(r.tradeInId);
     await inspectAtCounter(t, admin, tradeInId, imei);
     const done = await ok(t.call('kiosk.inspectionDone', admin, { tradeInId }, idemKey()));
@@ -211,7 +217,7 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
   });
   it('a device with an unfinished trade-in at this kiosk: the answer names it to continue, and the home list shows it', async () => {
     const { tradeInId, imei } = await counterTradeIn(agent);
-    const again = await t.call('kiosk.submitTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei }, idemKey());
+    const again = await t.call('kiosk.submitTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei, ...ID }, idemKey());
     expect(again.body).toMatchObject({ ok: false, canContinue: true, openTradeInId: tradeInId });
     expect(String(again.body.message)).toMatch(/Continue it/);
     const list = await ok(t.call('kiosk.tradeIns', agent, {}));

@@ -82,6 +82,9 @@ ${readFileSync(join(here, 'qm-transport.js'), 'utf8')}
 </script>
 <script>
 ${readFileSync(join(here, 'qm-terms.js'), 'utf8')}
+</script>
+<script>
+${readFileSync(join(here, 'qm-ack.js'), 'utf8')}
 </script>`;
 // The transport must exist before Client.html runs.
 html = html.replace('<?!= partials.Client ?>', () => `${bootScript}\n<?!= partials.Client ?>`);

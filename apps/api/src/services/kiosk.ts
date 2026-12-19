@@ -104,12 +104,22 @@ export async function registerCustomer(ctx: Ctx, p: { fullName?: string; phone?:
 
 export interface ManualDevice { brand?: string; model?: string; storage?: string; color?: string; basePrice?: unknown }
 
-export async function submitTradeIn(ctx: Ctx, p: Omit<CreateTradeInParams, 'vendorId' | 'branchId' | 'conditionAnswers'> & { customerId?: string; vendorId?: string; branchId?: string; manual?: ManualDevice }) {
+export async function submitTradeIn(ctx: Ctx, p: Omit<CreateTradeInParams, 'vendorId' | 'branchId' | 'conditionAnswers'> & { customerId?: string; vendorId?: string; branchId?: string; manual?: ManualDevice;
+  idDocument?: string; dataConsent?: boolean }) {
   const k = kioskOf(ctx);
   const customerId = trim(p.customerId);
   if (!customerId) throw fail('Find or register the customer first.');
   await refuseOpenTradeIn(ctx, k, trim(p.imei) || trim(p.serialNumber));
-  if (p.manual) return manualTradeIn(ctx, k, customerId, p);
+  // A valid QID / passport and the customer's consent to the personal-data terms (Repair Acknowledgement, clause 08).
+  const idDocument = trim(p.idDocument).toUpperCase().replace(/\s+/g, '');
+  if (!/^[A-Z0-9-]{5,30}$/.test(idDocument)) throw fail('Enter the customer\u2019s QID or passport number.');
+  if (p.dataConsent !== true) throw fail('The customer must consent to the personal-data terms before a trade-in.');
+  const made = p.manual ? await manualTradeIn(ctx, k, customerId, p) : await counterTradeIn(ctx, k, customerId, p);
+  await ctx.db.query('update public.trade_ins set customer_id_document = $2, data_consent_at = now() where id = $1', [made.tradeInId, idDocument]);
+  return made;
+}
+
+async function counterTradeIn(ctx: Ctx, k: { vendorId: string; branchId: string }, customerId: string, p: Omit<CreateTradeInParams, 'vendorId' | 'branchId' | 'conditionAnswers'>) {
   const device: CreateTradeInParams = {
     vendorId: k.vendorId, branchId: k.branchId, variantId: p.variantId, colorId: p.colorId, imei: p.imei,
     serialNumber: p.serialNumber, notes: p.notes,

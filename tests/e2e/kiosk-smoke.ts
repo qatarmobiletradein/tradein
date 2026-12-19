@@ -122,6 +122,12 @@ async function main() {
     await p.screenshot({ path: `${OUT}/start.png`, fullPage: true });
 
     // The technician's inspection screen, with the staff member's name; the IMEI typed from the device is confirmed.
+    // QID / passport and consent are required (Repair Acknowledgement, clause 08).
+    await p.locator('[data-qm="kiosk-start"] .cx-cta:not(.back), [data-qm="kiosk-start"] .btn:not(.back)').first().click();
+    await p.locator('.kq-msg .notice', { hasText: 'QID or passport' } as never).first().waitFor({ timeout: 10_000 });
+    check(true, 'a trade-in without the QID / passport is refused on screen');
+    await p.locator('[data-qm="kiosk-id-document"]').fill('28763400123');
+    await p.locator('[data-qm="kiosk-consent-box"]').check();
     await p.locator('[data-qm="kiosk-start"] .cx-cta:not(.back), [data-qm="kiosk-start"] .btn:not(.back)').first().click();
     await p.locator('[data-qm="kiosk-inspection"] .answer').first().waitFor({ timeout: 15_000 });
     check(await p.getByText('Inspected by Kiosk Admin').count() > 0, 'the inspection shows the staff member\'s name');
@@ -153,10 +159,16 @@ async function main() {
     await p.locator('[data-qm="kiosk-adjust"]').fill('-100');
     await p.locator('[data-qm="kiosk-adjust-reason"]').fill('Scratched frame');
     await p.locator('[data-qm="kiosk-agree"]').click();
+    // The technical report and the receipt print separately (owner request 2026-12-19), and the acknowledgement to sign.
+    await p.locator('[data-qm="kiosk-print-receipt"]').waitFor({ timeout: 15_000 });
+    await p.locator('[data-qm="kiosk-print-receipt"]').click();
     await p.locator('#qmdoc-overlay').waitFor({ timeout: 15_000 });
-    const pages = await p.evaluate(`document.querySelectorAll('#qmdoc-overlay .qmdoc, #qmdoc-overlay .qd-page, #qmdoc-overlay article').length`) as number;
-    check(true, `the technical report and the receipt open for printing (${pages})`);
+    check(true, 'the receipt opens for printing on its own');
     await p.screenshot({ path: `${OUT}/receipt.png` });
+    await p.keyboard.press('Escape');
+    await p.locator('[data-qm="kiosk-print-report"]').click();
+    await p.locator('#qmdoc-overlay').waitFor({ timeout: 15_000 });
+    check(true, 'the technical report opens for printing on its own');
     await p.keyboard.press('Escape');
     if (await p.locator('#qmdoc-overlay').count()) await p.evaluate('window.QMDocs && window.QMDocs.close()');
     await p.locator('[data-qm="kiosk-again"]').waitFor({ timeout: 10_000 });
@@ -193,6 +205,8 @@ async function main() {
     await p.locator('[data-qm="manual-imei"]').fill('353456789012348');
     await p.locator('[data-qm="manual-basePrice"]').fill('1500');
     await p.screenshot({ path: `${OUT}/manual-device.png`, fullPage: true });
+    await p.locator('[data-qm="kiosk-id-document"]').fill('P1234567');
+    await p.locator('[data-qm="kiosk-consent-box"]').check();
     await p.locator('[data-qm="manual-start"]').click();
     await p.locator('[data-qm="kiosk-inspection"] .answer').first().waitFor({ timeout: 15_000 });
     const man = (await t.deps.pool.query(`select manual_device, manual_base_price::text as b, status from public.trade_ins where model_snapshot = 'Phone (3)'`)).rows;

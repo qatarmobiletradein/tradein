@@ -49,7 +49,7 @@ const PROTECTED: [string, string, Record<string, unknown>][] = [
   ['admin.userLifecycle', 'sa', { userId: 'USR-00006', op: 'DEACTIVATE' }],
   // Kiosk (2026-12-17): the key is checked before the role, so any signed-in actor shows the 428.
   ['kiosk.registerCustomer', 'sa', { fullName: 'Walk In', phone: '55000999' }],
-  ['kiosk.submitTradeIn', 'sa', { customerId: 'CUS-00001', variantId: 'VAR-000001', imei: '356938035643809' }],
+  ['kiosk.submitTradeIn', 'sa', { customerId: 'CUS-00001', variantId: 'VAR-000001', imei: '356938035643809', idDocument: '28763400123', dataConsent: true }],
   ['kiosk.inspectionDone', 'sa', { tradeInId: 'TI-0001' }],
   ['kiosk.finishTradeIn', 'sa', { tradeInId: 'TI-0001', customerAgreed: true }],
   ['kiosk.cancelTradeIn', 'sa', { tradeInId: 'TI-0001' }],
@@ -86,7 +86,7 @@ describe.skipIf(!HAS_DB)('staging readiness', () => {
 
   it('migration ledger: every migration recorded with a checksum; a re-run applies nothing; an edited file is refused', async () => {
     const rows = (await t.deps.pool.query(`select version, checksum from app.schema_migrations order by version`)).rows;
-    expect(rows.length).toBe(21);
+    expect(rows.length).toBe(22);
     const pool = createPool({ connectionString: t.deps.config.DATABASE_URL, max: 1, ssl: 'disable' });
     try {
       const again = await migrate(pool, resolve('supabase/migrations'), () => undefined);

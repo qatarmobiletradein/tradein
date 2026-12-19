@@ -44,7 +44,34 @@
   function money(v) { return QM.money(v || 0) + ' ' + CUR; }
   function ta(value, placeholder) { var t = document.createElement('textarea'); t.className = 'ks-ta'; t.value = value || ''; if (placeholder) t.placeholder = placeholder; return t; }
   function pill(status, label) { return el('span', 'ks-pill ' + status, label || status); }
-  function payPicker() { return QM.select([{ value: '', label: 'How did the customer pay?' }, { value: 'CASH', label: 'Cash' }, { value: 'CARD', label: 'Card' }], ''); }
+  // At a Carrefour kiosk the customer pays at the Carrefour (MAF) POS counter; Qatar Mobile staff take no money
+  // (Repair Acknowledgement, clause 04). The staff record the POS receipt number.
+  function atPartnerPos() { return /carrefour/i.test((Q.ctx() || {}).vendorName || ''); }
+  function payLabel(o) {
+    if (o.paymentMethod === 'PARTNER_POS') return 'Paid at the Carrefour POS' + (o.paymentReference ? ' · receipt ' + o.paymentReference : '');
+    return o.paymentMethod === 'CARD' ? 'Card' : o.paymentMethod === 'CASH' ? 'Cash' : '';
+  }
+  function payLabelAr(o) { return o.paymentMethod === 'PARTNER_POS' ? 'مدفوع عند كاشير كارفور' : o.paymentMethod === 'CARD' ? 'بطاقة' : 'نقداً'; }
+  function payFields(host, tag) {
+    var pos = atPartnerPos();
+    var pay = pos ? QM.select([{ value: 'PARTNER_POS', label: 'Paid at the Carrefour POS counter' }], 'PARTNER_POS')
+      : QM.select([{ value: '', label: 'How did the customer pay?' }, { value: 'CASH', label: 'Cash' }, { value: 'CARD', label: 'Card' }], '');
+    pay.setAttribute('data-qm', tag); host.appendChild(QM.field('Payment', pay));
+    var ref = null;
+    if (pos) {
+      ref = QM.input('text', '', 'Carrefour POS receipt number'); ref.setAttribute('data-qm', tag + '-ref');
+      host.appendChild(QM.field('POS receipt number', ref));
+      host.appendChild(el('p', 'soft', 'The customer pays at the Carrefour POS counter. Qatar Mobile staff do not take any money.'));
+    }
+    return {
+      check: function () {
+        if (!pay.value) { QM.toast('Choose how the customer paid.', 'danger'); return false; }
+        if (ref && !ref.value.trim()) { QM.toast('Enter the Carrefour POS receipt number.', 'danger'); ref.focus(); return false; }
+        return true;
+      },
+      params: function () { return { paymentMethod: pay.value, paymentReference: ref ? ref.value.trim() : '' }; }
+    };
+  }
   function back(label, go) { return { label: label, go: go }; }
 
   /* ================================================================ printing */
@@ -90,15 +117,20 @@
       (o.diagnosis ? '<b>Diagnosis · التشخيص</b><div class="box">' + esc(o.diagnosis) + '</div>' : '') +
       (rows ? '<table class="lines"><thead><tr><th>Item · البند</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Total</th></tr></thead><tbody>' + rows +
         '</tbody><tfoot><tr class="tot"><td colspan="3">Total · الإجمالي</td><td class="n">' + esc(QM.money(o.total)) + ' ' + esc(o.currency || CUR) + '</td></tr></tfoot></table>' : '') +
-      (o.paymentMethod ? '<p>Paid · مدفوع: <b>' + esc(o.paymentMethod === 'CARD' ? 'Card · بطاقة' : 'Cash · نقداً') + '</b> ' + esc(o.paidAt) + '</p>' : '') +
+      (o.paymentMethod ? '<p>Paid · مدفوع: <b>' + esc(payLabel(o) + ' · ' + payLabelAr(o)) + '</b> ' + esc(o.paidAt) + '</p>' : '') +
       (repair && !o.paymentMethod ? '<p><small>The final price is confirmed when the customer agrees to the diagnosis. Keep this card to collect the device.</small></p>' : '') +
       '<div class="sig"><div>Customer signature · توقيع العميل</div><div>Staff · الموظف</div></div>' +
-      (qr ? '<div class="qr" data-qm="order-qr">' + qr + '<div>Reference · المرجع<br><small>' + esc(o.orderId) + '</small></div></div>' : '') + '</body></html>';
+      (qr ? '<div class="qr" data-qm="order-qr">' + qr + '<div>Reference · المرجع<br><small>' + esc(o.orderId) + '</small></div></div>' : '') +
+      // The Repair & Trade-in Acknowledgement – Carrefour on one page of small print after every job card, invoice and receipt (owner request 2026-12-19).
+      (atPartnerPos() && window.QM_ACK ? '<div data-qm="order-terms" style="break-before:page;page-break-before:always;padding-top:4px">' +
+        QM_ACK.compact({ reference: o.orderId, date: String(o.createdAt || '').slice(0, 10), name: o.customerName, phone: o.customerPhone, device: o.device, imei: o.imei,
+          tradeIn: false, staff: o.staffName || '' }) + '</div>' : '') + '<style>@page{size:A4;margin:12mm}</style></body></html>';
     showPrint(html, 'kiosk-print-order');
   }
-  function showPrint(html, tag) {
+  function showPrint(html, tag, extra) {
     var o2 = el('div', 'ks-print'); o2.setAttribute('data-qm', tag);
     var bar = el('div', 'ks-pbar');
+    if (extra) { var eb = QM.button(extra.label, function () { o2.remove(); extra.run(); }, 'secondary'); eb.setAttribute('data-qm', extra.tag); bar.appendChild(eb); }
     var f = document.createElement('iframe'); f.setAttribute('title', 'Print preview');
     bar.appendChild(QM.button('Print', function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { /* the browser refused */ } }));
     bar.appendChild(QM.button('Close', function () { o2.remove(); }, 'secondary'));
@@ -190,7 +222,7 @@
     var card = el('div', 'kq-card');
     var head = el('div'); head.appendChild(pill(o.status, o.statusLabel)); head.style.marginBottom = '10px'; card.appendChild(head);
     card.appendChild(Q.kv([['Customer', o.customerName], ['Mobile', o.customerPhone], ['Device', o.device], ['IMEI / serial', o.imei],
-      ['Received by', o.staffName], ['Opened', o.createdAt], ['Diagnosed by', o.diagnosedBy], ['Paid', o.paymentMethod ? (o.paymentMethod === 'CARD' ? 'Card' : 'Cash') + ' · ' + o.paidAt : '']]));
+      ['Received by', o.staffName], ['Opened', o.createdAt], ['Diagnosed by', o.diagnosedBy], ['Paid', o.paymentMethod ? payLabel(o) + ' · ' + o.paidAt : '']]));
     if (o.complaint) { card.appendChild(el('h3', null, 'The customer\u2019s problem')); card.appendChild(el('p', null, o.complaint)); }
     if (o.diagnosis) { card.appendChild(el('h3', null, 'Diagnosis')); card.appendChild(el('p', null, o.diagnosis)); }
     if (o.lines && o.lines.length) card.appendChild(linesTable(o));
@@ -198,6 +230,7 @@
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
     var a = el('div', 'kq-actions');
     var pr = QM.button(repair ? 'Print job card' : 'Print receipt', function () { printOrder(o); }, 'secondary'); pr.setAttribute('data-qm', 'order-print');
+
     function step(status, extra) {
       var p = { orderId: o.orderId, status: status, idempotencyKey: Q.key() };
       Object.keys(extra || {}).forEach(function (k) { p[k] = extra[k]; });
@@ -235,13 +268,12 @@
   function deliver(o, step) {
     var body = el('div');
     body.appendChild(el('p', null, 'Total to pay: ' + money(o.total) + '.'));
-    var pay = payPicker(); pay.setAttribute('data-qm', 'repair-pay');
-    body.appendChild(QM.field('Payment', pay));
+    var pay = payFields(body, 'repair-pay');
     var price = QM.input('number', '', 'Only if the final price is different'); var why = QM.input('text', '', 'Reason');
     body.appendChild(QM.field('Final price (optional)', price)); body.appendChild(QM.field('Reason for a different price', why));
     QM.modal({ title: 'Hand over ' + o.orderId, body: body, confirmLabel: 'Delivered and paid', collect: function () {
-      if (!pay.value) { QM.toast('Choose how the customer paid.', 'danger'); return false; }
-      var x = { paymentMethod: pay.value };
+      if (!pay.check()) return false;
+      var x = pay.params();
       if (price.value.trim()) { x.finalPrice = price.value.trim(); x.note = why.value.trim(); }
       return x;
     } }).then(function (x) { if (x) step('DELIVERED', x).then(function (n) { if (n) printOrder(n); }); });
@@ -319,7 +351,7 @@
     var device = QM.input('text', '', 'The customer\u2019s device (optional)');
     card.appendChild(QM.field('Device', device));
     var total = el('div', 'ks-total'); card.appendChild(total);
-    var pay = payPicker(); pay.setAttribute('data-qm', 'protection-pay'); card.appendChild(QM.field('Payment', pay));
+    var pay = payFields(card, 'protection-pay');
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
     var qty = {}; var items = [];
     function recalc() {
@@ -343,9 +375,10 @@
     var a = el('div', 'kq-actions');
     var go = QM.button('Complete sale', function () {
       var lines = items.filter(function (i) { return Number(qty[i.itemId]) > 0; }).map(function (i) { return { itemId: i.itemId, quantity: Number(qty[i.itemId]) }; });
+      if (!pay.check()) return;
       go.disabled = true;
-      QM.call('kiosk.createOrder', { service: 'SCREEN_PROTECTION', customerId: c.customerId, device: device.value, paymentMethod: pay.value, lines: lines,
-        idempotencyKey: Q.key() }).then(function (res) {
+      QM.call('kiosk.createOrder', Object.assign({ service: 'SCREEN_PROTECTION', customerId: c.customerId, device: device.value, lines: lines,
+        idempotencyKey: Q.key() }, pay.params())).then(function (res) {
         go.disabled = false;
         if (!res || !res.ok) { Q.message(msg, (res && res.message) || 'The sale could not be completed.'); return; }
         QM.toast(res.message, 'ok'); renderOrder(res.order); printOrder(res.order);
@@ -734,7 +767,7 @@
     });
   }
 
-  window.QMKioskServices = { repairs: repairs, protection: protection, store: store, catalogue: catalogue, printOrder: printOrder };
+  window.QMKioskServices = { repairs: repairs, protection: protection, store: store, catalogue: catalogue, printOrder: printOrder, showPrint: showPrint };
 
   /* ================================================================ platform admin: Admin › Kiosk services */
   if (typeof window.buildFrame === 'function') {

@@ -301,6 +301,11 @@
     var c2 = el('div'); c2.appendChild(el('h4', null, 'Trade-in'));
     [['Start trade-in', 'flow'], ['How it works', 'how']].forEach(function (x) { var b = el('button', 'qs-fl', x[0]); b.type = 'button'; b.onclick = function () { go(x[1]); }; c2.appendChild(b); });
     var sb = el('button', 'qs-fl', 'Sign in'); sb.type = 'button'; sb.onclick = function () { openSignIn(null); }; c2.appendChild(sb);
+    // The trade-in terms, and the repair and trade-in terms at the Carrefour kiosks (owner request 2026-12-19).
+    var tb = el('button', 'qs-fl', 'Trade-in terms'); tb.type = 'button'; tb.setAttribute('data-qm', 'site-terms');
+    tb.onclick = function () { if (window.QM_TERMS) QM_TERMS.show(); }; c2.appendChild(tb);
+    var ab = el('button', 'qs-fl', 'Repair & trade-in terms (Carrefour kiosks)'); ab.type = 'button'; ab.setAttribute('data-qm', 'site-ack-terms');
+    ab.onclick = function () { if (window.QM_ACK) QM_ACK.show(); }; c2.appendChild(ab);
     var c3 = el('div'); c3.appendChild(el('h4', null, 'Qatar Mobile'));
     [['Store', STORE], ['Repair centre', REPAIR], ['Contact us', CONTACT]].forEach(function (x) { var a = el('a', null, x[0]); a.href = x[1]; a.target = '_blank'; a.rel = 'noopener'; c3.appendChild(a); });
     var c4 = el('div'); c4.appendChild(el('h4', null, 'Staff'));
