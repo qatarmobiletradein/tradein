@@ -259,11 +259,13 @@
     var ev = d.evaluation || {}; var val = ev.valuation || {};
     var groups = {};
     (ev.checks || []).forEach(function (c) { (groups[c.group || 'Other'] = groups[c.group || 'Other'] || []).push(c); });
+    // Every check on one line, in two or three columns, so the report is one page and the terms the back (owner request 2026-12-19).
     var rows = Object.keys(groups).map(function (g) {
-      return '<tr class="grp"><td colspan="3">' + esc(g) + '</td></tr>' + groups[g].map(function (c) {
-        return '<tr><td>' + esc(c.question) + '</td><td>' + esc(c.result) + '</td><td class="num">' + (c.pass ? '<span class="qd-pass">✓</span>' : '<span class="qd-fail">✗</span>') + '</td></tr>';
+      return '<div class="qd-ck-g">' + esc(g) + '</div>' + groups[g].map(function (c) {
+        return '<div class="qd-ck"><span>' + esc(c.question) + '</span><b>' + esc(c.result) + '</b>' + (c.pass ? '<i class="qd-pass">\u2713</i>' : '<i class="qd-fail">\u2717</i>') + '</div>';
       }).join('');
     }).join('');
+    var nChecks = (ev.checks || []).length + Object.keys(groups).length;
     var eqr = qrSvg(verifyUrl(d.verifyPath), 22);
     var body = header('Technical Evaluation Report', 'تقرير الفحص الفني', d.tradeInId, '<div class="qd-sub">' + esc(ev.inspectionId) + '</div>') +
       (eqr ? '<div class="qd-qrbox" style="justify-content:flex-end">' + eqr + '<div class="qd-qrcap">Scan to verify<br><small>' + esc(d.tradeInId) + '</small></div></div>' : '') +
@@ -278,7 +280,7 @@
       section('Inspection', 'الفحص', kv('Technician', 'الفني', esc(ev.technician)) + kv('Started', 'بدء الفحص', esc(ev.startedDate)) + kv('Evaluation date', 'تاريخ الفحص', esc(ev.evaluationDate)) +
         kv('Battery health', 'صحة البطارية', ev.batteryHealth ? esc(ev.batteryHealth + '%') : '') + kv('Activation lock', 'قفل التفعيل', ev.activationLock ? 'On' : 'Off') + kv('Photos on file', 'الصور', esc(ev.photos))) +
       '</div>' +
-      section('Inspection results', 'نتائج الفحص', '<table class="qd-table compact"><thead><tr><th>Check</th><th>Result</th><th class="num">Pass</th></tr></thead><tbody>' + (rows || '<tr><td colspan="3">No checks recorded.</td></tr>') + '</tbody></table>', true) +
+      section('Inspection results', 'نتائج الفحص', rows ? '<div class="qd-checks' + (nChecks > 36 ? ' c3' : '') + '">' + rows + '</div>' : '<p>No checks recorded.</p>') +
       section('Valuation', 'التقييم', '<table class="qd-table compact"><tbody>' +
         '<tr><td>Base price</td><td class="num">' + esc(qar(val.basePrice, val.currency)) + '</td></tr>' +
         '<tr><td>Grade percentage</td><td class="num">' + (val.gradePercentage === null || val.gradePercentage === undefined ? '—' : esc(Math.round(val.gradePercentage * 10000) / 100 + '%')) + '</td></tr>' +
@@ -290,7 +292,7 @@
       (ev.blockedReason ? '<div class="qd-banner bad">' + esc(ev.blockedReason) + '</div>' : '') +
       (ev.notes ? section('Technician notes', 'ملاحظات الفني', '<p dir="auto">' + esc(ev.notes) + '</p>') : '') +
       footer('Technical evaluation of ' + d.tradeInId);
-    return page(body, { flow: (ev.checks || []).length > 10 }) + termsPage(d.tradeInId, null, d);
+    return page(body) + termsPage(d.tradeInId, null, d);
   }
 
   /* ------------------------------------------------------------- F. monthly settlement statement */
@@ -441,6 +443,9 @@
     '.qmdoc-root{display:flex;flex-direction:column;align-items:center;gap:1rem}',
     '.qmdoc-page{width:210mm;min-height:297mm;background:#fff;box-shadow:0 2px 10px rgba(16,24,40,.12);color:#1F2024;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Tahoma,"Noto Naskh Arabic",Arial,sans-serif;font-size:9.5pt;line-height:1.4;box-sizing:border-box;position:relative}',
     '.qmdoc-page.landscape{width:297mm;min-height:210mm}',
+    '.qd-checks{column-count:2;column-gap:7mm;font-size:8pt;line-height:1.3}.qd-checks.c3{column-count:3;font-size:7.4pt}' +
+    '.qd-ck-g{break-after:avoid;font-weight:700;color:#0E5C7A;text-transform:uppercase;letter-spacing:.04em;font-size:7pt;margin:5px 0 1px;border-bottom:1px solid #DCE3E8}' +
+    '.qd-ck{display:flex;gap:6px;break-inside:avoid;padding:1.5px 0;border-bottom:1px dotted #E2E8F0}.qd-ck span{flex:1;color:#3F4752}.qd-ck b{font-weight:600}.qd-ck i{font-style:normal;width:10px;text-align:center}',
     '.qmdoc-page .qd-inner{padding:14mm 14mm 18mm}',
     '.qd-brand{display:inline-flex;align-items:center;gap:2.5mm}.qd-mark,.qd-word{display:block;max-width:none}',
     '.qd-head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #16BCDC;padding-bottom:4mm;margin-bottom:5mm;gap:6mm}',
@@ -508,6 +513,7 @@
       'body.qmdoc-printing #qmdoc-overlay .qmdoc-bar{display:none!important}body.qmdoc-printing #qmdoc-overlay .qmdoc-scroll{overflow:visible!important;padding:0!important;flex:none}body.qmdoc-printing #qmdoc-overlay .qmdoc-root{display:block!important;gap:0}' +
       'body.qmdoc-printing .qmdoc-page{box-shadow:none;margin:0;break-after:page;min-height:0;height:296.5mm;overflow:hidden}body.qmdoc-printing .qmdoc-page.landscape{height:209.5mm}' +
       'body.qmdoc-printing .qmdoc-page.flow{height:auto;overflow:visible}' +
+      'body.qmdoc-printing .qmdoc-root[data-flow="1"] .qmdoc-page:not(.flow):not(.thermal){height:270mm;min-height:0}' +
       'body.qmdoc-printing .qmdoc-page.thermal{width:80mm;height:auto;overflow:visible}' +
       'body.qmdoc-printing .qmdoc-page:last-child{break-after:auto}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}',
     '@media print and (orientation:landscape){}'
