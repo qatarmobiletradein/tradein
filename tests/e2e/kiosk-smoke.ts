@@ -302,6 +302,7 @@ async function main() {
     await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
     const slipText = (await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('body').textContent()) ?? '';
     check(/NOT A PAYMENT RECEIPT/.test(slipText) && /Amount to pay at the Carrefour POS/.test(slipText), 'the repair payment slip: not a payment receipt, pay at the Carrefour POS');
+    check(/2000011095666/.test(slipText) && /QM Electronic repair service/.test(slipText), 'the repair payment slip carries the Carrefour POS item QR code (2000011095666)');
     await p.screenshot({ path: `${OUT}/repair-slip.png` }); await dump(p, 'kiosk-print-order', 'repair-slip');
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
     await p.locator('[data-qm="repair-deliver"]').click();
@@ -351,6 +352,7 @@ async function main() {
       const text = (await f.locator('body').textContent()) ?? '';
       if (!replacement) {
         const front = (await f.locator('.front').textContent()) ?? '';
+        check(/2000011095659/.test(text) && /QM Screen protection/.test(text) && await f.locator('[data-qm="pos-barcode"] svg').count() === 1, 'the protection slip carries the Carrefour POS item QR code (2000011095659)');
         check(/Screen Protection Payment Slip/.test(text) && /NOT A PAYMENT RECEIPT/.test(text) && /SCREEN PROTECTION PLAN/.test(text) && /خطة حماية الشاشة/.test(text) && !/[\u0600-\u06FF]/.test(front),
           'the protection slip: front in English, not a payment receipt, the plan policy on the back in English and Arabic');
         await p.screenshot({ path: `${OUT}/protection-slip.png` }); await dump(p, 'kiosk-print-order', 'protection-slip');

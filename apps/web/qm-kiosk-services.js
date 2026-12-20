@@ -124,6 +124,17 @@
     out.push('IMEI ' + (o.imei || '\u2014') + (o.planId ? ' \u00b7 plan ' + o.planId : '') + (p ? ' \u00b7 ' + p.left + ' replacement' + (p.left === 1 ? '' : 's') + ' left \u00b7 valid until ' + p.expires : '') + '. See the policy overleaf.');
     return out;
   }
+  // Carrefour POS items (owner request 2026-12-20): the cashier scans this barcode to charge the customer.
+  var POS_ITEM = {
+    SCREEN_PROTECTION: { code: '2000011095659', name: 'QM Screen protection' },
+    REPAIR: { code: '2000011095666', name: 'QM Electronic repair service' }
+  };
+  function posItemBlock(o, cls) {
+    var it = POS_ITEM[o.service]; if (!it) return '';
+    // A QR code of the Carrefour item code (owner request 2026-12-20).
+    return '<div class="' + cls + '" data-qm="pos-barcode">' + orderQr(it.code) + '<div><div class="pl">Carrefour POS item \u00b7 scan at the checkout</div>' +
+      '<div class="pc">' + it.code + '</div><div class="pn">' + esc(it.name) + '</div></div></div>';
+  }
   // What the Carrefour stamp confirms (owner request 2026-12-19).
   function stampNote(o) {
     return o.service === 'REPAIR' ? 'Carrefour POS stamp \u2014 confirms the repair amount has been received from the customer'
@@ -167,7 +178,9 @@
       '.foot{display:grid;grid-template-columns:' + (stamp ? '1fr 1fr 1.1fr' : '1fr 1fr') + ';gap:18px;margin-top:28px;align-items:end}.sig{border-top:1px solid #9AA5B1;padding-top:5px;color:#56606B;font-size:11px}' +
       '.stamp{border:1.5px dashed #9AA5B1;border-radius:10px;height:34mm;display:flex;align-items:flex-end;justify-content:center;padding:6px 8px;color:#6B7785;font-size:10px;line-height:1.35;text-align:center}' +
       '.front{position:relative;height:268mm;overflow:hidden}.front .qr{position:absolute;left:0;bottom:0;margin:0}.qr{display:flex;align-items:center;gap:12px;margin-top:20px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
-      '.back{break-before:page;page-break-before:always}';
+      '.back{break-before:page;page-break-before:always}' +
+      '.posb{display:inline-flex;align-items:center;gap:12px;margin-top:14px;padding:8px 14px 8px 8px;border:1px solid #DCE3E8;border-radius:8px}.posb svg{width:24mm;height:24mm;display:block}' +
+      '.posb .pl{font-size:10px;color:#56606B;letter-spacing:.05em;text-transform:uppercase;margin-bottom:3px}.posb .pc{font:600 13px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em}.posb .pn{font-size:11.5px;font-weight:600}';
     var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body><div class="sheet front">' +
       '<div class="top"><div>' + (window.QMDocs && QMDocs.brand ? '<div class="brand">' + QMDocs.brand(15) + '</div>' : '<div class="brand">Qatar <i>Mobile</i></div>') + '<div class="where">' + esc(place ? 'Kiosk · ' + place : 'Kiosk') + '</div></div>' +
       '<div class="doc"><h1>' + esc(slipTitle(o)) + '</h1><div class="ref">' + esc(o.orderId) + '</div><div class="d">' + esc(o.createdAt) + '</div></div></div>' +
@@ -179,7 +192,7 @@
       (rows ? '<table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr></thead><tbody>' + rows + '</tbody></table>' +
         '<div class="tot"><span>' + (payable ? 'Amount to pay at the Carrefour POS' : paid ? 'Total paid at the Carrefour POS' : 'Estimated total') + '</span><b>' +
         esc(QM.money(o.total)) + ' ' + esc(o.currency || CUR) + '</b></div>' : '') +
-      plan +
+      plan + (payable ? posItemBlock(o, 'posb') : '') +
       '<div class="foot"><div class="sig">Customer signature<br>' + esc(o.customerName || '') + '</div><div class="sig">Qatar Mobile staff<br>' + esc(o.staffName || '') + '</div>' + stamp + '</div>' +
       (qr ? '<div class="qr" data-qm="order-qr">' + qr + '<div>Reference<b>' + esc(o.orderId) + '</b>Scan at the kiosk to open this ' + (repair ? 'job' : 'order') + '.</div></div>' : '') +
       '</div>' +
@@ -229,7 +242,8 @@
       '.amt{text-align:center;font-size:17pt;font-weight:900;margin:1mm 0}.stamp{border:1px dashed #000;height:22mm;margin-top:3mm;display:flex;align-items:flex-end;justify-content:center;font-size:7pt;padding:1mm;text-align:center}' +
       '.sig{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-top:6mm;font-size:7.5pt}.sig div{border-top:1px solid #000;padding-top:1mm}' +
       '.qr{display:flex;align-items:center;gap:3mm}.qr svg{width:24mm;height:24mm}.qr b{display:block;font-family:monospace}' +
-      '.terms{font-size:6.6pt;line-height:1.35}.terms div{margin-top:.8mm}';
+      '.terms{font-size:6.6pt;line-height:1.35}.terms div{margin-top:.8mm}' +
+      '.posb{display:flex;align-items:center;gap:3mm;margin:2mm 0}.posb svg{width:24mm;height:24mm}.posb .pl{font-size:7pt}.posb .pc{font:700 9pt monospace;letter-spacing:.08em}.posb .pn{font-size:7.5pt;font-weight:700}';
     var qr = orderQr(o.orderId);
     var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body>' +
       '<div class="lg">' + logo + '</div><h1>' + esc(slipTitle(o)) + '</h1><div class="ref">' + esc(o.orderId) + '</div><div class="c">' + esc(o.createdAt) + '</div>' +
@@ -241,6 +255,7 @@
       (o.complaint ? '<hr><b>Problem</b><div>' + esc(o.complaint) + '</div>' : '') + (o.diagnosis ? '<b>Diagnosis</b><div>' + esc(o.diagnosis) + '</div>' : '') +
       (lines ? '<hr>' + lines + '<hr><div class="c">' + (payable ? 'Amount to pay at the Carrefour POS' : paid ? 'Total paid at the Carrefour POS' : 'Estimated total') + '</div>' +
         '<div class="amt">' + esc(QM.money(o.total)) + ' ' + esc(o.currency || CUR) + '</div>' : '') +
+      (payable ? posItemBlock(o, 'posb') : '') +
       (!repair ? '<div class="box" style="font-weight:400">' + planLines(o).map(function (x, i) { return i ? '<div>' + esc(x) + '</div>' : '<b>' + esc(x) + '</b>'; }).join('') + '</div>' : '') +
       (payable || paid ? '<div class="stamp">' + esc(stampNote(o)) + '</div>' : '') +
       '<div class="sig"><div>Customer<br>' + esc(o.customerName || '') + '</div><div>Qatar Mobile staff<br>' + esc(o.staffName || '') + '</div></div>' +
