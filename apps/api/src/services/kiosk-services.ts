@@ -938,13 +938,13 @@ export async function bulkStockItems(ctx: Ctx, p: { section?: string; branchId?:
 }
 
 async function purchaseInto(ctx: Ctx, st: { branchId: string; vendorId: string; name: string }, supplier: string | null, reference: string | null, note: string,
-  lines: { id: string; name: string; qty: number; costC: number | null }[]) {
+  lines: { id: string; name: string; qty: number; costC: number | null }[], poId: string | null = null) {
   const pid = await nextId(ctx.db, 'KPU');
   const total = lines.reduce((a, l) => a + (l.costC ?? 0) * l.qty, 0);
-  await ctx.db.query(`insert into public.kiosk_purchases (id, branch_id, supplier, reference, note, total_cost, lines, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+  await ctx.db.query(`insert into public.kiosk_purchases (id, branch_id, supplier, reference, note, total_cost, lines, created_by, po_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
     [pid, st.branchId, supplier, reference, note || null, centsToDecimal(total),
-      JSON.stringify(lines.map((l) => ({ stockItemId: l.id, name: l.name, quantity: l.qty, unitCost: l.costC === null ? null : centsToNumber(l.costC) }))), ctx.p.name]);
-  for (const l of lines) await moveStock(ctx, st.branchId, l.id, l.qty, 'PURCHASE', { refId: pid, note: [supplier, reference, note].filter(Boolean).join(' · ') || undefined });
+      JSON.stringify(lines.map((l) => ({ stockItemId: l.id, name: l.name, quantity: l.qty, unitCost: l.costC === null ? null : centsToNumber(l.costC) }))), ctx.p.name, poId]);
+  for (const l of lines) await moveStock(ctx, st.branchId, l.id, l.qty, 'PURCHASE', { refId: pid, note: [poId, supplier, reference, note].filter(Boolean).join(' · ') || undefined });
   await audit(ctx, ACTIONS.KIOSK_PURCHASE, 'KIOSK_PURCHASE', pid, { newValue: centsToNumber(total), vendorId: st.vendorId, branchId: st.branchId,
     details: { supplier: supplier ?? undefined, lines: lines.map((l) => `${l.qty} x ${l.name}`) } });
   return pid;
@@ -1153,5 +1153,159 @@ export async function stockDashboard(ctx: Ctx) {
       devices: sum((x) => x.devices), readyToHandOver: sum((x) => x.readyToHandOver), sales30: sum((x) => x.protection.total + x.repair.total) },
     lowItems: lowItems.map((l) => ({ name: l.name, store: l.store, quantity: l.quantity, lowStockLevel: l.low_stock_level })),
     moves: (await movesOf(ctx, null, null)).moves.slice(0, 15),
+    purchaseOrders: (await ctx.db.query<PoRow>(`${PO_SELECT} where o.status in ('DRAFT','SENT','PARTIAL') order by o.expected_date nulls last, o.created_at limit 20`)).rows.map((r) => poView(r)),
   };
+}
+
+/* ---------- purchase orders (owner request 2026-12-20) ----------
+   DRAFT (editable) → SENT (printed for the supplier) → PARTIAL → RECEIVED; what will not come is closed with a reason
+   (CLOSED, or CANCELLED when nothing was received). Only received quantities enter the store, each receipt a purchase. */
+const PO_STATUS: Record<string, string> = { DRAFT: 'Draft', SENT: 'Sent to the supplier', PARTIAL: 'Partly received', RECEIVED: 'Received', CLOSED: 'Closed', CANCELLED: 'Cancelled' };
+interface PoRow { id: string; supplier: string; supplier_contact: string | null; branch_id: string; status: string; expected_date: string | null; note: string | null;
+  total_cost: string; created_by: string | null; created_at: Date; sent_at: Date | null; sent_by: string | null; closed_at: Date | null; close_reason: string | null;
+  store_name?: string; vendor_name?: string; ordered?: number; received?: number }
+interface PoLine { line_no: number; stock_item_id: string; name: string; quantity: number; received: number; unit_cost: string | null; sku?: string | null }
+
+function poView(r: PoRow, lines?: PoLine[]) {
+  const ed = r.expected_date as unknown;
+  const due = !ed ? '' : ed instanceof Date
+    ? `${ed.getFullYear()}-${String(ed.getMonth() + 1).padStart(2, '0')}-${String(ed.getDate()).padStart(2, '0')}` : String(ed).slice(0, 10);
+  const open = ['SENT', 'PARTIAL'].includes(r.status);
+  return {
+    poId: r.id, supplier: r.supplier, supplierContact: r.supplier_contact ?? '', branchId: r.branch_id, store: r.store_name ?? '', vendor: r.vendor_name ?? '',
+    status: r.status, statusLabel: PO_STATUS[r.status] ?? r.status, expectedDate: due, overdue: open && !!due && due < new Date().toISOString().slice(0, 10),
+    note: r.note ?? '', total: centsToNumber(toCentsOrNull(r.total_cost) ?? 0), currency: CURRENCY, createdBy: r.created_by ?? '', createdAt: fmtDateTime(r.created_at),
+    sentAt: fmtDateTime(r.sent_at), sentBy: r.sent_by ?? '', closedAt: fmtDateTime(r.closed_at), closeReason: r.close_reason ?? '',
+    ordered: Number(r.ordered ?? 0), received: Number(r.received ?? 0),
+    ...(lines ? { lines: lines.map((l) => ({ lineNo: l.line_no, stockItemId: l.stock_item_id, name: l.name, sku: l.sku ?? '', quantity: l.quantity, received: l.received,
+      outstanding: l.quantity - l.received, unitCost: l.unit_cost === null ? null : centsToNumber(toCentsOrNull(l.unit_cost) ?? 0),
+      lineTotal: centsToNumber((toCentsOrNull(l.unit_cost) ?? 0) * l.quantity) })) } : {}),
+  };
+}
+const PO_SELECT = `select o.*, s.name as store_name, v.name as vendor_name,
+    (select coalesce(sum(quantity),0)::int from public.kiosk_purchase_order_lines l where l.po_id = o.id) as ordered,
+    (select coalesce(sum(received),0)::int from public.kiosk_purchase_order_lines l where l.po_id = o.id) as received
+  from public.kiosk_purchase_orders o join public.branches b on b.id = o.branch_id join public.vendors v on v.id = b.vendor_id
+  left join public.kiosk_stores s on s.branch_id = o.branch_id`;
+
+async function loadPo(ctx: Ctx, poId: unknown, lock = false) {
+  stockManager(ctx);
+  const r = (await ctx.db.query<PoRow>(`${PO_SELECT} where o.id = $1${lock ? ' for update of o' : ''}`, [trim(String(poId ?? ''))])).rows[0];
+  if (!r) throw notFound('Purchase order not found.');
+  const lines = (await ctx.db.query<PoLine>(`select l.*, i.sku from public.kiosk_purchase_order_lines l join public.kiosk_stock_items i on i.id = l.stock_item_id
+    where l.po_id = $1 order by l.line_no`, [r.id])).rows;
+  return { r, lines };
+}
+
+/** stock.purchaseOrders: every purchase order, newest first (optionally one status, or "OPEN"). */
+export async function stockPurchaseOrders(ctx: Ctx, p: { status?: string }) {
+  stockManager(ctx);
+  const st = trim(p.status).toUpperCase() || null;
+  const rows = (await ctx.db.query<PoRow>(`${PO_SELECT} where ($1::text is null or o.status = $1 or ($1 = 'OPEN' and o.status in ('DRAFT','SENT','PARTIAL')))
+    order by o.created_at desc limit 300`, [st])).rows;
+  return { ok: true, currency: CURRENCY, orders: rows.map((r) => poView(r)) };
+}
+
+/** stock.purchaseOrder: one purchase order with its lines. */
+export async function stockPurchaseOrder(ctx: Ctx, p: { poId?: string }) {
+  const { r, lines } = await loadPo(ctx, p.poId);
+  return { ok: true, order: poView(r, lines) };
+}
+
+/** stock.savePurchaseOrder: create a purchase order, or change a draft. */
+export async function savePurchaseOrder(ctx: Ctx, p: { poId?: string; supplier?: string; supplierContact?: string; branchId?: string; expectedDate?: string; note?: string;
+  lines?: { stockItemId?: string; quantity?: unknown; unitCost?: unknown }[] }) {
+  stockManager(ctx);
+  let ex: PoRow | undefined;
+  if (trim(p.poId)) {
+    ex = (await loadPo(ctx, p.poId, true)).r;
+    if (ex.status !== 'DRAFT') throw fail('Only a draft purchase order can be changed. This one is "' + (PO_STATUS[ex.status] ?? ex.status) + '".');
+  }
+  const supplier = trim(p.supplier).replace(/\s+/g, ' ') || ex?.supplier || '';
+  if (supplier.length < 2) throw fail('Enter the supplier.');
+  const st = await storeOf(ctx, p.branchId ?? ex?.branch_id);
+  const due = trim(p.expectedDate) || null;
+  if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw invalid('The expected date is a date.');
+  const want = (p.lines ?? []).filter((l) => trim(l.stockItemId));
+  if (!want.length) throw fail('Add at least one item.');
+  const items = (await ctx.db.query<{ id: string; name: string; unit_cost: string | null }>('select id, name, unit_cost from public.kiosk_stock_items where id = any($1::text[])',
+    [want.map((l) => trim(l.stockItemId))])).rows;
+  const lines = want.map((l) => {
+    const it = items.find((x) => x.id === trim(l.stockItemId));
+    if (!it) throw notFound('Item not found.');
+    const c = moneyOrNull(l.unitCost, 'cost');
+    return { id: it.id, name: it.name, qty: qtyOf(l.quantity), costC: c ?? toCentsOrNull(it.unit_cost) };
+  });
+  const total = lines.reduce((a, l) => a + (l.costC ?? 0) * l.qty, 0);
+  const id = ex ? ex.id : await nextId(ctx.db, 'PO');
+  if (ex) {
+    await ctx.db.query(`update public.kiosk_purchase_orders set supplier=$2, supplier_contact=$3, branch_id=$4, expected_date=$5, note=$6, total_cost=$7, updated_at=now() where id=$1`,
+      [id, supplier, trim(p.supplierContact) || null, st.branchId, due, trim(p.note) || null, centsToDecimal(total)]);
+    await ctx.db.query('delete from public.kiosk_purchase_order_lines where po_id = $1', [id]);
+  } else {
+    await ctx.db.query(`insert into public.kiosk_purchase_orders (id, supplier, supplier_contact, branch_id, expected_date, note, total_cost, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [id, supplier, trim(p.supplierContact) || null, st.branchId, due, trim(p.note) || null, centsToDecimal(total), ctx.p.name]);
+  }
+  for (const [i, l] of lines.entries()) {
+    await ctx.db.query(`insert into public.kiosk_purchase_order_lines (po_id, line_no, stock_item_id, name, quantity, unit_cost) values ($1,$2,$3,$4,$5,$6)`,
+      [id, i + 1, l.id, l.name, l.qty, l.costC === null ? null : centsToDecimal(l.costC)]);
+  }
+  await audit(ctx, ACTIONS.KIOSK_PURCHASE_ORDER, 'KIOSK_PURCHASE_ORDER', id, { newValue: ex ? 'DRAFT_SAVED' : 'CREATED', vendorId: st.vendorId, branchId: st.branchId,
+    details: { supplier, total: centsToNumber(total), lines: lines.map((l) => `${l.qty} x ${l.name}`) } });
+  return { ...(await stockPurchaseOrder(ctx, { poId: id })), message: ex ? 'Purchase order saved.' : `Purchase order ${id} created as a draft.` };
+}
+
+/** stock.sendPurchaseOrder: the draft is final and goes to the supplier. */
+export async function sendPurchaseOrder(ctx: Ctx, p: { poId?: string }) {
+  const { r } = await loadPo(ctx, p.poId, true);
+  if (r.status !== 'DRAFT') throw fail('This purchase order has already been sent.');
+  await ctx.db.query(`update public.kiosk_purchase_orders set status = 'SENT', sent_at = now(), sent_by = $2, updated_at = now() where id = $1`, [r.id, ctx.p.name]);
+  await audit(ctx, ACTIONS.KIOSK_PURCHASE_ORDER, 'KIOSK_PURCHASE_ORDER', r.id, { oldValue: 'DRAFT', newValue: 'SENT', branchId: r.branch_id });
+  return { ...(await stockPurchaseOrder(ctx, { poId: r.id })), message: `Purchase order ${r.id} sent. Print it for the supplier.` };
+}
+
+/** stock.receivePurchaseOrder: what arrived enters the store (a purchase); the rest stays outstanding. */
+export async function receivePurchaseOrder(ctx: Ctx, p: { poId?: string; reference?: string; note?: string; lines?: { stockItemId?: string; quantity?: unknown }[] }) {
+  const { r, lines } = await loadPo(ctx, p.poId, true);
+  if (!['SENT', 'PARTIAL'].includes(r.status)) throw fail(r.status === 'DRAFT' ? 'Send the purchase order before receiving it.' : 'This purchase order is no longer open.');
+  const st = await storeOf(ctx, r.branch_id);
+  const got = new Map<string, number>();
+  for (const l of p.lines ?? []) {
+    if (!trim(l.stockItemId) || l.quantity === undefined || l.quantity === '' || Number(l.quantity) === 0) continue;
+    got.set(trim(l.stockItemId), (got.get(trim(l.stockItemId)) ?? 0) + qtyOf(l.quantity));
+  }
+  if (!got.size) throw fail('Enter the quantities received.');
+  const recv: { id: string; name: string; qty: number; costC: number | null; line: PoLine }[] = [];
+  for (const [id, qty] of got) {
+    const line = lines.find((l) => l.stock_item_id === id);
+    if (!line) throw fail('That item is not on this purchase order.');
+    const left = line.quantity - line.received;
+    if (qty > left) throw fail(`"${line.name}": ${qty} received but only ${left} outstanding on the order.`);
+    recv.push({ id, name: line.name, qty, costC: toCentsOrNull(line.unit_cost), line });
+  }
+  for (const x of recv) {
+    await ctx.db.query('update public.kiosk_purchase_order_lines set received = received + $3 where po_id = $1 and line_no = $2', [r.id, x.line.line_no, x.qty]);
+    if (x.costC !== null) await ctx.db.query('update public.kiosk_stock_items set unit_cost = $2, updated_at = now() where id = $1', [x.id, centsToDecimal(x.costC)]);
+  }
+  const pid = await purchaseInto(ctx, st, r.supplier, trim(p.reference) || null, trim(p.note) || `Received against ${r.id}`, recv, r.id);
+  const left = (await ctx.db.query<{ n: number }>('select coalesce(sum(quantity - received),0)::int as n from public.kiosk_purchase_order_lines where po_id = $1', [r.id])).rows[0]!.n;
+  const status = left === 0 ? 'RECEIVED' : 'PARTIAL';
+  await ctx.db.query(`update public.kiosk_purchase_orders set status = $2, updated_at = now(), closed_at = case when $2 = 'RECEIVED' then now() else closed_at end where id = $1`, [r.id, status]);
+  await audit(ctx, ACTIONS.KIOSK_PURCHASE_ORDER, 'KIOSK_PURCHASE_ORDER', r.id, { oldValue: r.status, newValue: status, branchId: r.branch_id,
+    details: { purchaseId: pid, received: recv.map((x) => `${x.qty} x ${x.name}`) } });
+  const units = recv.reduce((a, x) => a + x.qty, 0);
+  return { ...(await stockPurchaseOrder(ctx, { poId: r.id })), purchaseId: pid,
+    message: `${units} item${units === 1 ? '' : 's'} received into ${st.name}` + (left ? ` · ${left} still outstanding.` : ' · the order is complete.') };
+}
+
+/** stock.closePurchaseOrder: what has not come will not come (closed), or the whole order is cancelled. */
+export async function closePurchaseOrder(ctx: Ctx, p: { poId?: string; reason?: string }) {
+  const { r } = await loadPo(ctx, p.poId, true);
+  if (!['DRAFT', 'SENT', 'PARTIAL'].includes(r.status)) throw fail('This purchase order is already closed.');
+  const reason = trim(p.reason);
+  if (reason.length < 2) throw fail('Say why the purchase order is closed.');
+  const status = r.status === 'PARTIAL' ? 'CLOSED' : 'CANCELLED';
+  await ctx.db.query(`update public.kiosk_purchase_orders set status = $2, closed_at = now(), close_reason = $3, updated_at = now() where id = $1`, [r.id, status, reason.slice(0, 300)]);
+  await audit(ctx, ACTIONS.KIOSK_PURCHASE_ORDER, 'KIOSK_PURCHASE_ORDER', r.id, { oldValue: r.status, newValue: status, branchId: r.branch_id, details: { reason } });
+  return { ...(await stockPurchaseOrder(ctx, { poId: r.id })), message: status === 'CANCELLED' ? `Purchase order ${r.id} cancelled.` : `Purchase order ${r.id} closed; the rest will not be received.` };
 }

@@ -74,6 +74,39 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     expect((await t.call('stock.dashboard', agent, {})).status).toBe(403);
   });
 
+  it('a purchase order: draft, sent, received in two deliveries, only received quantities enter the store', async () => {
+    const before = ((await ok(t.call('stock.store', sm, { branchId: 'BR-0002', section: 'SPARE_PARTS' }))).items as { stockItemId: string; quantity: number }[])
+      .find((i) => i.stockItemId === screenPart)?.quantity ?? 0;
+    const po = await ok(t.call('stock.savePurchaseOrder', sm, { supplier: 'Doha Parts Trading', branchId: 'BR-0002', expectedDate: '2026-12-30',
+      lines: [{ stockItemId: screenPart, quantity: 5, unitCost: 200 }, { stockItemId: glass, quantity: 10 }] }));
+    const o = po.order as { poId: string; status: string; total: number; lines: unknown[] };
+    expect(o).toMatchObject({ status: 'DRAFT', total: 1000 + 10 * 18, expectedDate: '2026-12-30' });
+    expect(o.poId).toMatch(/^PO-/);
+    expect((await t.call('stock.receivePurchaseOrder', sm, { poId: o.poId, lines: [{ stockItemId: screenPart, quantity: 1 }] }, idemKey())).body.message).toMatch(/Send the purchase order/);
+    await ok(t.call('stock.savePurchaseOrder', sm, { poId: o.poId, supplier: 'Doha Parts Trading', branchId: 'BR-0002', lines: [{ stockItemId: screenPart, quantity: 6, unitCost: 200 }] }));
+    expect((await ok(t.call('stock.sendPurchaseOrder', sm, { poId: o.poId }, idemKey()))).order).toMatchObject({ status: 'SENT', total: 1200 });
+    expect((await t.call('stock.savePurchaseOrder', sm, { poId: o.poId, supplier: 'X', branchId: 'BR-0002', lines: [{ stockItemId: screenPart, quantity: 1 }] })).body.message).toMatch(/Only a draft/);
+    expect((await t.call('stock.receivePurchaseOrder', sm, { poId: o.poId, lines: [{ stockItemId: screenPart, quantity: 7 }] }, idemKey())).body.message).toMatch(/only 6 outstanding/);
+    const r1 = await ok(t.call('stock.receivePurchaseOrder', sm, { poId: o.poId, reference: 'DN-1', lines: [{ stockItemId: screenPart, quantity: 4 }] }, idemKey()));
+    expect(r1.order).toMatchObject({ status: 'PARTIAL', received: 4, ordered: 6 });
+    let q = ((await ok(t.call('stock.store', sm, { branchId: 'BR-0002', section: 'SPARE_PARTS' }))).items as { stockItemId: string; quantity: number }[]).find((i) => i.stockItemId === screenPart)!.quantity;
+    expect(q).toBe(before + 4);
+    const dash = await ok(t.call('stock.dashboard', sm, {}));
+    expect((dash.purchaseOrders as { poId: string }[]).some((x) => x.poId === o.poId)).toBe(true);
+    const r2 = await ok(t.call('stock.receivePurchaseOrder', sm, { poId: o.poId, lines: [{ stockItemId: screenPart, quantity: 2 }] }, idemKey()));
+    expect(r2.order).toMatchObject({ status: 'RECEIVED' });
+    q = ((await ok(t.call('stock.store', sm, { branchId: 'BR-0002', section: 'SPARE_PARTS' }))).items as { stockItemId: string; quantity: number }[]).find((i) => i.stockItemId === screenPart)!.quantity;
+    expect(q).toBe(before + 6);
+    expect((await t.call('stock.closePurchaseOrder', sm, { poId: o.poId, reason: 'x y' })).body.message).toMatch(/already closed/);
+    // A second order is cancelled before anything arrives; the kiosk cannot see purchase orders.
+    const p2 = await ok(t.call('stock.savePurchaseOrder', sm, { supplier: 'Other', branchId: 'BR-0001', lines: [{ stockItemId: glass, quantity: 3 }] }));
+    const id2 = (p2.order as { poId: string }).poId;
+    expect((await ok(t.call('stock.closePurchaseOrder', sm, { poId: id2, reason: 'Ordered by mistake' }))).order).toMatchObject({ status: 'CANCELLED' });
+    expect((await t.call('stock.purchaseOrders', admin, {})).status).toBe(403);
+    // Put the part's cost back for the tests that follow.
+    await ok(t.call('stock.saveItem', sm, { stockItemId: screenPart, unitCost: 220 }));
+  });
+
   it('screen protection: product from the store, device and IMEI, slip first, paid at the POS, then 3 replacements in a year at 20 QAR', async () => {
     const imei = '490154203237518';
     const q = await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid, imei }));
