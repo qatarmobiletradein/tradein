@@ -122,7 +122,7 @@
       '<div class="qd-sub">' + esc(d.vendorName) + ' · ' + esc(d.branchName) + '</div>') +
       '<div class="qd-hero"><div><div class="qd-hero-label">' + bi('Approved trade-in value', 'القيمة المعتمدة') + '</div><div class="qd-hero-value">' + esc(qar(d.approvedValue, d.currency)) + '</div>' +
       '<div class="qd-hero-meta">' + esc(d.approvalStatus) + (d.approvedDate ? ' · ' + esc(d.approvedDate) : '') + ' · ' + esc(d.statusLabel) + '</div></div>' +
-      (qr ? '<div class="qd-qrbox">' + qr + '<div class="qd-qrcap">' + bi('Order verification', 'التحقق من الطلب') + '<br><small>Not a voucher · no cash value</small></div></div>' : '') + '</div>' +
+      (qr ? '<div class="qd-qrbox qd-qrfix">' + qr + '<div class="qd-qrcap">' + bi('Order verification', 'التحقق من الطلب') + '<br><small>Not a voucher · no cash value</small></div></div>' : '') + '</div>' +
       '<div class="qd-grid2">' +
       section('Customer', 'العميل', kv('Name', 'الاسم', esc(d.customerName)) + kv('Registered mobile', 'رقم الجوال المسجل', esc(d.customerPhone))) +
       section('Vendor and branch', 'الشريك والفرع', kv('Vendor', 'الشريك', esc(d.vendorName)) + kv('Branch', 'الفرع', esc(d.branchName))) +
@@ -190,7 +190,7 @@
 
   function receiptQr(d) {
     var qr = qrSvg(verifyUrl(d.verifyPath), 24);
-    return qr ? '<div class="qd-qrbox">' + qr + '<div class="qd-qrcap">Scan to verify this receipt<br><small>' + esc(d.tradeInId) + '</small></div></div>' : '';
+    return qr ? '<div class="qd-qrbox qd-qrfix">' + qr + '<div class="qd-qrcap">Scan to verify this receipt<br><small>' + esc(d.tradeInId) + '</small></div></div>' : '';
   }
 
   function externalDoc(d) {
@@ -201,13 +201,12 @@
     // never says the points were added, and carries no MY CLUB account details.
     var body = (club
       ? header('Trade-In Device Receipt', 'إيصال استلام جهاز للاستبدال', d.tradeInId, '<div class="qd-sub">Qatar Mobile · ' + esc([d.vendor, d.branch].filter(Boolean).join(' – ')) + '</div>') +
-        '<div class="qd-banner">' + bi('Device received by Qatar Mobile. Take this slip to Carrefour Customer Service to receive your MY CLUB points.',
-          'تم استلام الجهاز من قطر موبايل. يرجى تقديم هذا الإيصال لدى خدمة العملاء في كارفور لاستلام نقاط ماي كلوب.') + '</div>'
+        '<div class="qd-banner"><b>' + bi('Device received by Qatar Mobile.') + '</b><br>' + bi('Take this slip to Carrefour Customer Service to receive your MY CLUB points.') + '</div>'
       : header('Credit / Voucher Issuance Confirmation', 'تأكيد إصدار الرصيد / القسيمة', d.number, '<div class="qd-sub">' + esc(d.vendor) + '</div>') +
         '<div class="qd-banner">' + bi('Proof of credit or voucher issued externally by ' + d.vendor + '. This is NOT a Qatar Mobile redeemable voucher.',
           'إثبات رصيد أو قسيمة صادرة خارجيًا من ' + d.vendor + '. هذه ليست قسيمة قطر موبايل قابلة للاستبدال.') + '</div>') +
       '<div class="qd-hero"><div><div class="qd-hero-label">' + (club ? bi('Agreed trade-in value', 'قيمة الاستبدال المتفق عليها') : bi('Confirmed amount', 'المبلغ المؤكد')) + '</div><div class="qd-hero-value">' + esc(qar(d.amount, d.currency)) + '</div>' +
-      '<div class="qd-hero-meta">' + (club ? 'Not cash · MY CLUB points are added by Carrefour only · ليست قيمة نقدية، تُضاف نقاط ماي كلوب من كارفور فقط' : esc(d.methodLabel)) + ' · ' + esc(d.issuedDate) + '</div></div>' + receiptQr(d) + '</div>' +
+      '<div class="qd-hero-meta">' + (club ? 'Not cash · MY CLUB points are added by Carrefour only' : esc(d.methodLabel)) + ' · ' + esc(d.issuedDate) + '</div></div>' + receiptQr(d) + '</div>' +
       (club ? clubA4(d) : '<div class="qd-grid2">' +
       section('Account', 'الحساب', kv('Customer registered mobile (account identifier)', 'رقم الجوال المسجل (معرّف الحساب)', '<strong>' + esc(d.customerMobile) + '</strong>') + kv('Customer', 'العميل', esc(d.customerName))) +
       section('Issuance', 'الإصدار', kv('Issuance method', 'طريقة الإصدار', esc(d.methodLabel)) + kv('External reference', 'المرجع الخارجي', esc(d.externalReference) || 'Not provided') +
@@ -219,19 +218,18 @@
       '<p class="qd-note">' + esc(d.disclaimer || '') + '</p>' + footer((club ? 'Qatar Mobile device receipt ' + d.tradeInId : 'Issuance confirmation ' + d.number) + ' · recorded through the Qatar Mobile Trade-In platform');
     return page(body) + termsPage(club ? d.tradeInId : d.number, null, d);
   }
-  // A mobile number on the Carrefour slip shows only its last four digits.
-  function maskMobile(m) {
-    var s = String(m || ''); var digits = s.replace(/\D/g, '');
-    if (digits.length < 6) return s;
-    return (s.trim().charAt(0) === '+' ? '+' + digits.slice(0, 3) + ' ' : '') + '•••• ' + digits.slice(-4);
-  }
   function clubA4(d) {
     return '<div class="qd-grid2">' +
       section('Trade-in', 'الاستبدال', kv('Trade-in reference', 'مرجع الاستبدال', '<span class="qd-mono">' + esc(d.tradeInId) + '</span>') + kv('Date', 'التاريخ', esc(d.issuedDate)) +
         kv('Location', 'الموقع', esc([d.vendor, d.branch].filter(Boolean).join(' – '))) + kv('Received by', 'استلمه', 'Qatar Mobile · قطر موبايل')) +
-      section('Customer and device', 'العميل والجهاز', kv('Customer', 'العميل', esc(d.customerName)) + kv('Mobile', 'الجوال', esc(maskMobile(d.customerMobile))) +
+      section('Customer and device', 'العميل والجهاز', kv('Customer', 'العميل', esc(d.customerName)) + kv('Mobile (MY CLUB)', 'الجوال', '<strong>' + esc(d.customerMobile) + '</strong>') +
         kv('Device', 'الجهاز', esc(d.device)) + kv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', esc(d.imei))) +
-      '</div>';
+      '</div>' + clubStamp();
+  }
+  // Carrefour stamps the slip when the value is in the customer's MY CLUB account (owner request 2026-12-19).
+  var CLUB_STAMP = 'Carrefour stamp \u2014 confirms the trade-in value has been transferred to the customer\u2019s account in the MY CLUB app';
+  function clubStamp() {
+    return '<div class="qd-cstamp" data-qm="club-stamp"><span>' + esc(CLUB_STAMP) + '</span></div>';
   }
   function maskImei(v) { var s = String(v || ''); return s.length > 8 ? s.slice(0, 4) + '••••••••'.slice(0, Math.max(0, s.length - 7)) + s.slice(-3) : s; }
 
@@ -268,7 +266,7 @@
     var nChecks = (ev.checks || []).length + Object.keys(groups).length;
     var eqr = qrSvg(verifyUrl(d.verifyPath), 22);
     var body = header('Technical Evaluation Report', 'تقرير الفحص الفني', d.tradeInId, '<div class="qd-sub">' + esc(ev.inspectionId) + '</div>') +
-      (eqr ? '<div class="qd-qrbox" style="justify-content:flex-end">' + eqr + '<div class="qd-qrcap">Scan to verify<br><small>' + esc(d.tradeInId) + '</small></div></div>' : '') +
+      (eqr ? '<div class="qd-qrbox qd-qrfix">' + eqr + '<div class="qd-qrcap">Scan to verify<br><small>' + esc(d.tradeInId) + '</small></div></div>' : '') +
       '<div class="qd-grid3">' +
       '<div class="qd-tile"><div class="k">' + bi('Grade', 'التصنيف') + '</div><div class="v big">' + esc(ev.grade) + '</div><div class="s">' + esc(ev.gradeName) + '</div></div>' +
       '<div class="qd-tile"><div class="k">' + bi('Condition score', 'درجة الحالة') + '</div><div class="v big">' + esc(ev.conditionScore === null || ev.conditionScore === undefined ? '—' : ev.conditionScore) + '</div><div class="s">of 100</div></div>' +
@@ -353,10 +351,11 @@
 
   /* ------------------------------------------------------------- H. 80 mm thermal receipts (owner request 2026-12-14) */
 
-  var THERMAL_TYPES = { QM_VOUCHER: 1, CASH_RECEIPT: 1, EXTERNAL_CONFIRMATION: 1, ORDER: 1 };
+  var THERMAL_TYPES = { QM_VOUCHER: 1, CASH_RECEIPT: 1, EXTERNAL_CONFIRMATION: 1, ORDER: 1, EVALUATION: 1 };
   function tkv(en, ar, v) {
     if (v === '' || v === null || v === undefined) return '';
-    return '<div class="tr-kv"><span>' + esc(en) + (ar ? '<small dir="rtl" lang="ar">' + esc(ar) + '</small>' : '') + '</span><span dir="auto">' + esc(v) + '</span></div>';
+    // English only (owner request 2026-12-19): the Arabic label is ignored.
+    return '<div class="tr-kv"><span>' + esc(en) + '</span><span dir="auto">' + esc(v) + '</span></div>';
   }
   function thermalDoc(d) {
     var club = d.method === 'CARREFOUR_CLUB_CREDIT';
@@ -379,12 +378,12 @@
       // Qatar Mobile's device receipt for a Carrefour MY CLUB trade-in (owner request 2026-12-15).
       title = 'Trade-In Device Receipt'; titleAr = 'إيصال استلام جهاز للاستبدال';
       rows = tkv('Trade-in ref.', 'المرجع', d.tradeInId) + tkv('Date', 'التاريخ', d.issuedDate) + tkv('Location', 'الموقع', place) + '<hr>' +
-        tkv('Customer', 'العميل', d.customerName) + tkv('Mobile', 'الجوال', maskMobile(d.customerMobile)) + tkv('Device', 'الجهاز', d.device) + tkv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', d.imei);
+        tkv('Customer', 'العميل', d.customerName) + tkv('Mobile (MY CLUB)', 'الجوال', d.customerMobile) + tkv('Device', 'الجهاز', d.device) + tkv(d.identifierLabel || 'IMEI', 'الرقم التسلسلي', d.imei);
       amountLabel = 'Agreed trade-in value'; amountLabelAr = 'قيمة الاستبدال'; amount = d.amount;
       method = '';
-      box = '<div class="tr-box">Device received by Qatar Mobile. Take this slip to Carrefour Customer Service to receive your MY CLUB points.' +
-        '<div dir="rtl" lang="ar">تم استلام الجهاز من قطر موبايل. يرجى تقديم هذا الإيصال لدى خدمة العملاء في كارفور لاستلام نقاط ماي كلوب.</div></div>' +
-        '<div class="tr-note" style="text-align:center">Not cash · MY CLUB points are added by Carrefour only</div><div class="tr-note" dir="rtl" lang="ar" style="text-align:center">ليست قيمة نقدية · تُضاف نقاط ماي كلوب من كارفور فقط</div>';
+      box = '<div class="tr-box"><b>Device received by Qatar Mobile.</b><br>Take this slip to Carrefour Customer Service to receive your MY CLUB points.' +
+        '</div><div class="tr-note" style="text-align:center">Not cash · MY CLUB points are added by Carrefour only</div>' +
+        '<div class="tr-stamp">' + esc(CLUB_STAMP) + '</div>';
     } else if (d.type === 'EXTERNAL_CONFIRMATION') {
       var payer = d.vendor || 'the partner';
       title = club ? 'Carrefour MY CLUB Credit Receipt' : 'Voucher Confirmation';
@@ -398,6 +397,17 @@
         : payer + ' issued this voucher in its own systems. It is not a Qatar Mobile voucher. For any question about it, please contact ' + payer + '.';
       noteAr = club ? 'أضافت كارفور هذا الرصيد إلى حساب كارفور ماي كلوب المرتبط برقم الجوال المسجل. لأي استفسار عن الرصيد يرجى التواصل مع كارفور.'
         : 'أصدر ' + payer + ' هذه القسيمة في أنظمته، وهي ليست قسيمة قطر موبايل. لأي استفسار يرجى التواصل مع ' + payer + '.';
+    } else if (d.type === 'EVALUATION') {
+      var ev = d.evaluation || {}; var val = ev.valuation || {};
+      title = 'Technical Evaluation Report'; titleAr = '';
+      rows = tkv('Trade-in', '', d.tradeInId) + tkv('Inspection', '', ev.inspectionId) + tkv('Date', '', ev.evaluationDate) + tkv('Technician', '', ev.technician) + '<hr>' +
+        tkv('Device', '', d.device) + tkv('Colour', '', d.color) + tkv(d.identifierLabel || 'IMEI', '', d.imei) + tkv('IMEI matches', '', ev.imeiMatch ? 'Yes' : 'No') +
+        tkv('Battery health', '', ev.batteryHealth ? ev.batteryHealth + '%' : '') + tkv('Activation lock', '', ev.activationLock ? 'On' : 'Off') + '<hr>' +
+        tkv('Grade', '', [ev.grade, ev.gradeName].filter(Boolean).join(' · ')) + tkv('Condition score', '', ev.conditionScore === null || ev.conditionScore === undefined ? '' : ev.conditionScore + ' / 100') + '<hr>' +
+        '<div class="tr-checks">' + (ev.checks || []).map(function (c) { return '<div class="tr-kv"><span>' + esc(c.question) + '</span><span>' + esc(c.result) + (c.pass ? ' \u2713' : ' \u2717') + '</span></div>'; }).join('') + '</div><hr>' +
+        tkv('Base price', '', qar(val.basePrice, val.currency)) + tkv('Calculated value', '', qar(val.calculatedValue, val.currency)) +
+        (val.manualAdjustment ? tkv('Adjustment' + (val.adjustmentReason ? ' (' + val.adjustmentReason + ')' : ''), '', qar(val.manualAdjustment, val.currency)) : '');
+      amountLabel = 'Final valuation'; amountLabelAr = ''; amount = val.finalValue; method = d.approvalStatus || '';
     } else {
       title = 'Trade-In Order'; titleAr = 'طلب استبدال';
       rows = tkv('Order', 'رقم الطلب', d.tradeInId) + tkv('Status', 'الحالة', d.statusLabel) + tkv('Branch', 'الفرع', place) + '<hr>' +
@@ -409,20 +419,19 @@
     var url = verifyUrl(d.verifyPath);
     var qr = qrSvg(url, 30);
     var A = window.QM_ACK && isCarrefour(d) ? QM_ACK.data : null;
-    var terms = A ? '<div class="tr-terms"><b>Repair &amp; trade-in terms · الشروط والأحكام</b>' + A.sections.map(function (x) {
-      return '<div><b>' + esc(x.n + ' ' + x.en_t) + '</b> ' + x.en.map(esc).join(' ') + '</div><div dir="rtl" lang="ar"><b>' + esc(x.ar_t) + '</b> ' + x.ar.map(esc).join(' ') + '</div>';
-    }).join('') + '</div>' : window.QM_TERMS ? '<div class="tr-terms"><b>Terms and conditions · الشروط والأحكام</b><ol>' + QM_TERMS.en.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
-      '<ol dir="rtl" lang="ar">' + QM_TERMS.ar.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
+    var terms = A ? '<div class="tr-terms"><b>Terms, conditions &amp; policy</b>' + A.sections.map(function (x) {
+      return '<div><b>' + esc(x.n + ' ' + x.en_t) + '</b> ' + x.en.map(esc).join(' ') + '</div>';
+    }).join('') + '</div>' : window.QM_TERMS ? '<div class="tr-terms"><b>Terms and conditions</b><ol>' + QM_TERMS.en.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
       '<div>Accepted by the customer in the app (v' + esc(QM_TERMS.version) + ').</div></div>' : '';
     var body = '<div class="tr-brand">' + logoMark(13) + wordmark(8) + '</div>' +
-      '<div class="tr-title">' + esc(title) + '</div><div class="tr-title" dir="rtl" lang="ar">' + esc(titleAr) + '</div>' +
-      (d.status === 'VOIDED' ? '<div class="tr-box">CANCELLED · ملغاة</div>' : '') +
+      '<div class="tr-title">' + esc(title) + '</div>' +
+      (d.status === 'VOIDED' ? '<div class="tr-box">CANCELLED</div>' : '') +
       rows + '<hr>' +
-      '<div class="tr-sub">' + esc(amountLabel) + ' · <span dir="rtl" lang="ar">' + esc(amountLabelAr) + '</span></div>' +
-      '<div class="tr-amt">' + esc(qar(amount, d.currency)) + '</div>' + (method ? '<div class="tr-sub">' + esc(method) + '</div>' : '') + box +
-      (note ? '<hr><div class="tr-note">' + esc(note) + '</div><div class="tr-note" dir="rtl" lang="ar">' + esc(noteAr) + '</div>' : '') +
-      (sign ? '<div class="tr-sign"><div><span></span>Customer · العميل</div><div><span></span>Employee · الموظف</div></div>' : '') +
-      (qr ? '<hr><div class="tr-qr">' + qr + '<div class="tr-cap">Scan to verify · <span dir="rtl" lang="ar">امسح للتحقق</span></div><div class="tr-url">' + esc(url.replace(/^https?:\/\//, '')) + '</div></div>' : '') +
+      '<div class="tr-sub">' + esc(amountLabel) + '</div>' +
+      '<div class="tr-amt">' + esc(qar(amount, d.currency)) + '</div>' + (method ? '<div class="tr-sub">' + esc(String(method).split(' · ').filter(function (x) { return !/[\u0600-\u06FF]/.test(x); }).join(' · ')) + '</div>' : '') + box +
+      (note ? '<hr><div class="tr-note">' + esc(note) + '</div>' : '') +
+      (sign ? '<div class="tr-sign"><div><span></span>Customer</div><div><span></span>Employee</div></div>' : '') +
+      (qr ? '<hr><div class="tr-qr">' + qr + '<div><div class="tr-cap">Scan to verify</div><div class="tr-url">' + esc(d.tradeInId || d.number || '') + '</div></div></div>' : '') +
       (terms ? '<hr>' + terms : '') +
       '<hr><div class="tr-foot">Recorded through the Qatar Mobile Trade-In platform<br>Printed ' + esc(now()) + ' (Qatar time)</div>';
     return '<div class="qmdoc-page thermal"><div class="qd-inner">' + body + '</div></div>';
@@ -441,8 +450,8 @@
     '#qmdoc-overlay .qmdoc-bar button.pri{background:#16BCDC;border-color:#16BCDC;color:#fff;font-weight:600}',
     '#qmdoc-overlay .qmdoc-scroll{overflow:auto;flex:1;padding:1.2rem 0}',
     '.qmdoc-root{display:flex;flex-direction:column;align-items:center;gap:1rem}',
-    '.qmdoc-page{width:210mm;min-height:297mm;background:#fff;box-shadow:0 2px 10px rgba(16,24,40,.12);color:#1F2024;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Tahoma,"Noto Naskh Arabic",Arial,sans-serif;font-size:9.5pt;line-height:1.4;box-sizing:border-box;position:relative}',
-    '.qmdoc-page.landscape{width:297mm;min-height:210mm}',
+    '.qmdoc-page{width:210mm;min-height:297mm;background:#fff;box-shadow:0 2px 10px rgba(16,24,40,.12);color:#1F2024;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:9.5pt;line-height:1.4;box-sizing:border-box;position:relative}',
+    '.qmdoc-page.landscape{width:297mm;min-height:210mm}.qmdoc-page [lang=ar]{font-family:Arial,"Noto Naskh Arabic",Tahoma,sans-serif}',
     '.qd-checks{column-count:2;column-gap:7mm;font-size:8pt;line-height:1.3}.qd-checks.c3{column-count:3;font-size:7.4pt}' +
     '.qd-ck-g{break-after:avoid;font-weight:700;color:#0E5C7A;text-transform:uppercase;letter-spacing:.04em;font-size:7pt;margin:5px 0 1px;border-bottom:1px solid #DCE3E8}' +
     '.qd-ck{display:flex;gap:6px;break-inside:avoid;padding:1.5px 0;border-bottom:1px dotted #E2E8F0}.qd-ck span{flex:1;color:#3F4752}.qd-ck b{font-weight:600}.qd-ck i{font-style:normal;width:10px;text-align:center}',
@@ -456,17 +465,22 @@
     '.qd-hero{display:flex;justify-content:space-between;align-items:center;background:#F5F7F9;border:1px solid #E2E8F0;border-radius:3mm;padding:5mm 6mm;margin-bottom:5mm;gap:6mm}',
     '.qd-hero-label{color:#4A5568;font-size:9pt}.qd-hero-value{font-size:22pt;font-weight:700;color:#1F2024;letter-spacing:.3px}.qd-hero-meta{color:#4A5568;font-size:9pt}',
     '.qd-qrbox{display:flex;align-items:center;gap:3mm;text-align:start}.qd-qrcap{font-size:8pt;color:#4A5568}',
+    '.qd-cstamp{margin:6mm 0 0 auto;width:78mm;height:34mm;border:1.5px dashed #9AA5B1;border-radius:3mm;display:flex;align-items:flex-end;justify-content:center;padding:2mm 3mm;color:#6B7785;font-size:7.5pt;line-height:1.35;text-align:center}' +
+    '.tr-stamp{border:1px dashed #000;height:24mm;margin-top:3mm;display:flex;align-items:flex-end;justify-content:center;text-align:center;font-size:7pt;padding:1mm}',
+    // The QR code sits in the same place on every receipt and report: bottom left, above the footer (owner request 2026-12-19).
+    '.qmdoc-page:not(.flow):not(.thermal) .qd-qrfix{position:absolute;left:14mm;bottom:15mm}.qmdoc-page.flow .qd-qrfix{margin-top:6mm}' +
+    '.qmdoc-page:not(.flow):not(.thermal):has(.qd-qrfix) .qd-inner{padding-bottom:46mm}',
     '.qd-qr{display:inline-block;background:#fff;padding:1.2mm;border:1px solid #E2E8F0;border-radius:1.5mm;box-sizing:content-box}.qd-qr svg{width:100%;height:100%;display:block}',
     '.qd-grid2{display:grid;grid-template-columns:1fr 1fr;gap:4mm 6mm}.qd-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm;margin-bottom:5mm}.qd-grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm;margin-bottom:5mm}',
     '.qd-sec{break-inside:avoid;margin-bottom:4mm}.qd-sec h3{font-size:9pt;text-transform:uppercase;letter-spacing:.6px;color:#0E7C93;margin:0 0 1.8mm;border-bottom:1px solid #E2E8F0;padding-bottom:1mm}',
     '.qd-kv{display:flex;justify-content:space-between;gap:4mm;padding:1mm 0;border-bottom:1px dotted #E2E8F0}.qd-kv .k{color:#4A5568}.qd-kv .v{text-align:end;font-weight:500;max-width:60%;word-break:break-word}',
     '.qd-tile{border:1px solid #E2E8F0;border-radius:2.5mm;padding:3mm 4mm;background:#fff}.qd-tile .k{color:#4A5568;font-size:8.5pt}.qd-tile .v{font-weight:700;font-size:12pt}.qd-tile .v.big{font-size:18pt}.qd-tile .s{color:#8A94A6;font-size:8pt}',
     '.qd-tile.warn{border-color:#F3D29A;background:#FDF4E3}.qd-tile.ok{border-color:#BFE3CE;background:#E8F5EE}',
-    '.qd-table{width:100%;border-collapse:collapse;font-size:9pt}.qd-table th{background:#1F2024;color:#fff;text-align:start;font-weight:600;padding:1.6mm 2mm}.qd-table td{padding:1.4mm 2mm;border-bottom:1px solid #E2E8F0;vertical-align:top}',
+    '.qd-table{width:100%;border-collapse:collapse;font-size:9pt}.qd-table th{background:#16BCDC;color:#fff;text-align:start;font-weight:600;padding:1.6mm 2mm}.qd-table td{padding:1.4mm 2mm;border-bottom:1px solid #E2E8F0;vertical-align:top}',
     '.qd-table.report td.wide{min-width:26mm}.qd-kv .v.nw,.qd-table td.nw{white-space:nowrap}.qd-table.report.dense{font-size:6.6pt}.qd-table.report.dense td,.qd-table.report.dense th{padding:1mm 1.2mm}',
     '.qmdoc-page.flow .qd-foot{position:static;margin-top:8mm}.qmdoc-page.flow .qd-inner{padding-bottom:10mm}.qd-sec.breakable{break-inside:auto}',
     '@media print{body.qmdoc-printing .qmdoc-root[data-flow="1"] .qmdoc-page.flow .qd-inner{padding-top:0;padding-bottom:0}}',
-    '.qd-table .num{text-align:end;white-space:nowrap}.qd-table tr.grp td{background:#E4F7FC;color:#0E7C93;font-weight:600}.qd-table tr.total td{font-weight:700;border-top:1.5px solid #1F2024;background:#F5F7F9}',
+    '.qd-table .num{text-align:end;white-space:nowrap}.qd-table tr.grp td{background:#E4F7FC;color:#0E7C93;font-weight:600}.qd-table tr.total td{font-weight:700;border-top:1.5px solid #16BCDC;background:#E4F7FC}',
     '.qd-table.compact td{padding:1.1mm 2mm}.qd-table.small{font-size:8pt}.qd-table.report{font-size:8pt}.qd-table thead{display:table-header-group}.qd-table tfoot{display:table-footer-group}.qd-table tr{break-inside:avoid}',
     '.qd-stamp{display:inline-block;padding:.6mm 2.4mm;border-radius:10mm;font-size:8pt;font-weight:700;letter-spacing:.4px;border:1px solid #CBD5E1;color:#4A5568;background:#F5F7F9}',
     '.qd-stamp.ok{color:#1E7A47;border-color:#BFE3CE;background:#E8F5EE}.qd-stamp.warn{color:#B5730B;border-color:#F3D29A;background:#FDF4E3}.qd-stamp.bad{color:#B3261E;border-color:#F2C1BE;background:#FCEAE9}.qd-stamp.info{color:#0E7C93;border-color:#B7E9F5;background:#E4F7FC}',
@@ -502,7 +516,7 @@
     '.tr-title{text-align:center;font-weight:800;font-size:11pt;line-height:1.25}.tr-box{border:1.5px solid #000;text-align:center;font-weight:800;margin:2mm 0;padding:1mm}' +
     '.tr-kv{display:flex;justify-content:space-between;gap:2mm}.tr-kv span:first-child{white-space:nowrap}.tr-kv span:first-child small{display:block;font-size:7.5pt;text-align:left}.tr-kv span:last-child{text-align:end;font-weight:700;word-break:break-word}' +
     '.tr-sub{text-align:center}.tr-amt{text-align:center;font-size:19pt;font-weight:900;margin:1.5mm 0 .5mm}.tr-note{font-size:8pt;margin:1mm 0}' +
-    '.tr-qr{display:flex;flex-direction:column;align-items:center}.tr-qr .qd-qr{border:0;padding:0}.tr-cap{font-weight:700;margin-top:1.2mm}.tr-url{font-size:7pt;word-break:break-all;text-align:center}' +
+    '.tr-qr{display:flex;align-items:center;gap:3mm}.tr-qr .qd-qr{border:0;padding:0;width:24mm!important;height:24mm!important}.tr-cap{font-weight:700}.tr-url{font-size:7.5pt;word-break:break-all;font-family:monospace}.tr-checks{font-size:7.6pt}' +
     '.tr-terms{font-size:6.6pt;line-height:1.35}.tr-terms ol{margin:.8mm 0 1.5mm;padding-inline-start:4mm}.tr-terms li{margin-bottom:.4mm}' +
     '.tr-sign{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin-top:6mm;font-size:7.5pt}.tr-sign span{display:block;border-bottom:1px solid #000;height:9mm;margin-bottom:1mm}' +
     '.tr-foot{text-align:center;font-size:7pt}',
@@ -714,5 +728,5 @@
     });
   }
 
-  window.QMDocs = { open: open, close: close, print: print, pdf: pdf, html: html, thermalHtml: thermalHtml, ensureCss: ensureCss, loadQr: function () { return loadScript(VENDOR.qr); } };
+  window.QMDocs = { brand: brand, open: open, close: close, print: print, pdf: pdf, html: html, thermalHtml: thermalHtml, ensureCss: ensureCss, loadQr: function () { return loadScript(VENDOR.qr); } };
 })();

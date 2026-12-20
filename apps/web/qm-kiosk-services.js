@@ -38,7 +38,7 @@
     '.ks-pill.RECEIVED,.ks-pill.DIAGNOSED{background:#FDF4E3;color:#8A5A00}.ks-pill.IN_PROGRESS{background:#E7F1F7;color:#0E5C7A}',
     '.ks-pill.READY{background:#E8F5EE;color:#1E7A47}.ks-pill.DELIVERED,.ks-pill.COMPLETED{background:#E8F5EE;color:#1E7A47}.ks-pill.CANCELLED{background:#FCEAE9;color:#B3261E}',
     '.ks-low{color:#B3261E;font-weight:700}',
-    '.ks-prod{cursor:pointer;border:2px solid var(--line);font:inherit;color:inherit;display:flex;flex-direction:column;gap:4px;padding:14px 16px}.ks-prod b{font-size:15.5px}.ks-prod.on{border-color:#0E7C93;background:#F1FAFC}.ks-prod:disabled{opacity:.55;cursor:not-allowed}',
+    
     '.ks-print{position:fixed;inset:0;z-index:4000;background:rgba(15,19,22,.6);display:flex;flex-direction:column;align-items:center;padding:16px;overflow:auto}',
     '.ks-print .ks-pbar{display:flex;gap:8px;margin-bottom:12px}.ks-print iframe{width:min(820px,100%);height:calc(100vh - 90px);border:0;border-radius:12px;background:#fff}',
     '.kq-card h3{margin:22px 0 10px}.kq-card h3:first-child{margin-top:0}',
@@ -91,6 +91,14 @@
       'A replacement is fitted at any Qatar Mobile kiosk on showing this receipt or the registered mobile number; the IMEI is checked against the plan.',
       'The plan is not transferable and has no cash value. It does not cover the device itself, its screen, or damage to the device.',
       'Unused replacements end when the plan expires. A protection that has been fitted cannot be refunded.'
+    ],
+    title_ar: 'خطة حماية الشاشة',
+    paragraphs_ar: [
+      'تبدأ الخطة من يوم دفع قيمة الحماية عند كاشير كارفور وتستمر 12 شهراً.',
+      'تشمل 3 تبديلات لحماية الشاشة بسعر 20 ريالاً لكل تبديل، لنفس الجهاز (رقم IMEI أو الرقم التسلسلي المذكور في هذا الإيصال) ولنفس العميل.',
+      'يتم التبديل في أي كشك لقطر موبايل عند إبراز هذا الإيصال أو رقم الجوال المسجل، ويتم التحقق من رقم IMEI مقابل الخطة.',
+      'الخطة غير قابلة للتحويل وليس لها قيمة نقدية، ولا تشمل الجهاز نفسه أو شاشته أو أي ضرر في الجهاز.',
+      'تنتهي التبديلات غير المستخدمة بانتهاء الخطة. لا يمكن استرداد قيمة الحماية بعد تركيبها.'
     ]
   };
   var NOT_PAID_STEPS = ['Take this slip to any Carrefour checkout.', 'Pay the amount shown and have this slip stamped by the cashier.',
@@ -100,11 +108,26 @@
   function slipTitle(o) {
     var paid = !!o.paymentReference;
     if (o.service === 'REPAIR') {
-      if (o.status === 'DELIVERED') return 'Repair · service receipt';
-      if (o.status === 'READY') return 'Repair · payment slip';
-      return 'Repair · job card';
+      if (o.status === 'DELIVERED') return 'Repair Service Receipt';
+      if (o.status === 'READY') return 'Repair Payment Slip';
+      return 'Repair Job Card';
     }
-    return paid ? 'Screen protection · service receipt' : 'Screen protection · payment slip';
+    return paid ? 'Screen Protection Service Receipt' : 'Screen Protection Payment Slip';
+  }
+  // The screen-protection plan on the receipt: which replacement this is, how many are left, until when, and the saving.
+  function planLines(o) {
+    var p = o.plan; var out = [];
+    if (o.replacement) {
+      out.push('Replacement under the screen protection plan' + (p ? ' \u00b7 ' + p.used + ' of ' + p.allowed + ' used' : ''));
+      if (o.regularPrice) out.push('Regular price ' + QM.money(o.regularPrice) + ' QAR \u00b7 plan price ' + QM.money(o.total) + ' QAR \u00b7 you save ' + QM.money(Math.max(0, o.regularPrice - o.total)) + ' QAR');
+    } else out.push('Includes the screen protection plan: 3 replacements within 12 months at 20 QAR each');
+    out.push('IMEI ' + (o.imei || '\u2014') + (o.planId ? ' \u00b7 plan ' + o.planId : '') + (p ? ' \u00b7 ' + p.left + ' replacement' + (p.left === 1 ? '' : 's') + ' left \u00b7 valid until ' + p.expires : '') + '. See the policy overleaf.');
+    return out;
+  }
+  // What the Carrefour stamp confirms (owner request 2026-12-19).
+  function stampNote(o) {
+    return o.service === 'REPAIR' ? 'Carrefour POS stamp \u2014 confirms the repair amount has been received from the customer'
+      : 'Carrefour POS stamp \u2014 confirms the amount of this slip has been received from the customer';
   }
   function printOrderNow(o) {
     var ctx = Q.ctx() || {};
@@ -124,31 +147,29 @@
         '<div class="sub">This is a service record, not a payment receipt. The payment receipt is issued by Carrefour.</div></div>'
       : payable ? '<div class="note pay"><div class="nt">NOT A PAYMENT RECEIPT</div><ol>' + NOT_PAID_STEPS.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol></div>'
       : '<div class="note"><b>Not a payment receipt.</b> The price is confirmed when the customer agrees to the diagnosis. Keep this card to collect the device; payment is made at the Carrefour POS when the repair is ready.</div>';
-    var plan = !repair ? '<div class="plan"><b>' + (o.replacement ? 'Replacement under the screen protection plan' : 'Includes the screen protection plan') + '</b>' +
-      '<div class="sub">' + (o.replacement ? 'One of the 3 replacements of the plan for IMEI ' : '3 replacements within 12 months at 20 QAR each for IMEI ') + esc(o.imei || '—') +
-      (o.planId ? ' · plan ' + esc(o.planId) : '') + '. See the policy overleaf.</div></div>' : '';
-    var stamp = payable || paid ? '<div class="stamp"><span>Carrefour POS stamp</span></div>' : '';
+    var plan = !repair ? '<div class="plan" data-qm="order-plan">' + planLines(o).map(function (x, i) { return i ? '<div class="sub">' + esc(x) + '</div>' : '<b>' + esc(x) + '</b>'; }).join('') + '</div>' : '';
+    var stamp = payable || paid ? '<div class="stamp" data-qm="order-stamp"><span>' + esc(stampNote(o)) + '</span></div>' : '';
     var css = '@page{size:A4;margin:12mm}*{box-sizing:border-box}html,body{margin:0}' +
-      'body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1F2024;font-size:12.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      'body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1F2024;font-size:12.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.sheet{max-width:186mm;margin:0 auto}' +
       '.top{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:10px;border-bottom:3px solid #16BCDC}' +
-      '.brand{font-size:22px;font-weight:800;letter-spacing:-.01em;color:#0B1F2A}.brand i{font-style:normal;color:#16BCDC}.where{color:#56606B;font-size:12px;margin-top:2px}' +
-      '.doc{text-align:right}.doc h1{margin:0;font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:#0E5C7A}.doc .ref{font:600 14px ui-monospace,Menlo,Consolas,monospace;margin-top:3px}.doc .d{color:#56606B;font-size:11.5px}' +
+      '.brand{font-size:22px;font-weight:800;letter-spacing:-.01em;color:#0B1F2A}.brand i{font-style:normal;color:#16BCDC}.brand .qd-brand{display:inline-flex;align-items:center;gap:2.5mm}.brand img{display:block;max-width:none}.where{margin-top:4px}.where{color:#56606B;font-size:12px;margin-top:2px}' +
+      '.doc{text-align:right}.doc h1{margin:0;font-size:19px;font-weight:800;color:#1F2024}.doc .ref{font:600 14px ui-monospace,Menlo,Consolas,monospace;margin-top:3px}.doc .d{color:#56606B;font-size:11.5px}' +
       '.note{margin:14px 0;border-radius:10px;padding:10px 14px;background:#F4F7F9;border:1px solid #DCE3E8}.note .sub{color:#56606B;font-size:11.5px;margin-top:2px}' +
       '.note.pay{background:#FFF8E6;border:1.5px solid #E0A100}.note.pay .nt{font-weight:800;letter-spacing:.08em;color:#8A5A00;font-size:13px}.note.pay ol{margin:6px 0 0;padding-left:20px}' +
       '.note.ok{background:#EAF7F0;border-color:#9AD3B2}.note.void{background:#FCEAE9;border-color:#F0B4AF;color:#8C1D18}' +
       '.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;margin:12px 0}.kv{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dotted #CBD5E1;padding:4px 0}.kv span{color:#56606B}.kv b{font-weight:600;text-align:right}' +
       'h3{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#56606B;margin:14px 0 4px}.box{border:1px solid #DCE3E8;border-radius:8px;padding:8px 10px;white-space:pre-wrap}' +
-      'table{width:100%;border-collapse:collapse;margin:10px 0 0}th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;text-align:left;color:#fff;background:#0B1F2A;padding:7px 8px}' +
+      'table{width:100%;border-collapse:collapse;margin:10px 0 0}th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;text-align:left;color:#fff;background:#16BCDC;padding:7px 8px}' +
       'td{padding:8px;border-bottom:1px solid #E2E8F0;vertical-align:top}.n{text-align:right;white-space:nowrap}.sub{color:#56606B;font-size:11px}.tag{font-size:10px;color:#0E5C7A;background:#E7F4F8;border-radius:4px;padding:0 4px}' +
-      '.tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;padding:10px 12px;background:#0B1F2A;color:#fff;border-radius:8px}.tot b{font-size:20px}' +
+      '.tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;padding:10px 12px;background:#16BCDC;color:#fff;border-radius:8px}.tot b{font-size:20px}' +
       '.plan{margin-top:12px;border-left:4px solid #16BCDC;background:#F1FAFC;padding:8px 12px;border-radius:0 8px 8px 0}' +
       '.foot{display:grid;grid-template-columns:' + (stamp ? '1fr 1fr 1.1fr' : '1fr 1fr') + ';gap:18px;margin-top:28px;align-items:end}.sig{border-top:1px solid #9AA5B1;padding-top:5px;color:#56606B;font-size:11px}' +
-      '.stamp{border:1.5px dashed #9AA5B1;border-radius:10px;height:34mm;display:flex;align-items:flex-end;justify-content:center;padding:6px;color:#9AA5B1;font-size:11px;letter-spacing:.06em;text-transform:uppercase}' +
-      '.qr{display:flex;align-items:center;gap:12px;margin-top:20px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
+      '.stamp{border:1.5px dashed #9AA5B1;border-radius:10px;height:34mm;display:flex;align-items:flex-end;justify-content:center;padding:6px 8px;color:#6B7785;font-size:10px;line-height:1.35;text-align:center}' +
+      '.front{position:relative;height:268mm;overflow:hidden}.front .qr{position:absolute;left:0;bottom:0;margin:0}.qr{display:flex;align-items:center;gap:12px;margin-top:20px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
       '.back{break-before:page;page-break-before:always}';
-    var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body><div class="sheet">' +
-      '<div class="top"><div><div class="brand">Qatar <i>Mobile</i></div><div class="where">' + esc(place ? 'Kiosk · ' + place : 'Kiosk') + '</div></div>' +
+    var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body><div class="sheet front">' +
+      '<div class="top"><div>' + (window.QMDocs && QMDocs.brand ? '<div class="brand">' + QMDocs.brand(15) + '</div>' : '<div class="brand">Qatar <i>Mobile</i></div>') + '<div class="where">' + esc(place ? 'Kiosk · ' + place : 'Kiosk') + '</div></div>' +
       '<div class="doc"><h1>' + esc(slipTitle(o)) + '</h1><div class="ref">' + esc(o.orderId) + '</div><div class="d">' + esc(o.createdAt) + '</div></div></div>' +
       notice +
       '<div class="grid">' + kv('Customer', o.customerName) + kv('Mobile', o.customerPhone) + kv('Device', o.device) + kv('IMEI / serial', o.imei) +
@@ -166,17 +187,66 @@
       (window.QM_ACK ? '<div class="back sheet" data-qm="order-terms">' + QM_ACK.compact({ title: 'Qatar Mobile · Terms, Conditions & Policy',
         reference: o.orderId, date: String(o.createdAt || '').slice(0, 10), name: o.customerName, phone: o.customerPhone, device: o.device, imei: o.imei,
         tradeIn: false, staff: o.staffName || '', extra: repair ? [] : [PROTECTION_POLICY] }) + '</div>' : '') + '</body></html>';
-    showPrint(html, 'kiosk-print-order');
+    showPrint(html, 'kiosk-print-order', null, { label: 'Thermal 80 mm', html: thermalOrder(o) });
   }
-  function showPrint(html, tag, extra) {
+  function showPrint(html, tag, extra, alt) {
     var o2 = el('div', 'ks-print'); o2.setAttribute('data-qm', tag);
     var bar = el('div', 'ks-pbar');
     if (extra) { var eb = QM.button(extra.label, function () { o2.remove(); extra.run(); }, 'secondary'); eb.setAttribute('data-qm', extra.tag); bar.appendChild(eb); }
     var f = document.createElement('iframe'); f.setAttribute('title', 'Print preview');
     bar.appendChild(QM.button('Print', function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { /* the browser refused */ } }));
+    // The same document on the 80 mm thermal printer (owner request 2026-12-19).
+    if (alt) {
+      var on = false;
+      var tb = QM.button(alt.label, function () { on = !on; f.srcdoc = on ? alt.html : html; tb.textContent = on ? 'A4' : alt.label; f.style.width = on ? '340px' : ''; }, 'secondary');
+      tb.setAttribute('data-qm', 'print-thermal'); bar.appendChild(tb);
+    }
     bar.appendChild(QM.button('Close', function () { o2.remove(); }, 'secondary'));
     o2.appendChild(bar); o2.appendChild(f); document.body.appendChild(o2);
     f.srcdoc = html;
+  }
+
+  // 80 mm thermal: black on white, English only; the slip, the QR code bottom left, then the terms and policy.
+  function thermalOrder(o) {
+    var ctx = Q.ctx() || {};
+    var repair = o.service === 'REPAIR';
+    var paid = !!o.paymentReference;
+    var payable = !paid && o.status !== 'CANCELLED' && (!repair || o.status === 'READY');
+    var kv = function (k, v) { return v ? '<div class="kv"><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>' : ''; };
+    var lines = (o.lines || []).map(function (l) {
+      return '<div class="kv"><span>' + esc(l.quantity + ' x ' + l.name) + '</span><b>' + esc(QM.money(l.lineTotal)) + '</b></div>';
+    }).join('');
+    var A = window.QM_ACK && QM_ACK.data;
+    var terms = '<div class="terms"><b>Terms, conditions &amp; policy</b>' +
+      (repair ? '' : '<div><b>' + esc(PROTECTION_POLICY.title) + '</b> ' + PROTECTION_POLICY.paragraphs.map(esc).join(' ') + '</div>') +
+      (A ? A.sections.map(function (x) { return '<div><b>' + esc(x.n + ' ' + x.en_t) + '</b> ' + x.en.map(esc).join(' ') + '</div>'; }).join('') : '') + '</div>';
+    var logo = window.QMDocs && QMDocs.brand ? QMDocs.brand(11) : '<b>Qatar Mobile</b>';
+    var css = '@page{size:80mm auto;margin:0}*{box-sizing:border-box}html,body{margin:0}body{width:80mm;padding:4mm;font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:#000;font-size:8.5pt;line-height:1.4}' +
+      '.lg{display:flex;justify-content:center;margin-bottom:2mm}.lg img{filter:brightness(0);display:block;max-width:none}.lg .qd-brand{display:inline-flex;align-items:center;gap:2mm}' +
+      'h1{font-size:11pt;text-align:center;margin:1mm 0 .5mm}.c{text-align:center}.ref{text-align:center;font:700 10pt monospace}hr{border:0;border-top:1px dashed #000;margin:2.5mm 0}' +
+      '.kv{display:flex;justify-content:space-between;gap:2mm}.kv span{flex:1}.kv b{text-align:right;word-break:break-word}' +
+      '.box{border:1.5px solid #000;padding:1.5mm;margin:2mm 0;font-weight:700}.box ol{margin:1mm 0 0;padding-left:4mm;font-weight:400}' +
+      '.amt{text-align:center;font-size:17pt;font-weight:900;margin:1mm 0}.stamp{border:1px dashed #000;height:22mm;margin-top:3mm;display:flex;align-items:flex-end;justify-content:center;font-size:7pt;padding:1mm;text-align:center}' +
+      '.sig{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-top:6mm;font-size:7.5pt}.sig div{border-top:1px solid #000;padding-top:1mm}' +
+      '.qr{display:flex;align-items:center;gap:3mm}.qr svg{width:24mm;height:24mm}.qr b{display:block;font-family:monospace}' +
+      '.terms{font-size:6.6pt;line-height:1.35}.terms div{margin-top:.8mm}';
+    var qr = orderQr(o.orderId);
+    var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body>' +
+      '<div class="lg">' + logo + '</div><h1>' + esc(slipTitle(o)) + '</h1><div class="ref">' + esc(o.orderId) + '</div><div class="c">' + esc(o.createdAt) + '</div>' +
+      '<div class="c">' + esc(['Kiosk', ctx.vendorName, ctx.branchName].filter(Boolean).join(' · ')) + '</div>' +
+      (payable ? '<div class="box">NOT A PAYMENT RECEIPT<ol>' + NOT_PAID_STEPS.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol></div>'
+        : paid ? '<div class="box">Paid at the Carrefour POS · receipt ' + esc(o.paymentReference) + '<div style="font-weight:400">Service record, not a payment receipt.</div></div>'
+        : o.status === 'CANCELLED' ? '<div class="box">CANCELLED</div>' : '<div class="box">Not a payment receipt. Payment is made at the Carrefour POS when the repair is ready.</div>') +
+      '<hr>' + kv('Customer', o.customerName) + kv('Mobile', o.customerPhone) + kv('Device', o.device) + kv('IMEI / serial', o.imei) + kv('Status', o.statusLabel) + kv('Staff', o.staffName) +
+      (o.complaint ? '<hr><b>Problem</b><div>' + esc(o.complaint) + '</div>' : '') + (o.diagnosis ? '<b>Diagnosis</b><div>' + esc(o.diagnosis) + '</div>' : '') +
+      (lines ? '<hr>' + lines + '<hr><div class="c">' + (payable ? 'Amount to pay at the Carrefour POS' : paid ? 'Total paid at the Carrefour POS' : 'Estimated total') + '</div>' +
+        '<div class="amt">' + esc(QM.money(o.total)) + ' ' + esc(o.currency || CUR) + '</div>' : '') +
+      (!repair ? '<div class="box" style="font-weight:400">' + planLines(o).map(function (x, i) { return i ? '<div>' + esc(x) + '</div>' : '<b>' + esc(x) + '</b>'; }).join('') + '</div>' : '') +
+      (payable || paid ? '<div class="stamp">' + esc(stampNote(o)) + '</div>' : '') +
+      '<div class="sig"><div>Customer<br>' + esc(o.customerName || '') + '</div><div>Qatar Mobile staff<br>' + esc(o.staffName || '') + '</div></div>' +
+      (qr ? '<hr><div class="qr" data-qm="order-qr">' + qr + '<div>Reference<b>' + esc(o.orderId) + '</b></div></div>' : '') +
+      '<hr>' + terms + '</body></html>';
+    return html;
   }
 
   /* ================================================================ Repair */
@@ -216,6 +286,7 @@
     var complaint = ta('', 'What is wrong, in the customer\u2019s words'); complaint.setAttribute('data-qm', 'repair-complaint');
     var notes = ta('', 'Accessories handed over, visible damage, passcode given…'); notes.style.minHeight = '60px';
     card.appendChild(QM.field('Device', device)); card.appendChild(QM.field('IMEI or serial number', imei));
+    if (window.QMImei && QMImei.attach) QMImei.attach(imei);
     card.appendChild(QM.field('The customer\u2019s problem', complaint)); card.appendChild(QM.field('Notes (optional)', notes));
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
     var a = el('div', 'kq-actions');
@@ -407,7 +478,9 @@
     var st = { stockItemId: '', productId: '', device: '', manual: false, plan: null, replacement: false, items: [] };
 
     card.appendChild(el('h3', null, '1 · The product'));
-    var prodBox = el('div', 'ks-grid'); card.appendChild(prodBox);
+    // A drop-down: the protection products of the store can be many (owner request 2026-12-19).
+    var prodSel = QM.select([{ value: '', label: 'Loading the products…' }], ''); prodSel.setAttribute('data-qm', 'protection-product');
+    var prodBox = el('div'); prodBox.appendChild(QM.field('Protection product', prodSel)); card.appendChild(prodBox);
 
     card.appendChild(el('h3', null, '2 · The customer\u2019s device'));
     var devBox = el('div'); card.appendChild(devBox);
@@ -428,6 +501,8 @@
     card.appendChild(el('h3', null, '3 · IMEI'));
     var imei = QM.input('text', '', '15 digits (dial *#06#) or the serial number'); imei.setAttribute('data-qm', 'protection-imei'); imei.setAttribute('inputmode', 'numeric');
     card.appendChild(QM.field('IMEI or serial number', imei, 'The plan gives this device 3 replacements within 12 months at 20 QAR each.'));
+    // Scan the IMEI with the camera, or with a USB / Bluetooth scanner that types it (owner request 2026-12-19).
+    if (window.QMImei && QMImei.attach) QMImei.attach(imei);
     var planBox = el('div'); card.appendChild(planBox);
     var total = el('div', 'ks-total'); card.appendChild(total);
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
@@ -445,7 +520,7 @@
       var p = st.plan;
       var box = el('div', 'notice ok'); box.setAttribute('data-qm', 'protection-plan');
       box.appendChild(el('b', null, 'Protection plan found for this IMEI'));
-      box.appendChild(el('div', null, p.used + ' of ' + p.allowed + ' replacements used · valid until ' + p.expires + (p.device ? ' · ' + p.device : '')));
+      box.appendChild(el('div', null, p.left + ' of ' + p.allowed + ' replacements left (' + p.used + ' used) · valid until ' + p.expires + (p.device ? ' · ' + p.device : '')));
       var lab = el('label'); lab.style.display = 'flex'; lab.style.gap = '8px'; lab.style.marginTop = '8px'; lab.style.alignItems = 'center';
       var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = st.replacement; cb.setAttribute('data-qm', 'protection-replacement');
       cb.onchange = function () { st.replacement = cb.checked; recalc(); };
@@ -468,19 +543,14 @@
       if (!QM.report(res)) return;
       st.items = res.items || [];
       if (!st.items.length) { prodBox.appendChild(el('p', 'soft', 'No protection products in this kiosk\u2019s store. The stock manager adds them.')); return; }
+      QM.clear(prodSel);
+      prodSel.appendChild(new Option('Choose the product', ''));
       st.items.forEach(function (i) {
-        var b = el('button', 'kq-card ks-prod'); b.type = 'button'; b.style.margin = '0'; b.style.textAlign = 'start'; b.setAttribute('data-qm', 'protection-product');
-        b.appendChild(el('b', null, i.name));
-        b.appendChild(el('div', null, money(i.sellPrice)));
-        b.appendChild(el('div', i.quantity > 0 ? 'soft' : 'ks-low', i.quantity > 0 ? i.quantity + ' in store' : 'Out of stock'));
-        if (i.quantity < 1) b.disabled = true;
-        b.onclick = function () {
-          st.stockItemId = i.stockItemId;
-          Array.prototype.forEach.call(prodBox.children, function (x) { x.classList.toggle('on', x === b); });
-          recalc();
-        };
-        prodBox.appendChild(b);
+        var o = new Option(i.name + ' \u2014 ' + money(i.sellPrice) + (i.quantity > 0 ? ' \u00b7 ' + i.quantity + ' in store' : ' \u00b7 out of stock'), i.stockItemId);
+        if (i.quantity < 1) o.disabled = true;
+        prodSel.appendChild(o);
       });
+      prodSel.onchange = function () { st.stockItemId = prodSel.value; recalc(); };
     });
     loadCatalog().then(function (cat) {
       var brands = (cat.brands || []).filter(function (b) { return (cat.products || []).some(function (p) { return p.brandId === b.brandId; }); });
