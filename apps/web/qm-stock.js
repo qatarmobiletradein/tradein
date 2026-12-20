@@ -287,7 +287,14 @@
     if (!i) body.appendChild(QM.field('Section', sec));
     body.appendChild(QM.field('Name', name)); body.appendChild(QM.field('Barcode / SKU', sku));
     var r1 = el('div', 'kq-row'); r1.appendChild(QM.field('Brand', brand)); r1.appendChild(QM.field('Collection', coll)); body.appendChild(r1);
-    body.appendChild(QM.field('Model (optional)', model));
+    var mf = QM.field('Model (optional)', model); body.appendChild(mf);
+    // Brand, collection and model are for spare parts; a screen-protection item instead shows its Carrefour POS code (owner request 2026-12-20).
+    var posNote = el('div', 'notice'); posNote.setAttribute('data-qm', 'item-pos-code');
+    posNote.textContent = 'Carrefour barcode: 2000011095659 \u00b7 QM Screen protection (printed on the payment slip for the cashier).';
+    body.insertBefore(posNote, r1);
+    function kindOf() { var sid = i ? i.section : sec.value; var x = r.sections.filter(function (z) { return z.sectionId === sid; })[0]; return x ? x.kind : ''; }
+    function toggle() { var prot = kindOf() === 'PROTECTION'; r1.style.display = prot ? 'none' : ''; mf.style.display = prot ? 'none' : ''; posNote.style.display = prot ? '' : 'none'; }
+    sec.addEventListener('change', toggle); toggle();
     var r2 = el('div', 'kq-row'); r2.appendChild(QM.field('Selling price (' + CUR + ')', sell)); r2.appendChild(QM.field('Cost (' + CUR + ')', cost)); body.appendChild(r2);
     body.appendChild(QM.field('Warn when stock is at or below', low));
     if (i) body.appendChild(QM.field('Status', active));
@@ -301,7 +308,8 @@
     }
     QM.modal({ title: i ? 'Edit ' + i.name : 'New item', body: body, confirmLabel: 'Save', collect: function () {
       if (name.value.trim().length < 2) { QM.toast('Give the item a name.', 'danger'); return false; }
-      var x = { name: name.value.trim(), sku: sku.value.trim(), brandId: brand.value, collection: coll.value, model: model.value.trim(),
+      var prot = kindOf() === 'PROTECTION';
+      var x = { name: name.value.trim(), sku: sku.value.trim(), brandId: prot ? '' : brand.value, collection: prot ? '' : coll.value, model: prot ? '' : model.value.trim(),
         sellPrice: sell.value.trim() || '0', unitCost: cost.value.trim(), lowStockLevel: low.value.trim() || '0', active: active.value === 'true' };
       if (i) x.stockItemId = i.stockItemId; else {
         x.section = sec.value;
