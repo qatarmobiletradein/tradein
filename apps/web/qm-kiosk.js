@@ -69,8 +69,8 @@
     var page = el('div', 'kq-signin'); var box = el('div', 'kq-box');
     var brand = el('div', 'kq-brand'); brand.appendChild(el('span', 'qm-logo')); brand.appendChild(el('span', 'qm-wordmark'));
     box.appendChild(brand);
-    box.appendChild(el('h1', null, 'Kiosk sign-in'));
-    box.appendChild(el('p', 'kq-sub soft', 'For Qatar Mobile kiosk staff. Use the username and password your administrator gave you.'));
+    box.appendChild(el('h1', null, 'Staff sign-in'));
+    box.appendChild(el('p', 'kq-sub soft', 'For Qatar Mobile counter staff. Use the username and password your administrator gave you.'));
     var host = el('div'); host.setAttribute('data-qm', 'kiosk-signin'); box.appendChild(host);
     page.appendChild(box); root.appendChild(page);
     window.QMStaffSignIn.render(host, { kiosk: true });
@@ -102,7 +102,7 @@
     home.appendChild(el('span', 'qm-logo')); home.appendChild(el('span', 'qm-wordmark'));
     home.onclick = function (e) { e.preventDefault(); renderHome(); };
     top.appendChild(home);
-    var place = el('div', 'kq-place'); var pb = el('b', null, 'Kiosk'); var ps = el('span', null, '');
+    var place = el('div', 'kq-place'); var pb = el('b', null, 'Qatar Mobile'); var ps = el('span', null, '');
     place.appendChild(pb); place.appendChild(ps); top.appendChild(place);
     top.appendChild(el('div', 'kq-sp'));
     top.appendChild(el('span', 'kq-agent', me.name || ''));
@@ -114,8 +114,8 @@
     QM.call('kiosk.context', {}).then(function (c) {
       if (!c || !c.ok) return;
       K.ctx = c;
-      pb.textContent = [c.vendorName, c.branchName].filter(Boolean).join(' – ') || 'Kiosk';
-      ps.textContent = 'Qatar Mobile kiosk';
+      pb.textContent = [c.vendorName, c.branchName].filter(Boolean).join(' – ') || 'Qatar Mobile';
+      ps.textContent = 'Qatar Mobile counter';
     });
     startIdleTimer();
     renderHome();
@@ -154,7 +154,7 @@
     m.appendChild(tiles);
     if (isAdmin()) {
       var adm = el('div', 'kq-actions'); adm.style.margin = '0 0 24px';
-      var sb = QM.button('Kiosk staff', renderStaff, 'secondary'); sb.setAttribute('data-qm', 'kiosk-staff');
+      var sb = QM.button('Staff', renderStaff, 'secondary'); sb.setAttribute('data-qm', 'kiosk-staff');
       adm.appendChild(sb);
       var sp = QM.button('Services & prices', function () { S && S.catalogue(); }, 'secondary'); sp.setAttribute('data-qm', 'kiosk-catalogue');
       adm.appendChild(sp);
@@ -164,7 +164,7 @@
     var openCard = el('div', 'kq-card'); openCard.setAttribute('data-qm', 'kiosk-open-tradeins'); openCard.hidden = true;
     m.appendChild(openCard);
     var card = el('div', 'kq-card');
-    card.appendChild(el('h2', 'kq-h2', 'Trade-ins at this kiosk (last 30 days)'));
+    card.appendChild(el('h2', 'kq-h2', 'Trade-ins at this branch (last 30 days)'));
     var list = el('div'); list.appendChild(QM.loadingBlock ? QM.loadingBlock() : el('p', 'soft', 'Loading…'));
     card.appendChild(list); m.appendChild(card);
     QM.call('kiosk.tradeIns', {}).then(function (res) {
@@ -184,7 +184,7 @@
             b.setAttribute('data-qm', 'kiosk-resume-open'); return b; } }
         ], open));
       }
-      if (!res.tradeIns.length) { list.appendChild(el('p', 'soft', 'No trade-ins from this kiosk yet.')); return; }
+      if (!res.tradeIns.length) { list.appendChild(el('p', 'soft', 'No trade-ins from this branch yet.')); return; }
       var sc = el('div', 'kq-scroll'); list.appendChild(sc);
       sc.appendChild(QM.table([
         { key: 'tradeInId', label: 'Reference' },
@@ -403,7 +403,7 @@
       adj = QM.input('number', '', 'e.g. -50 or 25'); adj.setAttribute('data-qm', 'kiosk-adjust');
       why = QM.input('text', '', 'Reason'); why.setAttribute('data-qm', 'kiosk-adjust-reason');
       var g = el('div', 'kq-result');
-      g.appendChild(QM.field('Change the value (optional)', adj, 'Kiosk admin only. Added to or taken from the value above.'));
+      g.appendChild(QM.field('Change the value (optional)', adj, 'Branch admin only. Added to or taken from the value above.'));
       g.appendChild(QM.field('Reason for the change', why));
       card.appendChild(g);
     }
@@ -506,9 +506,9 @@
 
   /* ---------------------------------------------------------------- the kiosk admin's staff */
   function renderStaff() {
-    var m = screen('Kiosk staff', 'Staff of this kiosk. They sign in at /kiosk with their username and password.', { label: 'Home', go: renderHome });
+    var m = screen('Staff', 'Staff of this branch. They sign in at /kiosk with their username and password.', { label: 'Home', go: renderHome });
     var bar = el('div', 'kq-actions'); bar.style.marginTop = '0';
-    var add = QM.button('Add kiosk agent', addAgent); add.setAttribute('data-qm', 'kiosk-staff-add');
+    var add = QM.button('Add staff member', addAgent); add.setAttribute('data-qm', 'kiosk-staff-add');
     bar.appendChild(add); m.appendChild(bar);
     var card = el('div', 'kq-card'); var list = el('div'); card.appendChild(list); m.appendChild(card);
     QM.call('kiosk.staff', {}).then(function (res) {
@@ -543,7 +543,7 @@
     var user = QM.input('text', '', 'e.g. rauf'); user.setAttribute('data-qm', 'kiosk-staff-username'); user.setAttribute('autocapitalize', 'none');
     body.appendChild(QM.field('Full name', name)); body.appendChild(QM.field('Mobile number', phone));
     body.appendChild(QM.field('Username', user, 'They sign in with it. 3 to 32 characters: lower-case letters, digits, dot, dash or underscore.'));
-    QM.modal({ title: 'Add kiosk agent', body: body, confirmLabel: 'Add', collect: function () {
+    QM.modal({ title: 'Add staff member', body: body, confirmLabel: 'Add', collect: function () {
       if (name.value.trim().length < 3 || !user.value.trim()) { QM.toast('Enter the name and a username.', 'danger'); return false; }
       return { mode: 'CREATE', role: 'KIOSK_AGENT', fullName: name.value.trim(), phone: phone.value.trim(), username: user.value.trim().toLowerCase() };
     } }).then(function (x) {

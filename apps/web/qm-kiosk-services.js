@@ -88,7 +88,7 @@
     paragraphs: [
       'The plan starts on the day the protection is paid for at the Carrefour POS and lasts 12 months.',
       'It covers 3 replacements of the screen protector at 20 QAR each, for the same device (the IMEI or serial number on this receipt) and the same customer.',
-      'A replacement is fitted at any Qatar Mobile kiosk on showing this receipt or the registered mobile number; the IMEI is checked against the plan.',
+      'A replacement is fitted at any Qatar Mobile counter on showing this receipt or the registered mobile number; the IMEI is checked against the plan.',
       'The plan is not transferable and has no cash value. It does not cover the device itself, its screen, or damage to the device.',
       'Unused replacements end when the plan expires. A protection that has been fitted cannot be refunded.'
     ],
@@ -102,7 +102,7 @@
     ]
   };
   var NOT_PAID_STEPS = ['Take this slip to any Carrefour checkout.', 'Pay the amount shown and have this slip stamped by the cashier.',
-    'Bring the stamped slip back to the Qatar Mobile kiosk to receive the service.'];
+    'Bring the stamped slip back to the Qatar Mobile counter to receive the service.'];
 
   // One A4 sheet, two-sided: the slip / receipt on the front, the terms and policy on the back (owner request 2026-12-19).
   function slipTitle(o) {
@@ -182,7 +182,7 @@
       '.posb{display:inline-flex;align-items:center;gap:12px;margin-top:14px;padding:8px 14px 8px 8px;border:1px solid #DCE3E8;border-radius:8px}.posb svg{width:24mm;height:24mm;display:block}' +
       '.posb .pl{font-size:10px;color:#56606B;letter-spacing:.05em;text-transform:uppercase;margin-bottom:3px}.posb .pc{font:600 13px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em}.posb .pn{font-size:11.5px;font-weight:600}';
     var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body><div class="sheet front">' +
-      '<div class="top"><div>' + (window.QMDocs && QMDocs.brand ? '<div class="brand">' + QMDocs.brand(15) + '</div>' : '<div class="brand">Qatar <i>Mobile</i></div>') + '<div class="where">' + esc(place ? 'Kiosk · ' + place : 'Kiosk') + '</div></div>' +
+      '<div class="top"><div>' + (window.QMDocs && QMDocs.brand ? '<div class="brand">' + QMDocs.brand(15) + '</div>' : '<div class="brand">Qatar <i>Mobile</i></div>') + '<div class="where">' + esc(place || 'Qatar Mobile') + '</div></div>' +
       '<div class="doc"><h1>' + esc(slipTitle(o)) + '</h1><div class="ref">' + esc(o.orderId) + '</div><div class="d">' + esc(o.createdAt) + '</div></div></div>' +
       notice +
       '<div class="grid">' + kv('Customer', o.customerName) + kv('Mobile', o.customerPhone) + kv('Device', o.device) + kv('IMEI / serial', o.imei) +
@@ -194,7 +194,7 @@
         esc(QM.money(o.total)) + ' ' + esc(o.currency || CUR) + '</b></div>' : '') +
       plan + (payable ? posItemBlock(o, 'posb') : '') +
       '<div class="foot"><div class="sig">Customer signature<br>' + esc(o.customerName || '') + '</div><div class="sig">Qatar Mobile staff<br>' + esc(o.staffName || '') + '</div>' + stamp + '</div>' +
-      (qr ? '<div class="qr" data-qm="order-qr">' + qr + '<div>Reference<b>' + esc(o.orderId) + '</b>Scan at the kiosk to open this ' + (repair ? 'job' : 'order') + '.</div></div>' : '') +
+      (qr ? '<div class="qr" data-qm="order-qr">' + qr + '<div>Reference<b>' + esc(o.orderId) + '</b>Scan at the counter to open this ' + (repair ? 'job' : 'order') + '.</div></div>' : '') +
       '</div>' +
       // The back: terms, conditions and policy on one page of small print.
       (window.QM_ACK ? '<div class="back sheet" data-qm="order-terms">' + QM_ACK.compact({ title: 'Qatar Mobile · Terms, Conditions & Policy',
@@ -247,7 +247,7 @@
     var qr = orderQr(o.orderId);
     var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body>' +
       '<div class="lg">' + logo + '</div><h1>' + esc(slipTitle(o)) + '</h1><div class="ref">' + esc(o.orderId) + '</div><div class="c">' + esc(o.createdAt) + '</div>' +
-      '<div class="c">' + esc(['Kiosk', ctx.vendorName, ctx.branchName].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="c">' + esc([ctx.vendorName, ctx.branchName].filter(Boolean).join(' · ')) + '</div>' +
       (payable ? '<div class="box">NOT A PAYMENT RECEIPT<ol>' + NOT_PAID_STEPS.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol></div>'
         : paid ? '<div class="box">Paid at the Carrefour POS · receipt ' + esc(o.paymentReference) + '<div style="font-weight:400">Service record, not a payment receipt.</div></div>'
         : o.status === 'CANCELLED' ? '<div class="box">CANCELLED</div>' : '<div class="box">Not a payment receipt. Payment is made at the Carrefour POS when the repair is ready.</div>') +
@@ -266,7 +266,7 @@
 
   /* ================================================================ Repair */
   function repairs() {
-    var m = Q.screen('Repair', 'Job cards of this kiosk. Open a new one when a customer brings a device.', back('Home', Q.home));
+    var m = Q.screen('Repair', 'Job cards of this branch. Open a new one when a customer brings a device.', back('Home', Q.home));
     var bar = el('div', 'kq-actions'); bar.style.marginTop = '0';
     var nb = QM.button('New job card', function () { Q.customerStep(newJob, 'Repair'); }); nb.setAttribute('data-qm', 'repair-new');
     bar.appendChild(nb); m.appendChild(bar);
@@ -451,7 +451,7 @@
       });
       var add = QM.button('+ Add a part', function () { picked.push({ stockItemId: '', quantity: 1 }); drawParts(); }, 'secondary small');
       add.setAttribute('data-qm', 'repair-add-part'); partsBox.appendChild(add);
-      if (!stock.length) partsBox.appendChild(el('p', 'soft', 'No spare parts in this kiosk\u2019s store yet.'));
+      if (!stock.length) partsBox.appendChild(el('p', 'soft', 'No spare parts in this branch\u2019s store yet.'));
       recalc();
     }
     lp.oninput = recalc;
@@ -472,7 +472,7 @@
 
   /* ================================================================ Screen protection */
   function protection() {
-    var m = Q.screen('Screen protection', 'Products from this kiosk\u2019s store. The customer pays at the Carrefour POS.', back('Home', Q.home));
+    var m = Q.screen('Screen protection', 'Products from this branch\u2019s store. The customer pays at the Carrefour POS.', back('Home', Q.home));
     var bar = el('div', 'kq-actions'); bar.style.marginTop = '0';
     var nb = QM.button('New sale', function () { Q.customerStep(newSale, 'Screen protection'); }); nb.setAttribute('data-qm', 'protection-new');
     bar.appendChild(nb); m.appendChild(bar);
@@ -557,7 +557,7 @@
     QM.call('kiosk.protectionQuote', { customerId: c.customerId }).then(function (res) {
       if (!QM.report(res)) return;
       st.items = res.items || [];
-      if (!st.items.length) { prodBox.appendChild(el('p', 'soft', 'No protection products in this kiosk\u2019s store. The stock manager adds them.')); return; }
+      if (!st.items.length) { prodBox.appendChild(el('p', 'soft', 'No protection products in this branch\u2019s store. The stock manager adds them.')); return; }
       QM.clear(prodSel);
       prodSel.appendChild(new Option('Choose the product', ''));
       st.items.forEach(function (i) {
@@ -609,7 +609,7 @@
   // The kiosk sees its store; only the stock manager buys, moves, counts and hands over (owner decision 2026-12-19).
   function store(section) {
     section = section || 'RECEIVED_DEVICES';
-    var m = Q.screen('Store', 'This kiosk\u2019s store. Stock is managed by the stock manager; the kiosk sells from it.', back('Home', Q.home));
+    var m = Q.screen('Store', 'This branch\u2019s store. Stock is managed by the stock manager; the counter sells from it.', back('Home', Q.home));
     var tabs = el('div', 'ks-tabs'); m.appendChild(tabs);
     var card = el('div', 'kq-card'); m.appendChild(card);
     card.appendChild(QM.loadingBlock());
@@ -674,10 +674,10 @@
     if (!i) body.appendChild(QM.field('Service', svc));
     body.appendChild(QM.field('Name', name)); body.appendChild(QM.field('Arabic name', nameAr));
     body.appendChild(QM.field('Price (' + CUR + ')', price)); body.appendChild(QM.field('Pricing', editable));
-    body.appendChild(QM.field('Warranty', warranty)); body.appendChild(QM.field('Takes from the store', stockSel, 'Each one sold takes one of this item out of the kiosk\u2019s store.'));
+    body.appendChild(QM.field('Warranty', warranty)); body.appendChild(QM.field('Takes from the store', stockSel, 'Each one sold takes one of this item out of the branch\u2019s store.'));
     var scope = null;
     if (branches) {
-      scope = QM.select([{ value: '', label: 'Every kiosk' }].concat(branches.map(function (b) { return { value: b.branchId, label: b.name }; })), i ? i.branchId : '');
+      scope = QM.select([{ value: '', label: 'Every branch' }].concat(branches.map(function (b) { return { value: b.branchId, label: b.name }; })), i ? i.branchId : '');
       body.appendChild(QM.field('Applies to', scope));
     }
     var active = QM.select([{ value: 'true', label: 'Offered' }, { value: 'false', label: 'Not offered' }], i && !i.active ? 'false' : 'true');
@@ -696,14 +696,14 @@
     return QM.table([
       { key: 'service', label: 'Service', render: function (i) { return i.service === 'REPAIR' ? 'Repair' : 'Screen protection'; } },
       { key: 'name', label: 'Item' }, { key: 'price', label: 'Price', render: function (i) { return money(i.price) + (i.priceEditable ? ' (set at counter)' : ''); } },
-      { key: 'stockName', label: 'Store item' }, { key: 'scope', label: 'Applies to', render: function (i) { return i.scope === 'ALL' ? 'Every kiosk' : (i.branchName || 'This kiosk'); } },
+      { key: 'stockName', label: 'Store item' }, { key: 'scope', label: 'Applies to', render: function (i) { return i.scope === 'ALL' ? 'Every branch' : (i.branchName || 'This branch'); } },
       { key: 'active', label: 'Status', render: function (i) { return i.active ? 'Offered' : 'Not offered'; } },
       { key: 'x', label: '', render: function (i) { return onEdit(i) || ''; } }
     ], items);
   }
 
   function catalogue() {
-    var m = Q.screen('Services & prices', 'What this kiosk offers. Items set by Qatar Mobile for every kiosk are shown; you change this kiosk\u2019s own.', back('Home', Q.home));
+    var m = Q.screen('Services & prices', 'What this branch offers. Items set by Qatar Mobile for every branch are shown; you change this branch\u2019s own.', back('Home', Q.home));
     var bar = el('div', 'kq-actions'); bar.style.marginTop = '0'; m.appendChild(bar);
     var card = el('div', 'kq-card'); m.appendChild(card);
     Promise.all([QM.call('kiosk.serviceItems', { includeInactive: true }), QM.call('kiosk.stock', { section: 'SPARE_PARTS' }), QM.call('kiosk.stock', { section: 'PROTECTION' })]).then(function (rs) {
@@ -731,7 +731,7 @@
           !config.nav.some(function (n) { return n.page === 'a-kiosk'; })) {
         var nav = config.nav.slice(); var at = -1;
         nav.forEach(function (n, i) { if (n.page === 'a-commission') at = i; });
-        nav.splice(at > -1 ? at + 1 : nav.length, 0, { page: 'a-kiosk', label: 'Kiosk services', icon: '⚙' });
+        nav.splice(at > -1 ? at + 1 : nav.length, 0, { page: 'a-kiosk', label: 'Branch services', icon: '⚙' });
         var c = {}; for (var k in config) if (Object.prototype.hasOwnProperty.call(config, k)) c[k] = config[k];
         c.nav = nav; config = c;
       }
@@ -740,7 +740,7 @@
   }
   QM.route('a-kiosk', function () {
     var wrap = el('div');
-    wrap.appendChild(el('p', 'soft', 'The kiosks\u2019 repairs, screen-protection products and store items. An item for "Every kiosk" is offered at all kiosks; a kiosk admin adds their own kiosk\u2019s items.'));
+    wrap.appendChild(el('p', 'soft', 'The branches\u2019 repairs, screen-protection products and store items. An item for "Every branch" is offered at all branches; a branch admin adds their own branch\u2019s items.'));
     var bar = el('div', 'kq-actions'); wrap.appendChild(bar);
     var h1 = el('h3', null, 'Services & prices'); wrap.appendChild(h1);
     var t1 = el('div'); wrap.appendChild(t1);

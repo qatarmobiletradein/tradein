@@ -178,7 +178,7 @@
       else {
         var b = QM.select([{ value: '', label: 'Choose the branch' }].concat(r.branches.map(function (x) { return { value: x.branchId, label: x.name + ' · ' + x.vendor }; })), '');
         b.setAttribute('data-qm', 'store-branch');
-        var n = QM.input('text', '', 'e.g. Landmark kiosk store'); n.setAttribute('data-qm', 'store-name');
+        var n = QM.input('text', '', 'e.g. Landmark store'); n.setAttribute('data-qm', 'store-name');
         add.appendChild(QM.field('Branch', b)); add.appendChild(QM.field('Store name (optional)', n));
         add.appendChild(btn('Open the store', function () {
           if (!b.value) { QM.toast('Choose the branch.', 'danger'); return; }
@@ -201,12 +201,12 @@
   }
 
   /* ---------------------------------------------------------------- Sections */
-  var KIND = { SPARE_PARTS: 'Spare parts', PROTECTION: 'Screen protection (sold at the kiosk)', OTHER: 'Other' };
+  var KIND = { SPARE_PARTS: 'Spare parts', PROTECTION: 'Screen protection (sold at the counter)', OTHER: 'Other' };
   QM.route('s-sections', function () {
     S.sections = null;
     return QM.call('stock.sections', {}).then(function (r) {
       if (!r || !r.ok) return QM.errorBlock((r && r.message) || 'Not available.');
-      var w = page('Sections', 'The sections of every store. A protection section\u2019s items are the products sold at the kiosk.');
+      var w = page('Sections', 'The sections of every store. A protection section\u2019s items are the products sold at the counter.');
       var b = bar(); b.appendChild(btn('New section', function () { editSection(null); }, null, 'section-new')); w.appendChild(b);
       w.appendChild(QM.card('Sections', QM.table([
         { key: 'name', label: 'Section' }, { key: 'kind', label: 'Holds', render: function (s) { return KIND[s.kind] || s.kind; } },

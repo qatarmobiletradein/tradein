@@ -117,8 +117,8 @@ export const ROLE_LABELS: Record<Role, string> = {
   VENDOR_MANAGER: 'Vendor manager',
   VENDOR_STAFF: 'Vendor staff',
   ACCOUNTANT: 'Accountant',
-  KIOSK_AGENT: 'Kiosk agent',
-  KIOSK_ADMIN: 'Kiosk admin',
+  KIOSK_AGENT: 'Staff',
+  KIOSK_ADMIN: 'Branch admin',
   STOCK_MANAGER: 'Stock manager',
   CUSTOMER: 'Customer',
 };

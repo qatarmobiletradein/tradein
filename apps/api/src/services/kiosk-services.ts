@@ -130,7 +130,7 @@ export async function saveServiceItem(ctx: Ctx, p: SaveItem) {
     if (!existing) throw notFound('Item not found.');
     if (k && existing.branch_id !== k.branchId) {
       deny(ctx, 'kiosk.serviceItem.scope', existing.id);
-      throw fail(existing.branch_id ? 'Item not found.' : 'This item is set by Qatar Mobile for every kiosk. Ask an administrator to change it.');
+      throw fail(existing.branch_id ? 'Item not found.' : 'This item is set by Qatar Mobile for every branch. Ask an administrator to change it.');
     }
   }
 
@@ -154,14 +154,14 @@ export async function saveServiceItem(ctx: Ctx, p: SaveItem) {
   const order = p.displayOrder !== undefined && p.displayOrder !== '' ? Number(p.displayOrder) : existing?.display_order ?? 10;
   if (!Number.isInteger(order) || order < 0 || order > 9999) throw fail('Display order is a whole number.');
 
-  // Where it applies: a kiosk admin's items are always their own kiosk's.
+  // Where it applies: a kiosk admin's items are always their own branch's.
   let branchId: string | null; let vendorId: string | null;
   if (k) { branchId = k.branchId; vendorId = k.vendorId; }
   else if (p.branchId !== undefined) {
     branchId = trim(p.branchId) || null; vendorId = null;
     if (branchId) {
       const b = (await ctx.db.query<{ vendor_id: string }>('select vendor_id from public.branches where id = $1', [branchId])).rows[0];
-      if (!b) throw fail('That kiosk does not exist.');
+      if (!b) throw fail('That branch does not exist.');
       vendorId = b.vendor_id;
     }
   } else { branchId = existing?.branch_id ?? null; vendorId = existing?.vendor_id ?? null; }
@@ -172,7 +172,7 @@ export async function saveServiceItem(ctx: Ctx, p: SaveItem) {
     stockItemId = trim(p.stockItemId) || null;
     if (stockItemId) {
       const st = (await ctx.db.query<{ branch_id: string | null }>('select branch_id from public.kiosk_stock_items where id = $1', [stockItemId])).rows[0];
-      if (!st || (st.branch_id && st.branch_id !== branchId)) throw fail('That stock item is not in this kiosk\'s store.');
+      if (!st || (st.branch_id && st.branch_id !== branchId)) throw fail('That stock item is not in this branch\'s store.');
     }
   }
   const values = {
@@ -338,7 +338,7 @@ export async function createOrder(ctx: Ctx, p: {
   const byId = new Map(items.map((i) => [i.id, i]));
   const lines = wanted.map((l, n) => {
     const it = byId.get(trim(l.itemId));
-    if (!it) throw fail('One of the items is not offered at this kiosk any more. Choose again.');
+    if (!it) throw fail('One of the items is not offered at this branch any more. Choose again.');
     const qty = l.quantity === undefined || l.quantity === '' ? 1 : Number(l.quantity);
     if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw fail('Quantity is a whole number from 1 to 99.');
     let unit = toCentsOrNull(it.price) ?? 0;
@@ -387,7 +387,7 @@ async function createProtectionOrder(ctx: Ctx, k: { vendorId: string; branchId: 
        left join public.kiosk_stock_levels l on l.stock_item_id = s.id and l.branch_id = $2
       where s.id = $1`, [trim(p.stockItemId), k.branchId])).rows[0];
   if (!st || !st.active || st.kind !== 'PROTECTION' || (st.branch_id && st.branch_id !== k.branchId)) throw fail('Choose the protection product.');
-  if (Number(st.quantity) < 1) throw fail(`"${st.name}" is out of stock at this kiosk.`);
+  if (Number(st.quantity) < 1) throw fail(`"${st.name}" is out of stock at this branch.`);
   let device = trim(p.device).replace(/\s+/g, ' ').slice(0, 160);
   let productId: string | null = null;
   if (trim(p.productId)) {
@@ -458,7 +458,7 @@ export async function diagnoseOrder(ctx: Ctx, p: {
     const byId = new Map(rows.map((r) => [r.id, r]));
     for (const x of parts) {
       const st = byId.get(trim(x.stockItemId));
-      if (!st || !st.active || (st.branch_id && st.branch_id !== k.branchId)) throw fail('One of the parts is not in this kiosk\'s store.');
+      if (!st || !st.active || (st.branch_id && st.branch_id !== k.branchId)) throw fail('One of the parts is not in this branch\'s store.');
       const qty = x.quantity === undefined || x.quantity === '' ? 1 : Number(x.quantity);
       if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw fail('Quantity is a whole number from 1 to 99.');
       lines.push({ kind: 'PART', itemId: null, stockItemId: st.id, name: st.name, qty, unit: toCentsOrNull(st.sell_price) ?? 0, warranty: null });
@@ -472,7 +472,7 @@ export async function diagnoseOrder(ctx: Ctx, p: {
     const byId = new Map(rows.map((r) => [r.id, r]));
     for (const x of items) {
       const it = byId.get(trim(x.itemId));
-      if (!it) throw fail('One of the repairs is not offered at this kiosk any more.');
+      if (!it) throw fail('One of the repairs is not offered at this branch any more.');
       const qty = x.quantity === undefined || x.quantity === '' ? 1 : Number(x.quantity);
       if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw fail('Quantity is a whole number from 1 to 99.');
       let unit = toCentsOrNull(it.price) ?? 0;
@@ -531,7 +531,7 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
   if (!allowed.includes(to)) throw fail(`This order is "${STATUS_LABEL[o.status] ?? o.status}" and cannot move to "${STATUS_LABEL[to] ?? to}".`);
   if (to === 'CANCELLED' && o.service === 'SCREEN_PROTECTION' && o.status === 'COMPLETED' && ctx.p.role !== ROLES.KIOSK_ADMIN) {
     deny(ctx, 'kiosk.order.refund', o.id);
-    throw fail('Only the kiosk admin can cancel a completed sale.');
+    throw fail('Only the branch admin can cancel a completed sale.');
   }
   const note = trim(p.note);
   if (to === 'CANCELLED' && !note) throw fail('Say why the order is cancelled.');
@@ -575,7 +575,7 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
       if (f < 0) throw fail('The price cannot be negative.');
       if (f !== total) {
         const editable = (await ctx.db.query('select 1 from public.kiosk_order_lines l join public.kiosk_service_items i on i.id = l.item_id where l.order_id = $1 and i.price_editable limit 1', [o.id])).rowCount;
-        if (!editable && ctx.p.role !== ROLES.KIOSK_ADMIN) { deny(ctx, 'kiosk.order.finalPrice', o.id); throw fail('Only the kiosk admin can change the price of this repair.'); }
+        if (!editable && ctx.p.role !== ROLES.KIOSK_ADMIN) { deny(ctx, 'kiosk.order.finalPrice', o.id); throw fail('Only the branch admin can change the price of this repair.'); }
         if (!note) throw fail('Say why the final price is different.');
         total = f;
       }

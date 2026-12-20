@@ -52,7 +52,7 @@ async function main() {
 
   // The owner places a kiosk agent at a store branch and sets the password (as in User management).
   const sa = await t.tokenFor('USR-00001');
-  const made = await t.call('admin.updateStaff', sa, { mode: 'CREATE', phone: '55000611', fullName: 'Kiosk Admin', role: 'KIOSK_ADMIN', vendorId: 'VND-001', branchId: 'BR-0001', username: 'kiosk.admin' }, idemKey());
+  const made = await t.call('admin.updateStaff', sa, { mode: 'CREATE', phone: '55000611', fullName: 'Ahmed Hassan', role: 'KIOSK_ADMIN', vendorId: 'VND-001', branchId: 'BR-0001', username: 'kiosk.admin' }, idemKey());
   const agentId = String(made.body.userId);
   const set = await t.call('admin.setStaffPassword', sa, { userId: agentId, password: PW });
   check(made.status === 200 && set.status === 200, `the owner adds the kiosk admin and sets the password (${made.status}/${set.status})`);
@@ -138,7 +138,7 @@ async function main() {
     await p.locator('[data-qm="kiosk-consent-box"]').check();
     await p.locator('[data-qm="kiosk-start"] .cx-cta:not(.back), [data-qm="kiosk-start"] .btn:not(.back)').first().click();
     await p.locator('[data-qm="kiosk-inspection"] .answer').first().waitFor({ timeout: 15_000 });
-    check(await p.getByText('Inspected by Kiosk Admin').count() > 0, 'the inspection shows the staff member\'s name');
+    check(await p.getByText('Inspected by Ahmed Hassan').count() > 0, 'the inspection shows the staff member\'s name');
     await p.waitForTimeout(500);
     const imeiOk = (await t.deps.pool.query(`select i.imei_match from public.inspections i join public.trade_ins t on t.id = i.trade_in_id join public.customers c on c.id = t.customer_id where c.phone like '%70708820'`)).rows[0]?.imei_match;
     check(imeiOk === true, 'the IMEI typed from the device is confirmed on the inspection');
@@ -162,7 +162,7 @@ async function main() {
 
     // The customer's approval at the counter (the admin lowers the value with a reason).
     await p.locator('[data-qm="kiosk-approval"] [data-qm="kiosk-adjust"]').waitFor({ timeout: 15_000 });
-    check(await p.getByText('Kiosk Admin', { exact: true }).count() > 0, 'the approval shows who inspected');
+    check(await p.getByText('Ahmed Hassan', { exact: true }).count() > 0, 'the approval shows who inspected');
     await p.screenshot({ path: `${OUT}/approval.png`, fullPage: true });
     await p.locator('[data-qm="kiosk-adjust"]').fill('-100');
     await p.locator('[data-qm="kiosk-adjust-reason"]').fill('Scratched frame');
@@ -246,7 +246,7 @@ async function main() {
     await p.locator('[data-qm="kiosk-store"]').waitFor({ timeout: 10_000 });
 
     // Phase 3 (owner decision 2026-12-19): the stock manager fills the store; the kiosk sees it and sells from it.
-    await t.call('stock.saveStore', sa, { branchId: 'BR-0001', name: 'Kiosk 1 store' });
+    await t.call('stock.saveStore', sa, { branchId: 'BR-0001', name: 'City Center store' });
     const glass = String((await t.call('stock.saveItem', sa, { section: 'PROTECTION', name: 'Screen Protector – Matte', sku: '6290000000017', sellPrice: 150, unitCost: 25,
       opening: [{ branchId: 'BR-0001', quantity: 5 }] })).body.stockItemId);
     await t.call('stock.saveItem', sa, { section: 'SPARE_PARTS', name: 'iPhone 13 screen', sku: 'SP-IP13', brandId: 'BRD-001', collection: 'SMARTPHONE', sellPrice: 350,
