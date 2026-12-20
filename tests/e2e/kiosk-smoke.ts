@@ -451,6 +451,33 @@ async function main() {
     await s.waitForTimeout(800);
     const sp22 = (await t.deps.pool.query(`select l.quantity, i.collection, i.brand_id from public.kiosk_stock_levels l join public.kiosk_stock_items i on i.id = l.stock_item_id where i.sku = 'SP-S22-BAT'`)).rows[0];
     check(sp22?.quantity === 7 && sp22.collection === 'SMARTPHONE' && sp22.brand_id === 'BRD-001', `a spare part added with brand, collection and 4 to start, then 3 bought by barcode (${JSON.stringify(sp22)})`);
+    // Purchase order (owner request 2026-12-20): draft with a scanned item, send and print for the supplier, receive part of it.
+    await s.evaluate("QM.go('s-po')");
+    await s.locator('[data-qm="po-new"]').click();
+    await s.locator('[data-qm="po-supplier"]').fill('Doha Parts Trading');
+    await s.locator('[data-qm="po-store"]').selectOption('BR-0001');
+    await s.locator('[data-qm="po-date"]').fill('2026-12-30');
+    for (let i = 0; i < 4; i++) { await s.locator('.modal [data-qm="count-scan"], [role=dialog] [data-qm="count-scan"]').first().fill('SP-S22-BAT'); await s.locator('.modal [data-qm="count-scan"], [role=dialog] [data-qm="count-scan"]').first().press('Enter'); }
+    await s.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await s.locator('[data-qm="po-send"]').waitFor({ timeout: 10_000 });
+    await s.screenshot({ path: `${OUT}/po-draft.png`, fullPage: true });
+    await s.locator('[data-qm="po-send"]').click();
+    await s.getByRole('button', { name: 'Send', exact: true }).last().click();
+    await s.locator('[data-qm="stock-print-po"]').waitFor({ timeout: 10_000 });
+    const pof = s.frameLocator('[data-qm="stock-print-po"] iframe');
+    const poText = (await pof.locator('body').textContent()) ?? '';
+    check(/Purchase Order/.test(poText) && /Doha Parts Trading/.test(poText) && await pof.locator('[data-qm="po-qr"] svg').count() === 1, 'purchase order: printed for the supplier with its QR code');
+    dumps.push({ name: 'purchase-order', html: String(await s.locator('[data-qm="stock-print-po"] iframe').getAttribute('srcdoc')) });
+    await s.screenshot({ path: `${OUT}/po-print.png` });
+    await s.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await s.locator('[data-qm="po-receive"]').click();
+    await s.locator('[data-qm="po-recv-qty"]').first().fill('3');
+    await s.getByRole('button', { name: 'Receive into the store', exact: true }).click();
+    await s.locator('[data-qm="po-view"]').waitFor({ timeout: 10_000 });
+    await s.waitForTimeout(500);
+    const po = (await t.deps.pool.query(`select o.status, l.quantity, l.received from public.kiosk_purchase_orders o join public.kiosk_purchase_order_lines l on l.po_id = o.id`)).rows[0];
+    check(po?.status === 'PARTIAL' && po.quantity === 4 && po.received === 3, `purchase order: 4 ordered by barcode, 3 received, 1 outstanding (${JSON.stringify(po)})`);
+    await s.screenshot({ path: `${OUT}/po-partial.png`, fullPage: true });
     await s.evaluate("QM.go('s-count')");
     await s.locator('[data-qm="count-section"]').selectOption('PROTECTION');
     await s.locator('[data-qm="count-scan"]').waitFor({ timeout: 10_000 });
@@ -493,7 +520,7 @@ async function main() {
       const pdf: Buffer = await pp.pdf({ preferCSSPageSize: true, printBackground: true });
       writeFileSync(`${OUT}/${d.name}.pdf`, pdf);
       const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
-      check(pages === (d.name === 'handover' ? 1 : 2), `print ${d.name}: ${pages} A4 page(s)`);
+      check(pages === (d.name === 'handover' || d.name === 'purchase-order' ? 1 : 2), `print ${d.name}: ${pages} A4 page(s)`);
     }
   } finally {
     await browser.close();
