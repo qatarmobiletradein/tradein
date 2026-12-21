@@ -538,7 +538,7 @@ async function main() {
       if (d.name.endsWith('-thermal')) {
         const th = await pp.evaluate('Math.ceil(document.body.scrollHeight)') as number;
         writeFileSync(`${OUT}/${d.name}.pdf`, await pp.pdf({ width: '80mm', height: `${th + 4}px`, printBackground: true }));
-        check(th > 300, `thermal ${d.name}: one 80 mm strip (${th}px)`); continue;
+        check(th > 300 && /CUSTOMER ELIGIBILITY|Customer eligibility/i.test(d.html) && /\u0627\u0644\u0634\u0631\u0648\u0637 \u0648\u0627\u0644\u0623\u062d\u0643\u0627\u0645/.test(d.html), `thermal ${d.name}: one 80 mm strip, terms in English and Arabic (${th}px)`); continue;
       }
       const pdf: Buffer = await pp.pdf({ preferCSSPageSize: true, printBackground: true });
       writeFileSync(`${OUT}/${d.name}.pdf`, pdf);

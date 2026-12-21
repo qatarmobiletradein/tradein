@@ -96,7 +96,7 @@
     paragraphs_ar: [
       'تبدأ الخطة من يوم دفع قيمة الحماية عند كاشير كارفور وتستمر 12 شهراً.',
       'تشمل 3 تبديلات لحماية الشاشة بسعر 20 ريالاً لكل تبديل، لنفس الجهاز (رقم IMEI أو الرقم التسلسلي المذكور في هذا الإيصال) ولنفس العميل.',
-      'يتم التبديل في أي كشك لقطر موبايل عند إبراز هذا الإيصال أو رقم الجوال المسجل، ويتم التحقق من رقم IMEI مقابل الخطة.',
+      'يتم التبديل في أي فرع لقطر موبايل عند إبراز هذا الإيصال أو رقم الجوال المسجل، ويتم التحقق من رقم IMEI مقابل الخطة.',
       'الخطة غير قابلة للتحويل وليس لها قيمة نقدية، ولا تشمل الجهاز نفسه أو شاشته أو أي ضرر في الجهاز.',
       'تنتهي التبديلات غير المستخدمة بانتهاء الخطة. لا يمكن استرداد قيمة الحماية بعد تركيبها.'
     ]
@@ -250,7 +250,11 @@
     var A = window.QM_ACK && QM_ACK.data;
     var terms = '<div class="terms"><b>Terms, conditions &amp; policy</b>' +
       (repair ? '' : '<div><b>' + esc(PROTECTION_POLICY.title) + '</b> ' + PROTECTION_POLICY.paragraphs.map(esc).join(' ') + '</div>') +
-      (A ? A.sections.map(function (x) { return '<div><b>' + esc(x.n + ' ' + x.en_t) + '</b> ' + x.en.map(esc).join(' ') + '</div>'; }).join('') : '') + '</div>';
+      (A ? A.sections.map(function (x) { return '<div><b>' + esc(x.n + ' ' + x.en_t) + '</b> ' + x.en.map(esc).join(' ') + '</div>'; }).join('') : '') + '</div>' +
+      // The same terms in Arabic under the English (owner request 2026-12-21).
+      '<div class="terms ar" dir="rtl" lang="ar"><b>\u0627\u0644\u0634\u0631\u0648\u0637 \u0648\u0627\u0644\u0623\u062d\u0643\u0627\u0645 \u0648\u0627\u0644\u0633\u064a\u0627\u0633\u0627\u062a</b>' +
+      (repair ? '' : '<div><b>' + esc(PROTECTION_POLICY.title_ar) + '</b> ' + PROTECTION_POLICY.paragraphs_ar.map(esc).join(' ') + '</div>') +
+      (A ? A.sections.map(function (x) { return '<div><b>' + esc(x.n + ' ' + x.ar_t) + '</b> ' + (x.ar || []).map(esc).join(' ') + '</div>'; }).join('') : '') + '</div>';
     var logo = window.QMDocs && QMDocs.brand ? QMDocs.brand(11) : '<b>Qatar Mobile</b>';
     var css = '@page{size:80mm auto;margin:0}*{box-sizing:border-box}html,body{margin:0}body{width:80mm;padding:4mm;font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:#000;font-size:8.5pt;line-height:1.4}' +
       '.lg{display:flex;justify-content:center;margin-bottom:2mm}.lg img{filter:brightness(0);display:block;max-width:none}.lg .qd-brand{display:inline-flex;align-items:center;gap:2mm}' +
@@ -260,7 +264,7 @@
       '.amt{text-align:center;font-size:17pt;font-weight:900;margin:1mm 0}.stamp{border:1px dashed #000;height:22mm;margin-top:3mm;display:flex;align-items:flex-end;justify-content:center;font-size:7pt;padding:1mm;text-align:center}' +
       '.sig{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-top:6mm;font-size:7.5pt}.sig div{border-top:1px solid #000;padding-top:1mm}' +
       '.qr{display:flex;align-items:center;gap:3mm}.qr svg{width:24mm;height:24mm}.qr b{display:block;font-family:monospace}' +
-      '.terms{font-size:6.6pt;line-height:1.35}.terms div{margin-top:.8mm}' +
+      '.terms{font-size:6.6pt;line-height:1.35}.terms div{margin-top:.8mm}.terms.ar{margin-top:3mm;padding-top:2mm;border-top:1px dashed #000;font-family:Tahoma,"Segoe UI",Arial,sans-serif;font-size:7pt;text-align:right}' +
       '.posb{display:flex;align-items:center;gap:3mm;margin:2mm 0}.posb svg{width:24mm;height:24mm}.posb .pl{font-size:7pt}.posb .pc{font:700 9pt monospace;letter-spacing:.08em}.posb .pn{font-size:7.5pt;font-weight:700}';
     var qr = orderQr(o.orderId);
     var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body>' +

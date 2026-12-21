@@ -419,9 +419,13 @@
     var url = verifyUrl(d.verifyPath);
     var qr = qrSvg(url, 30);
     var A = window.QM_ACK && isCarrefour(d) ? QM_ACK.data : null;
+    // English, then the same terms in Arabic (owner request 2026-12-21).
     var terms = A ? '<div class="tr-terms"><b>Terms, conditions &amp; policy</b>' + A.sections.map(function (x) {
       return '<div><b>' + esc(x.n + ' ' + x.en_t) + '</b> ' + x.en.map(esc).join(' ') + '</div>';
+    }).join('') + '</div><div class="tr-terms ar" dir="rtl" lang="ar"><b>\u0627\u0644\u0634\u0631\u0648\u0637 \u0648\u0627\u0644\u0623\u062d\u0643\u0627\u0645 \u0648\u0627\u0644\u0633\u064a\u0627\u0633\u0627\u062a</b>' + A.sections.map(function (x) {
+      return '<div><b>' + esc(x.n + ' ' + x.ar_t) + '</b> ' + (x.ar || []).map(esc).join(' ') + '</div>';
     }).join('') + '</div>' : window.QM_TERMS ? '<div class="tr-terms"><b>Terms and conditions</b><ol>' + QM_TERMS.en.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
+      '<b dir="rtl" style="display:block;text-align:right">\u0627\u0644\u0634\u0631\u0648\u0637 \u0648\u0627\u0644\u0623\u062d\u0643\u0627\u0645</b><ol class="ar" dir="rtl">' + (QM_TERMS.ar || []).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
       '<div>Accepted by the customer in the app (v' + esc(QM_TERMS.version) + ').</div></div>' : '';
     var body = '<div class="tr-brand">' + logoMark(13) + wordmark(8) + '</div>' +
       '<div class="tr-title">' + esc(title) + '</div>' +
@@ -517,7 +521,8 @@
     '.tr-kv{display:flex;justify-content:space-between;gap:2mm}.tr-kv span:first-child{white-space:nowrap}.tr-kv span:first-child small{display:block;font-size:7.5pt;text-align:left}.tr-kv span:last-child{text-align:end;font-weight:700;word-break:break-word}' +
     '.tr-sub{text-align:center}.tr-amt{text-align:center;font-size:19pt;font-weight:900;margin:1.5mm 0 .5mm}.tr-note{font-size:8pt;margin:1mm 0}' +
     '.tr-qr{display:flex;align-items:center;gap:3mm}.tr-qr .qd-qr{border:0;padding:0;width:24mm!important;height:24mm!important}.tr-cap{font-weight:700}.tr-url{font-size:7.5pt;word-break:break-all;font-family:monospace}.tr-checks{font-size:7.6pt}' +
-    '.tr-terms{font-size:6.6pt;line-height:1.35}.tr-terms ol{margin:.8mm 0 1.5mm;padding-inline-start:4mm}.tr-terms li{margin-bottom:.4mm}' +
+    '.tr-terms{font-size:6.6pt;line-height:1.35}.tr-terms.ar{margin-top:3mm;padding-top:2mm;border-top:1px dashed #000;font-family:Tahoma,"Segoe UI",Arial,sans-serif;font-size:7pt;text-align:right}.tr-terms ol.ar{text-align:right;font-family:Tahoma,Arial,sans-serif;font-size:7pt}' +
+    '.tr-terms ol{margin:.8mm 0 1.5mm;padding-inline-start:4mm}.tr-terms li{margin-bottom:.4mm}' +
     '.tr-sign{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin-top:6mm;font-size:7.5pt}.tr-sign span{display:block;border-bottom:1px solid #000;height:9mm;margin-bottom:1mm}' +
     '.tr-foot{text-align:center;font-size:7pt}',
     /* print: only the document pages, never the app behind them */
