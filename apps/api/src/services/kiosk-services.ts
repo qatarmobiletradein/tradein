@@ -130,7 +130,7 @@ export async function saveServiceItem(ctx: Ctx, p: SaveItem) {
     if (!existing) throw notFound('Item not found.');
     if (k && existing.branch_id !== k.branchId) {
       deny(ctx, 'kiosk.serviceItem.scope', existing.id);
-      throw fail(existing.branch_id ? 'Item not found.' : 'This item is set by Qatar Mobile for every kiosk. Ask an administrator to change it.');
+      throw fail(existing.branch_id ? 'Item not found.' : 'This item is set by Qatar Mobile for every branch. Ask an administrator to change it.');
     }
   }
 
@@ -154,14 +154,14 @@ export async function saveServiceItem(ctx: Ctx, p: SaveItem) {
   const order = p.displayOrder !== undefined && p.displayOrder !== '' ? Number(p.displayOrder) : existing?.display_order ?? 10;
   if (!Number.isInteger(order) || order < 0 || order > 9999) throw fail('Display order is a whole number.');
 
-  // Where it applies: a kiosk admin's items are always their own kiosk's.
+  // Where it applies: a kiosk admin's items are always their own branch's.
   let branchId: string | null; let vendorId: string | null;
   if (k) { branchId = k.branchId; vendorId = k.vendorId; }
   else if (p.branchId !== undefined) {
     branchId = trim(p.branchId) || null; vendorId = null;
     if (branchId) {
       const b = (await ctx.db.query<{ vendor_id: string }>('select vendor_id from public.branches where id = $1', [branchId])).rows[0];
-      if (!b) throw fail('That kiosk does not exist.');
+      if (!b) throw fail('That branch does not exist.');
       vendorId = b.vendor_id;
     }
   } else { branchId = existing?.branch_id ?? null; vendorId = existing?.vendor_id ?? null; }
@@ -172,7 +172,7 @@ export async function saveServiceItem(ctx: Ctx, p: SaveItem) {
     stockItemId = trim(p.stockItemId) || null;
     if (stockItemId) {
       const st = (await ctx.db.query<{ branch_id: string | null }>('select branch_id from public.kiosk_stock_items where id = $1', [stockItemId])).rows[0];
-      if (!st || (st.branch_id && st.branch_id !== branchId)) throw fail('That stock item is not in this kiosk\'s store.');
+      if (!st || (st.branch_id && st.branch_id !== branchId)) throw fail('That stock item is not in this branch\'s store.');
     }
   }
   const values = {
@@ -213,7 +213,7 @@ function orderView(o: OrderRow, lines?: { line_no: number; kind: string; item_id
   const next = o.service === 'REPAIR' ? REPAIR_FLOW[o.status] ?? []
     : o.status === 'AWAITING_PAYMENT' ? ['COMPLETED', 'CANCELLED'] : o.status === 'COMPLETED' ? ['CANCELLED'] : [];
   const ox = o as OrderRow & { plan_id?: string | null; replacement?: boolean | null; product_id?: string | null; plan_used?: number | null; plan_allowed?: number | null;
-    plan_expires?: Date | null; regular_price?: string | null };
+    plan_expires?: Date | null; regular_price?: string | null; pos_code?: string | null; pos_name?: string | null };
   return {
     orderId: o.id, service: o.service, status: o.status, statusLabel: STATUS_LABEL[o.status] ?? o.status, next,
     customerName: o.customer_name ?? '', customerPhone: formatPhone(o.customer_phone), device: o.device ?? '', imei: o.imei ?? '',
@@ -226,6 +226,9 @@ function orderView(o: OrderRow, lines?: { line_no: number; kind: string; item_id
     plan: ox.plan_id && ox.plan_allowed != null ? { used: ox.plan_used ?? 0, allowed: ox.plan_allowed, left: ox.plan_allowed - (ox.plan_used ?? 0),
       expires: fmtDateTime(ox.plan_expires ?? null).slice(0, 10) } : null,
     regularPrice: ox.regular_price == null ? null : centsToNumber(toCentsOrNull(ox.regular_price) ?? 0),
+    // The Carrefour POS item the cashier scans (owner requests 2026-12-20): every repair is 2000011095666; a protection
+    // product carries its section's code (2000011095659).
+    posCode: o.service === 'REPAIR' ? REPAIR_POS.code : ox.pos_code ?? '', posName: o.service === 'REPAIR' ? REPAIR_POS.name : ox.pos_name ?? '',
     staffName: o.staff_name ?? '', branchName: o.branch_name ?? '', vendorName: o.vendor_name ?? '', branchAddress: o.branch_address ?? '',
     ...(lines ? { lines: lines.map((l) => ({
       kind: l.kind, itemId: l.item_id ?? '', stockItemId: l.stock_item_id ?? '', name: l.name, quantity: l.quantity, unitPrice: centsToNumber(toCentsOrNull(l.unit_price) ?? 0),
@@ -235,8 +238,10 @@ function orderView(o: OrderRow, lines?: { line_no: number; kind: string; item_id
 }
 
 const ORDER_SELECT = `select o.*, u.full_name as staff_name, b.name as branch_name, b.address as branch_address, v.name as vendor_name,
-    pl.replacements_used as plan_used, pl.replacements_allowed as plan_allowed, pl.expires_at as plan_expires, si.sell_price as regular_price
-  from public.kiosk_orders o left join public.kiosk_protection_plans pl on pl.id = o.plan_id left join public.kiosk_stock_items si on si.id = o.stock_item_id join public.app_users u on u.id = o.created_by_staff
+    pl.replacements_used as plan_used, pl.replacements_allowed as plan_allowed, pl.expires_at as plan_expires, si.sell_price as regular_price,
+    ssec.pos_code as pos_code, ssec.pos_name as pos_name
+  from public.kiosk_orders o left join public.kiosk_protection_plans pl on pl.id = o.plan_id left join public.kiosk_stock_items si on si.id = o.stock_item_id
+  left join public.kiosk_stock_sections ssec on ssec.id = si.section join public.app_users u on u.id = o.created_by_staff
   join public.branches b on b.id = o.branch_id join public.vendors v on v.id = o.vendor_id`;
 
 async function loadOrder(ctx: Ctx, orderId: string, lock = false): Promise<OrderRow> {
@@ -267,6 +272,9 @@ function paymentFor(v: unknown, ref: unknown): { method: string; reference: stri
   if (reference.length > 60) throw fail('The POS receipt number is too long.');
   return { method: m, reference };
 }
+
+/** Every repair job is sold at the Carrefour checkout under one item (owner request 2026-12-20). */
+export const REPAIR_POS = { code: '2000011095666', name: 'QM Electronic repair service' };
 
 /** A screen-protection plan: three replacements within a year at a reduced price, for the same IMEI (owner decision 2026-12-19). */
 export const PROTECTION_PLAN = { replacements: 3, months: 12, replacementPriceCents: 2000 };
@@ -338,7 +346,7 @@ export async function createOrder(ctx: Ctx, p: {
   const byId = new Map(items.map((i) => [i.id, i]));
   const lines = wanted.map((l, n) => {
     const it = byId.get(trim(l.itemId));
-    if (!it) throw fail('One of the items is not offered at this kiosk any more. Choose again.');
+    if (!it) throw fail('One of the items is not offered at this branch any more. Choose again.');
     const qty = l.quantity === undefined || l.quantity === '' ? 1 : Number(l.quantity);
     if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw fail('Quantity is a whole number from 1 to 99.');
     let unit = toCentsOrNull(it.price) ?? 0;
@@ -387,7 +395,7 @@ async function createProtectionOrder(ctx: Ctx, k: { vendorId: string; branchId: 
        left join public.kiosk_stock_levels l on l.stock_item_id = s.id and l.branch_id = $2
       where s.id = $1`, [trim(p.stockItemId), k.branchId])).rows[0];
   if (!st || !st.active || st.kind !== 'PROTECTION' || (st.branch_id && st.branch_id !== k.branchId)) throw fail('Choose the protection product.');
-  if (Number(st.quantity) < 1) throw fail(`"${st.name}" is out of stock at this kiosk.`);
+  if (Number(st.quantity) < 1) throw fail(`"${st.name}" is out of stock at this branch.`);
   let device = trim(p.device).replace(/\s+/g, ' ').slice(0, 160);
   let productId: string | null = null;
   if (trim(p.productId)) {
@@ -458,10 +466,11 @@ export async function diagnoseOrder(ctx: Ctx, p: {
     const byId = new Map(rows.map((r) => [r.id, r]));
     for (const x of parts) {
       const st = byId.get(trim(x.stockItemId));
-      if (!st || !st.active || (st.branch_id && st.branch_id !== k.branchId)) throw fail('One of the parts is not in this kiosk\'s store.');
+      if (!st || !st.active || (st.branch_id && st.branch_id !== k.branchId)) throw fail('One of the parts is not in this branch\'s store.');
       const qty = x.quantity === undefined || x.quantity === '' ? 1 : Number(x.quantity);
       if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw fail('Quantity is a whole number from 1 to 99.');
-      lines.push({ kind: 'PART', itemId: null, stockItemId: st.id, name: st.name, qty, unit: toCentsOrNull(st.sell_price) ?? 0, warranty: null });
+      // The service price is all-inclusive (owner request 2026-12-20): a part is recorded for the store, priced 0, and never printed.
+      lines.push({ kind: 'PART', itemId: null, stockItemId: st.id, name: st.name, qty, unit: 0, warranty: null });
     }
   }
   const items = (p.items ?? []).filter((x) => trim(x.itemId));
@@ -472,7 +481,7 @@ export async function diagnoseOrder(ctx: Ctx, p: {
     const byId = new Map(rows.map((r) => [r.id, r]));
     for (const x of items) {
       const it = byId.get(trim(x.itemId));
-      if (!it) throw fail('One of the repairs is not offered at this kiosk any more.');
+      if (!it) throw fail('One of the repairs is not offered at this branch any more.');
       const qty = x.quantity === undefined || x.quantity === '' ? 1 : Number(x.quantity);
       if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw fail('Quantity is a whole number from 1 to 99.');
       let unit = toCentsOrNull(it.price) ?? 0;
@@ -482,7 +491,7 @@ export async function diagnoseOrder(ctx: Ctx, p: {
       lines.push({ kind: 'ITEM', itemId: it.id, stockItemId: it.stock_item_id, name: it.name, qty, unit, warranty: it.warranty_days });
     }
   }
-  if (!lines.length) throw fail('Add the labour price or at least one part.');
+  if (!lines.some((l) => l.kind !== 'PART')) throw fail('Choose the repair service, or write the service and its price.');
   const total = lines.reduce((a, l) => a + l.unit * l.qty, 0);
 
   await ctx.db.query('delete from public.kiosk_order_lines where order_id = $1', [o.id]);
@@ -531,7 +540,7 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
   if (!allowed.includes(to)) throw fail(`This order is "${STATUS_LABEL[o.status] ?? o.status}" and cannot move to "${STATUS_LABEL[to] ?? to}".`);
   if (to === 'CANCELLED' && o.service === 'SCREEN_PROTECTION' && o.status === 'COMPLETED' && ctx.p.role !== ROLES.KIOSK_ADMIN) {
     deny(ctx, 'kiosk.order.refund', o.id);
-    throw fail('Only the kiosk admin can cancel a completed sale.');
+    throw fail('Only the branch admin can cancel a completed sale.');
   }
   const note = trim(p.note);
   if (to === 'CANCELLED' && !note) throw fail('Say why the order is cancelled.');
@@ -575,7 +584,7 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
       if (f < 0) throw fail('The price cannot be negative.');
       if (f !== total) {
         const editable = (await ctx.db.query('select 1 from public.kiosk_order_lines l join public.kiosk_service_items i on i.id = l.item_id where l.order_id = $1 and i.price_editable limit 1', [o.id])).rowCount;
-        if (!editable && ctx.p.role !== ROLES.KIOSK_ADMIN) { deny(ctx, 'kiosk.order.finalPrice', o.id); throw fail('Only the kiosk admin can change the price of this repair.'); }
+        if (!editable && ctx.p.role !== ROLES.KIOSK_ADMIN) { deny(ctx, 'kiosk.order.finalPrice', o.id); throw fail('Only the branch admin can change the price of this repair.'); }
         if (!note) throw fail('Say why the final price is different.');
         total = f;
       }
@@ -628,7 +637,7 @@ interface StockRow {
   id: string; section: string; name: string; sku: string | null; category: string | null; unit_cost: string | null; low_stock_level: number; sell_price: string;
   vendor_id: string | null; branch_id: string | null; active: boolean; updated_at: Date; updated_by: string | null;
   brand_id?: string | null; collection?: string | null; model?: string | null;
-  quantity?: number | null; branch_name?: string | null; section_name?: string | null; brand_name?: string | null;
+  quantity?: number | null; branch_name?: string | null; section_name?: string | null; brand_name?: string | null; pos_code?: string | null; pos_name?: string | null;
 }
 
 function stockView(r: StockRow) {
@@ -637,13 +646,14 @@ function stockView(r: StockRow) {
     stockItemId: r.id, section: r.section, sectionLabel: r.section_name ?? SECTION_LABEL[r.section] ?? r.section, name: r.name, sku: r.sku ?? '',
     category: r.category ?? '', brandId: r.brand_id ?? '', brand: r.brand_name ?? '', collection: r.collection ?? '',
     collectionLabel: r.collection ? COLLECTION_LABEL[r.collection] ?? r.collection : '', model: r.model ?? '',
+    posCode: r.pos_code ?? '', posName: r.pos_name ?? '',
     unitCost: r.unit_cost === null ? null : centsToNumber(toCentsOrNull(r.unit_cost) ?? 0),
     sellPrice: centsToNumber(toCentsOrNull(r.sell_price) ?? 0), lowStockLevel: r.low_stock_level, quantity: q, low: q <= r.low_stock_level, scope: r.branch_id ? 'KIOSK' : 'ALL',
     branchId: r.branch_id ?? '', branchName: r.branch_name ?? '', active: r.active, updatedAt: fmtDateTime(r.updated_at),
   };
 }
 const ITEM_JOINS = `left join public.kiosk_stock_sections sec on sec.id = s.section left join public.brands br on br.id = s.brand_id`;
-const ITEM_COLS = `s.*, sec.name as section_name, br.name as brand_name`;
+const ITEM_COLS = `s.*, sec.name as section_name, sec.pos_code as pos_code, sec.pos_name as pos_name, br.name as brand_name`;
 
 /** One stock movement: the level changes and the movement is recorded, in the caller's transaction. */
 export async function moveStock(ctx: Ctx, branchId: string, stockItemId: string, change: number, reason: string,
@@ -666,9 +676,9 @@ export async function moveStock(ctx: Ctx, branchId: string, stockItemId: string,
 }
 
 async function sectionsList(ctx: Ctx, includeInactive = false) {
-  return (await ctx.db.query<{ id: string; name: string; kind: string; display_order: number; active: boolean }>(
-    `select id, name, kind, display_order, active from public.kiosk_stock_sections ${includeInactive ? '' : 'where active'} order by display_order, name`)).rows
-    .map((r) => ({ sectionId: r.id, name: r.name, kind: r.kind, displayOrder: r.display_order, active: r.active }));
+  return (await ctx.db.query<{ id: string; name: string; kind: string; display_order: number; active: boolean; pos_code: string | null; pos_name: string | null }>(
+    `select id, name, kind, display_order, active, pos_code, pos_name from public.kiosk_stock_sections ${includeInactive ? '' : 'where active'} order by display_order, name`)).rows
+    .map((r) => ({ sectionId: r.id, name: r.name, kind: r.kind, displayOrder: r.display_order, active: r.active, posCode: r.pos_code ?? '', posName: r.pos_name ?? '' }));
 }
 
 const RECEIVED_SQL = `select id, brand_snapshot, model_snapshot, storage_snapshot, color_snapshot, imei, status, device_received_at, final_customer_value, customer_name
@@ -789,7 +799,7 @@ export async function stockSections(ctx: Ctx) {
 }
 
 /** stock.saveSection: add a section or change one (name, kind, order, active). */
-export async function saveSection(ctx: Ctx, p: { sectionId?: string; name?: string; kind?: string; displayOrder?: unknown; active?: boolean }) {
+export async function saveSection(ctx: Ctx, p: { sectionId?: string; name?: string; kind?: string; displayOrder?: unknown; active?: boolean; posCode?: string; posName?: string }) {
   stockManager(ctx);
   const id0 = trim(p.sectionId);
   const ex = id0 ? (await ctx.db.query<{ id: string; name: string; kind: string; display_order: number; active: boolean }>(
@@ -802,10 +812,15 @@ export async function saveSection(ctx: Ctx, p: { sectionId?: string; name?: stri
   if (ex && ['SPARE_PARTS', 'PROTECTION'].includes(ex.id) && kind !== ex.kind) throw fail('The built-in sections keep their kind.');
   const order = p.displayOrder !== undefined && p.displayOrder !== '' ? qtyOf(p.displayOrder, 'order', 0) : ex?.display_order ?? 10;
   const active = p.active === undefined ? ex?.active ?? true : !!p.active;
+  const exPos = ex as unknown as { pos_code?: string | null; pos_name?: string | null } | undefined;
+  const posCode = p.posCode !== undefined ? trim(p.posCode).replace(/\s+/g, '') || null : exPos?.pos_code ?? null;
+  if (posCode && !/^\d{8,14}$/.test(posCode)) throw fail('The Carrefour barcode is 8 to 14 digits.');
+  const posName = p.posName !== undefined ? trim(p.posName).slice(0, 80) || null : exPos?.pos_name ?? null;
   const id = ex ? ex.id : await nextId(ctx.db, 'SEC');
-  await ctx.db.query(`insert into public.kiosk_stock_sections (id, name, kind, display_order, active) values ($1,$2,$3,$4,$5)
-    on conflict (id) do update set name = excluded.name, kind = excluded.kind, display_order = excluded.display_order, active = excluded.active`, [id, name, kind, order, active]);
-  await audit(ctx, ACTIONS.KIOSK_SECTION_SAVED, 'KIOSK_STOCK_SECTION', id, { newValue: { name, kind, active } });
+  await ctx.db.query(`insert into public.kiosk_stock_sections (id, name, kind, display_order, active, pos_code, pos_name) values ($1,$2,$3,$4,$5,$6,$7)
+    on conflict (id) do update set name = excluded.name, kind = excluded.kind, display_order = excluded.display_order, active = excluded.active,
+      pos_code = excluded.pos_code, pos_name = excluded.pos_name`, [id, name, kind, order, active, posCode, posName]);
+  await audit(ctx, ACTIONS.KIOSK_SECTION_SAVED, 'KIOSK_STOCK_SECTION', id, { newValue: { name, kind, active, posCode } });
   return { ok: true, sectionId: id, message: ex ? 'Section saved.' : 'Section added.' };
 }
 
@@ -951,19 +966,32 @@ async function purchaseInto(ctx: Ctx, st: { branchId: string; vendorId: string; 
 }
 
 /** stock.purchase: stock bought into one store. A cost given updates the item's unit cost. */
-export async function stockPurchase(ctx: Ctx, p: { branchId?: string; supplier?: string; reference?: string; note?: string; lines?: { stockItemId?: string; quantity?: unknown; unitCost?: unknown }[] }) {
+export async function stockPurchase(ctx: Ctx, p: { branchId?: string; supplier?: string; reference?: string; note?: string; section?: string;
+  lines?: { stockItemId?: string; sku?: string; name?: string; quantity?: unknown; unitCost?: unknown; sellPrice?: unknown }[] }) {
   const st = await storeOf(ctx, p.branchId);
-  const want = (p.lines ?? []).filter((l) => trim(l.stockItemId));
+  // Each line: barcode, name, quantity, cost (optional), selling price (owner request 2026-12-20). A barcode that is not in the
+  // stock catalogue is a new product: it is added (in the chosen section, no stock yet) when the order is saved.
+  const want = (p.lines ?? []).filter((l) => trim(l.stockItemId) || trim(l.sku) || trim(l.name));
   if (!want.length) throw fail('Add at least one item.');
-  const items = (await ctx.db.query<{ id: string; name: string; unit_cost: string | null }>('select id, name, unit_cost from public.kiosk_stock_items where id = any($1::text[])',
-    [want.map((l) => trim(l.stockItemId))])).rows;
-  const lines = want.map((l) => {
-    const it = items.find((x) => x.id === trim(l.stockItemId));
-    if (!it) throw notFound('Item not found.');
-    const c = moneyOrNull(l.unitCost, 'cost');
-    return { id: it.id, name: it.name, qty: qtyOf(l.quantity), costC: c ?? toCentsOrNull(it.unit_cost) };
-  });
+  const lines: { id: string; name: string; qty: number; costC: number | null; sellC: number | null }[] = [];
+  for (const [n, l] of want.entries()) {
+    const at = `Line ${n + 1}: `;
+    let it = trim(l.stockItemId) ? (await ctx.db.query<{ id: string; name: string; unit_cost: string | null }>('select id, name, unit_cost from public.kiosk_stock_items where id = $1', [trim(l.stockItemId)])).rows[0] : undefined;
+    if (!it && trim(l.sku)) it = (await ctx.db.query<{ id: string; name: string; unit_cost: string | null }>('select id, name, unit_cost from public.kiosk_stock_items where lower(sku) = lower($1)', [trim(l.sku)])).rows[0];
+    const qty = (() => { try { return qtyOf(l.quantity); } catch (e) { throw fail(at + (e as Error).message); } })();
+    const costC = (() => { try { return moneyOrNull(l.unitCost, 'cost'); } catch (e) { throw fail(at + (e as Error).message); } })();
+    const sellC = (() => { try { return moneyOrNull(l.sellPrice, 'selling price'); } catch (e) { throw fail(at + (e as Error).message); } })();
+    if (!it) {
+      const name = trim(l.name).replace(/\s+/g, ' ');
+      if (name.length < 2) throw fail(at + 'a new barcode needs the product name.');
+      const made = await saveStockItem(ctx, { section: trim(p.section) || 'SPARE_PARTS', name, sku: trim(l.sku) || undefined,
+        sellPrice: sellC === null ? 0 : centsToNumber(sellC), unitCost: costC === null ? '' : centsToNumber(costC) });
+      it = { id: String(made.stockItemId), name, unit_cost: costC === null ? null : centsToDecimal(costC) };
+    }
+    lines.push({ id: it.id, name: it.name, qty, costC: costC ?? toCentsOrNull(it.unit_cost), sellC });
+  }
   for (const l of lines) if (l.costC !== null) await ctx.db.query('update public.kiosk_stock_items set unit_cost = $2, updated_at = now() where id = $1', [l.id, centsToDecimal(l.costC)]);
+  for (const l of lines) if (l.sellC !== null) await ctx.db.query('update public.kiosk_stock_items set sell_price = $2, updated_at = now() where id = $1', [l.id, centsToDecimal(l.sellC)]);
   const pid = await purchaseInto(ctx, st, trim(p.supplier) || null, trim(p.reference) || null, trim(p.note), lines);
   return { ok: true, purchaseId: pid, message: `Purchase ${pid}: ${lines.reduce((a, l) => a + l.qty, 0)} item(s) into ${st.name}.` };
 }
@@ -1164,7 +1192,7 @@ const PO_STATUS: Record<string, string> = { DRAFT: 'Draft', SENT: 'Sent to the s
 interface PoRow { id: string; supplier: string; supplier_contact: string | null; branch_id: string; status: string; expected_date: string | null; note: string | null;
   total_cost: string; created_by: string | null; created_at: Date; sent_at: Date | null; sent_by: string | null; closed_at: Date | null; close_reason: string | null;
   store_name?: string; vendor_name?: string; ordered?: number; received?: number }
-interface PoLine { line_no: number; stock_item_id: string; name: string; quantity: number; received: number; unit_cost: string | null; sku?: string | null }
+interface PoLine { line_no: number; stock_item_id: string; name: string; quantity: number; received: number; unit_cost: string | null; sell_price?: string | null; sku?: string | null }
 
 function poView(r: PoRow, lines?: PoLine[]) {
   const ed = r.expected_date as unknown;
@@ -1179,6 +1207,7 @@ function poView(r: PoRow, lines?: PoLine[]) {
     ordered: Number(r.ordered ?? 0), received: Number(r.received ?? 0),
     ...(lines ? { lines: lines.map((l) => ({ lineNo: l.line_no, stockItemId: l.stock_item_id, name: l.name, sku: l.sku ?? '', quantity: l.quantity, received: l.received,
       outstanding: l.quantity - l.received, unitCost: l.unit_cost === null ? null : centsToNumber(toCentsOrNull(l.unit_cost) ?? 0),
+      sellPrice: l.sell_price == null ? null : centsToNumber(toCentsOrNull(l.sell_price) ?? 0),
       lineTotal: centsToNumber((toCentsOrNull(l.unit_cost) ?? 0) * l.quantity) })) } : {}),
   };
 }
@@ -1214,7 +1243,7 @@ export async function stockPurchaseOrder(ctx: Ctx, p: { poId?: string }) {
 
 /** stock.savePurchaseOrder: create a purchase order, or change a draft. */
 export async function savePurchaseOrder(ctx: Ctx, p: { poId?: string; supplier?: string; supplierContact?: string; branchId?: string; expectedDate?: string; note?: string;
-  lines?: { stockItemId?: string; quantity?: unknown; unitCost?: unknown }[] }) {
+  section?: string; lines?: { stockItemId?: string; sku?: string; name?: string; quantity?: unknown; unitCost?: unknown; sellPrice?: unknown }[] }) {
   stockManager(ctx);
   let ex: PoRow | undefined;
   if (trim(p.poId)) {
@@ -1226,16 +1255,27 @@ export async function savePurchaseOrder(ctx: Ctx, p: { poId?: string; supplier?:
   const st = await storeOf(ctx, p.branchId ?? ex?.branch_id);
   const due = trim(p.expectedDate) || null;
   if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw invalid('The expected date is a date.');
-  const want = (p.lines ?? []).filter((l) => trim(l.stockItemId));
+  // Each line: barcode, name, quantity, cost (optional), selling price (owner request 2026-12-20). A barcode that is not in the
+  // stock catalogue is a new product: it is added (in the chosen section, no stock yet) when the order is saved.
+  const want = (p.lines ?? []).filter((l) => trim(l.stockItemId) || trim(l.sku) || trim(l.name));
   if (!want.length) throw fail('Add at least one item.');
-  const items = (await ctx.db.query<{ id: string; name: string; unit_cost: string | null }>('select id, name, unit_cost from public.kiosk_stock_items where id = any($1::text[])',
-    [want.map((l) => trim(l.stockItemId))])).rows;
-  const lines = want.map((l) => {
-    const it = items.find((x) => x.id === trim(l.stockItemId));
-    if (!it) throw notFound('Item not found.');
-    const c = moneyOrNull(l.unitCost, 'cost');
-    return { id: it.id, name: it.name, qty: qtyOf(l.quantity), costC: c ?? toCentsOrNull(it.unit_cost) };
-  });
+  const lines: { id: string; name: string; qty: number; costC: number | null; sellC: number | null }[] = [];
+  for (const [n, l] of want.entries()) {
+    const at = `Line ${n + 1}: `;
+    let it = trim(l.stockItemId) ? (await ctx.db.query<{ id: string; name: string; unit_cost: string | null }>('select id, name, unit_cost from public.kiosk_stock_items where id = $1', [trim(l.stockItemId)])).rows[0] : undefined;
+    if (!it && trim(l.sku)) it = (await ctx.db.query<{ id: string; name: string; unit_cost: string | null }>('select id, name, unit_cost from public.kiosk_stock_items where lower(sku) = lower($1)', [trim(l.sku)])).rows[0];
+    const qty = (() => { try { return qtyOf(l.quantity); } catch (e) { throw fail(at + (e as Error).message); } })();
+    const costC = (() => { try { return moneyOrNull(l.unitCost, 'cost'); } catch (e) { throw fail(at + (e as Error).message); } })();
+    const sellC = (() => { try { return moneyOrNull(l.sellPrice, 'selling price'); } catch (e) { throw fail(at + (e as Error).message); } })();
+    if (!it) {
+      const name = trim(l.name).replace(/\s+/g, ' ');
+      if (name.length < 2) throw fail(at + 'a new barcode needs the product name.');
+      const made = await saveStockItem(ctx, { section: trim(p.section) || 'SPARE_PARTS', name, sku: trim(l.sku) || undefined,
+        sellPrice: sellC === null ? 0 : centsToNumber(sellC), unitCost: costC === null ? '' : centsToNumber(costC) });
+      it = { id: String(made.stockItemId), name, unit_cost: costC === null ? null : centsToDecimal(costC) };
+    }
+    lines.push({ id: it.id, name: it.name, qty, costC: costC ?? toCentsOrNull(it.unit_cost), sellC });
+  }
   const total = lines.reduce((a, l) => a + (l.costC ?? 0) * l.qty, 0);
   const id = ex ? ex.id : await nextId(ctx.db, 'PO');
   if (ex) {
@@ -1247,8 +1287,8 @@ export async function savePurchaseOrder(ctx: Ctx, p: { poId?: string; supplier?:
       [id, supplier, trim(p.supplierContact) || null, st.branchId, due, trim(p.note) || null, centsToDecimal(total), ctx.p.name]);
   }
   for (const [i, l] of lines.entries()) {
-    await ctx.db.query(`insert into public.kiosk_purchase_order_lines (po_id, line_no, stock_item_id, name, quantity, unit_cost) values ($1,$2,$3,$4,$5,$6)`,
-      [id, i + 1, l.id, l.name, l.qty, l.costC === null ? null : centsToDecimal(l.costC)]);
+    await ctx.db.query(`insert into public.kiosk_purchase_order_lines (po_id, line_no, stock_item_id, name, quantity, unit_cost, sell_price) values ($1,$2,$3,$4,$5,$6,$7)`,
+      [id, i + 1, l.id, l.name, l.qty, l.costC === null ? null : centsToDecimal(l.costC), l.sellC === null ? null : centsToDecimal(l.sellC)]);
   }
   await audit(ctx, ACTIONS.KIOSK_PURCHASE_ORDER, 'KIOSK_PURCHASE_ORDER', id, { newValue: ex ? 'DRAFT_SAVED' : 'CREATED', vendorId: st.vendorId, branchId: st.branchId,
     details: { supplier, total: centsToNumber(total), lines: lines.map((l) => `${l.qty} x ${l.name}`) } });
@@ -1286,6 +1326,7 @@ export async function receivePurchaseOrder(ctx: Ctx, p: { poId?: string; referen
   for (const x of recv) {
     await ctx.db.query('update public.kiosk_purchase_order_lines set received = received + $3 where po_id = $1 and line_no = $2', [r.id, x.line.line_no, x.qty]);
     if (x.costC !== null) await ctx.db.query('update public.kiosk_stock_items set unit_cost = $2, updated_at = now() where id = $1', [x.id, centsToDecimal(x.costC)]);
+    if (x.line.sell_price !== null && x.line.sell_price !== undefined) await ctx.db.query('update public.kiosk_stock_items set sell_price = $2, updated_at = now() where id = $1', [x.id, x.line.sell_price]);
   }
   const pid = await purchaseInto(ctx, st, r.supplier, trim(p.reference) || null, trim(p.note) || `Received against ${r.id}`, recv, r.id);
   const left = (await ctx.db.query<{ n: number }>('select coalesce(sum(quantity - received),0)::int as n from public.kiosk_purchase_order_lines where po_id = $1', [r.id])).rows[0]!.n;

@@ -301,7 +301,7 @@ export async function submitFinalOffer(ctx: Ctx, tradeInId: string, d: { manualA
     const mayAdjust = ADMIN_ONLY.includes(ctx.p.role) || (opts.kiosk === true && ctx.p.role === 'KIOSK_ADMIN');
     if (!mayAdjust) {
       deny(ctx, 'tradein.manualAdjustment', t.id);
-      throw fail(opts.kiosk ? 'Only the kiosk admin can change the value.' : 'Only a Qatar Mobile administrator can adjust an offer.');
+      throw fail(opts.kiosk ? 'Only the branch admin can change the value.' : 'Only a Qatar Mobile administrator can adjust an offer.');
     }
     try { adjustment = toCents(rawAdj); } catch { throw invalid('Enter an adjustment amount.'); }
     adjustmentReason = trim(d.manualAdjustmentReason);

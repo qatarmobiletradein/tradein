@@ -190,7 +190,7 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
 
   it('a device that is not in the list: the kiosk admin writes it and its base price; graded and valued as usual', async () => {
     const manual = { brand: 'Nothing', model: 'Phone (3)', storage: '256GB', color: 'White', basePrice: 1500 };
-    expect((await t.call('kiosk.submitTradeIn', agent, { customerId: cid, imei: makeImei(), manual, ...ID }, idemKey())).body.message).toMatch(/Only the kiosk admin/);
+    expect((await t.call('kiosk.submitTradeIn', agent, { customerId: cid, imei: makeImei(), manual, ...ID }, idemKey())).body.message).toMatch(/Only the branch admin/);
     expect((await t.call('kiosk.submitTradeIn', admin, { customerId: cid, imei: makeImei(), manual: { ...manual, basePrice: '' }, ...ID }, idemKey())).body.message).toMatch(/base price/);
     const imei = makeImei();
     const r = await ok(t.call('kiosk.submitTradeIn', admin, { customerId: cid, imei, manual, ...ID }, idemKey()));
@@ -208,7 +208,7 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
     const one = await counterTradeIn(agent);
     await inspectAtCounter(t, agent, one.tradeInId, one.imei);
     const done = await ok(t.call('kiosk.inspectionDone', agent, { tradeInId: one.tradeInId }, idemKey()));
-    expect((await t.call('kiosk.finishTradeIn', agent, { tradeInId: one.tradeInId, customerAgreed: true, adjustment: 50, adjustmentReason: 'box' }, idemKey())).body.message).toMatch(/Only the kiosk admin/);
+    expect((await t.call('kiosk.finishTradeIn', agent, { tradeInId: one.tradeInId, customerAgreed: true, adjustment: 50, adjustmentReason: 'box' }, idemKey())).body.message).toMatch(/Only the branch admin/);
     expect((await t.call('kiosk.finishTradeIn', admin, { tradeInId: one.tradeInId, customerAgreed: true, adjustment: 50 }, idemKey())).body.message).toMatch(/reason/);
     const res = await ok(t.call('kiosk.finishTradeIn', admin, { tradeInId: one.tradeInId, customerAgreed: true, adjustment: -100, adjustmentReason: 'Scratched frame' }, idemKey()));
     expect(res.finalValue).toBe((done.result as { customerValue: number }).customerValue - 100);

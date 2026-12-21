@@ -107,6 +107,45 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     await ok(t.call('stock.saveItem', sm, { stockItemId: screenPart, unitCost: 220 }));
   });
 
+  it('purchase order lines are barcode, name, quantity, cost (optional) and price: a new barcode becomes a product', async () => {
+    const po = await ok(t.call('stock.savePurchaseOrder', sm, { supplier: 'Doha Parts Trading', branchId: 'BR-0002', section: 'SPARE_PARTS',
+      lines: [{ sku: 'NEW-PO-0001', name: 'iPhone 15 battery', quantity: 4, sellPrice: 180 }, { sku: 'NEW-PO-0002', name: 'x', quantity: 1, sellPrice: 1 }].slice(0, 1) }));
+    const o = po.order as { poId: string; lines: { stockItemId: string; sku: string; sellPrice: number | null; unitCost: number | null }[] };
+    expect(o.lines[0]).toMatchObject({ sku: 'NEW-PO-0001', sellPrice: 180, unitCost: null });
+    expect((await t.call('stock.savePurchaseOrder', sm, { supplier: 'Doha Parts Trading', branchId: 'BR-0002', lines: [{ sku: 'NEW-PO-0003', quantity: 1 }] })).body.message).toMatch(/Line 1: a new barcode needs the product name/);
+    await ok(t.call('stock.sendPurchaseOrder', sm, { poId: o.poId }));
+    await ok(t.call('stock.receivePurchaseOrder', sm, { poId: o.poId, lines: [{ stockItemId: o.lines[0]!.stockItemId, quantity: 4 }] }, idemKey()));
+    const it2 = ((await ok(t.call('stock.items', sm, { section: 'SPARE_PARTS' }))).items as { sku: string; sellPrice: number; quantity: number }[]).find((i) => i.sku === 'NEW-PO-0001')!;
+    expect(it2).toMatchObject({ sellPrice: 180, quantity: 4 });
+    // A direct purchase by barcode with a new selling price updates the product.
+    await ok(t.call('stock.purchase', sm, { branchId: 'BR-0002', lines: [{ sku: 'NEW-PO-0001', quantity: 1, unitCost: 90, sellPrice: 190 }] }, idemKey()));
+    const it3 = ((await ok(t.call('stock.items', sm, { section: 'SPARE_PARTS' }))).items as { sku: string; sellPrice: number; unitCost: number; quantity: number }[]).find((i) => i.sku === 'NEW-PO-0001')!;
+    expect(it3).toMatchObject({ sellPrice: 190, unitCost: 90, quantity: 5 });
+  });
+
+  it('products export to Excel and import back: a barcode that exists is updated, a new one added', async () => {
+    const ex = await ok(t.call('stock.exportItems', sm, { section: 'SPARE_PARTS', format: 'xlsx' }));
+    expect(ex.fileName).toMatch(/^products-\d{8}\.xlsx$/);
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(String(ex.base64), 'base64') as unknown as ArrayBuffer);
+    const ws = wb.worksheets[0]!;
+    let hr = 0; ws.eachRow((r, n) => { if (!hr && r.values && (r.values as unknown[]).includes('Barcode')) hr = n; });
+    expect(hr).toBeGreaterThan(0);
+    const heads = (ws.getRow(hr).values as unknown[]);
+    const col = (h: string) => heads.indexOf(h);
+    ws.eachRow((r, n) => { if (n > hr && r.getCell(col('Barcode')).value === 'NEW-PO-0001') r.getCell(col('Selling price (QAR)')).value = 199; });
+    const add = ws.addRow([]); add.getCell(col('Barcode')).value = 'NEW-XL-0001'; add.getCell(col('Name')).value = 'Galaxy A55 screen'; add.getCell(col('Selling price (QAR)')).value = 320;
+    const file = Buffer.from(await wb.xlsx.writeBuffer()).toString('base64');
+    const im = await ok(t.call('stock.importItems', sm, { file, fileName: 'p.xlsx', section: 'SPARE_PARTS' }));
+    expect(im.added).toBe(1);
+    const items = (await ok(t.call('stock.items', sm, { section: 'SPARE_PARTS' }))).items as { sku: string; sellPrice: number; quantity: number }[];
+    expect(items.find((i) => i.sku === 'NEW-PO-0001')).toMatchObject({ sellPrice: 199, quantity: 5 });
+    expect(items.find((i) => i.sku === 'NEW-XL-0001')).toMatchObject({ sellPrice: 320, quantity: 0 });
+    const csv = Buffer.from('Barcode,Name,Selling price,Quantity\r\nNEW-CSV-1,USB-C cable,25,10\r\n').toString('base64');
+    expect((await ok(t.call('stock.importItems', sm, { file: csv, fileName: 'p.csv', section: 'SPARE_PARTS', branchId: 'BR-0002' }))).units).toBe(10);
+    expect((await t.call('stock.exportItems', admin, {})).status).toBe(403);
+  });
+
   it('screen protection: product from the store, device and IMEI, slip first, paid at the POS, then 3 replacements in a year at 20 QAR', async () => {
     const imei = '490154203237518';
     const q = await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid, imei }));
@@ -116,7 +155,7 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     expect((await t.call('kiosk.createOrder', agent, { ...base }, idemKey())).body.message).toMatch(/IMEI/);
     expect((await t.call('kiosk.createOrder', agent, { ...base, imei, replacement: true }, idemKey())).body.message).toMatch(/no protection plan/);
     const o1 = await ok(t.call('kiosk.createOrder', agent, { ...base, imei }, idemKey()));
-    expect(o1.order).toMatchObject({ status: 'AWAITING_PAYMENT', total: 150, next: ['COMPLETED', 'CANCELLED'] });
+    expect(o1.order).toMatchObject({ status: 'AWAITING_PAYMENT', total: 150, next: ['COMPLETED', 'CANCELLED'], posCode: '2000011095659', posName: 'QM Screen protection' });
     const id1 = (o1.order as { orderId: string }).orderId;
     // Nothing leaves the store until it is paid.
     const before = (await ok(t.call('kiosk.stock', agent, { section: 'PROTECTION' }))).items as { stockItemId: string; quantity: number }[];
@@ -145,9 +184,12 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     expect((await t.call('kiosk.createOrder', agent, { service: 'REPAIR', customerId: cid, device: 'iPhone 13' }, idemKey())).body.message).toMatch(/problem/);
     const job = await ok(t.call('kiosk.createOrder', agent, { service: 'REPAIR', customerId: cid, device: 'iPhone 13', imei: '490154203237518', complaint: 'Screen cracked, touch not working' }, idemKey()));
     const oid = (job.order as { orderId: string }).orderId;
-    expect((job.order as { status: string }).status).toBe('RECEIVED');
+    expect(job.order).toMatchObject({ status: 'RECEIVED', posCode: '2000011095666', posName: 'QM Electronic repair service' });
     const dx = await ok(t.call('kiosk.diagnoseOrder', agent, { orderId: oid, diagnosis: 'Display assembly damaged', labourDescription: 'Screen replacement', labourPrice: 100, parts: [{ stockItemId: screenPart, quantity: 1 }] }));
-    expect(dx.order).toMatchObject({ status: 'DIAGNOSED', total: 450, diagnosedBy: 'Kiosk ks.agent' });
+    expect(dx.order).toMatchObject({ status: 'DIAGNOSED', total: 100, diagnosedBy: 'Kiosk ks.agent' });
+    // The service price is all-inclusive: the part is recorded for the store at 0.
+    expect((dx.order as { lines: { kind: string; lineTotal: number }[] }).lines.find((l) => l.kind === 'PART')?.lineTotal).toBe(0);
+    expect((await t.call('kiosk.diagnoseOrder', agent, { orderId: oid, diagnosis: 'parts only', parts: [{ stockItemId: screenPart, quantity: 1 }] })).body.message).toMatch(/repair service/);
     let sp = await ok(t.call('kiosk.stock', agent, { section: 'SPARE_PARTS' }));
     expect((sp.items as { stockItemId: string; quantity: number }[]).find((i) => i.stockItemId === screenPart)!.quantity).toBe(1);
     await ok(t.call('kiosk.updateOrder', agent, { orderId: oid, status: 'IN_PROGRESS' }, idemKey()));
@@ -156,10 +198,20 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     await ok(t.call('kiosk.updateOrder', agent, { orderId: oid, status: 'READY' }, idemKey()));
     expect((await t.call('kiosk.updateOrder', agent, { orderId: oid, status: 'DELIVERED' }, idemKey())).body.message).toMatch(/receipt number/);
     const done = await ok(t.call('kiosk.updateOrder', agent, { orderId: oid, status: 'DELIVERED', paymentReference: 'POS-9001' }, idemKey()));
-    expect(done.order).toMatchObject({ status: 'DELIVERED', paymentMethod: 'PARTNER_POS', total: 450 });
+    expect(done.order).toMatchObject({ status: 'DELIVERED', paymentMethod: 'PARTNER_POS', total: 100 });
     expect((await t.call('kiosk.order', other, { orderId: oid })).status).toBe(404);
     const moves = await ok(t.call('kiosk.stockMoves', agent, {}));
     expect((moves.moves as { reason: string }[]).map((m) => m.reason)).toContain('REPAIR');
+  });
+
+  it('fast and slow sellers: units sold per product over a period, with filters and an Excel export', async () => {
+    const r = await ok(t.call('stock.salesSpeed', sm, { days: 30 }));
+    const items = r.items as { sku: string; sold: number; speed: string }[];
+    expect(items.some((i) => i.sold > 0 && i.speed === 'FAST')).toBe(true);
+    expect(items.find((i) => i.sku === 'NEW-XL-0001')).toMatchObject({ sold: 0, speed: 'NONE' });
+    const none = await ok(t.call('stock.salesSpeed', sm, { days: 30, speed: 'NONE' }));
+    expect((none.items as { speed: string }[]).every((i) => i.speed === 'NONE')).toBe(true);
+    expect((await ok(t.call('stock.salesSpeed', sm, { days: 7, branchId: 'BR-0002', section: 'SPARE_PARTS', format: 'xlsx' }))).fileName).toMatch(/^fast-slow-sellers-/);
   });
 
   it('the received-devices section lists the trade-in devices received at the kiosk', async () => {

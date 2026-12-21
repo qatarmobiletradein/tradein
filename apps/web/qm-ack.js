@@ -237,7 +237,7 @@
           '<div class="qa-sb qa-row"><div>' + s.en.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</div><div dir="rtl" lang="ar">' +
           s.ar.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</div></div></div>';
       }).join('') + '</div>';
-    if (window.QM && typeof QM.modal === 'function') return QM.modal({ title: 'Repair & trade-in terms · Carrefour kiosks', body: box, confirmLabel: 'Close', hideCancel: true });
+    if (window.QM && typeof QM.modal === 'function') return QM.modal({ title: 'Repair & trade-in terms · Carrefour', body: box, confirmLabel: 'Close', hideCancel: true });
     return Promise.resolve(null);
   }
 

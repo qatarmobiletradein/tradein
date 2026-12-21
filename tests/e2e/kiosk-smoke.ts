@@ -52,7 +52,7 @@ async function main() {
 
   // The owner places a kiosk agent at a store branch and sets the password (as in User management).
   const sa = await t.tokenFor('USR-00001');
-  const made = await t.call('admin.updateStaff', sa, { mode: 'CREATE', phone: '55000611', fullName: 'Kiosk Admin', role: 'KIOSK_ADMIN', vendorId: 'VND-001', branchId: 'BR-0001', username: 'kiosk.admin' }, idemKey());
+  const made = await t.call('admin.updateStaff', sa, { mode: 'CREATE', phone: '55000611', fullName: 'Ahmed Hassan', role: 'KIOSK_ADMIN', vendorId: 'VND-001', branchId: 'BR-0001', username: 'kiosk.admin' }, idemKey());
   const agentId = String(made.body.userId);
   const set = await t.call('admin.setStaffPassword', sa, { userId: agentId, password: PW });
   check(made.status === 200 && set.status === 200, `the owner adds the kiosk admin and sets the password (${made.status}/${set.status})`);
@@ -138,7 +138,7 @@ async function main() {
     await p.locator('[data-qm="kiosk-consent-box"]').check();
     await p.locator('[data-qm="kiosk-start"] .cx-cta:not(.back), [data-qm="kiosk-start"] .btn:not(.back)').first().click();
     await p.locator('[data-qm="kiosk-inspection"] .answer').first().waitFor({ timeout: 15_000 });
-    check(await p.getByText('Inspected by Kiosk Admin').count() > 0, 'the inspection shows the staff member\'s name');
+    check(await p.getByText('Inspected by Ahmed Hassan').count() > 0, 'the inspection shows the staff member\'s name');
     await p.waitForTimeout(500);
     const imeiOk = (await t.deps.pool.query(`select i.imei_match from public.inspections i join public.trade_ins t on t.id = i.trade_in_id join public.customers c on c.id = t.customer_id where c.phone like '%70708820'`)).rows[0]?.imei_match;
     check(imeiOk === true, 'the IMEI typed from the device is confirmed on the inspection');
@@ -162,7 +162,7 @@ async function main() {
 
     // The customer's approval at the counter (the admin lowers the value with a reason).
     await p.locator('[data-qm="kiosk-approval"] [data-qm="kiosk-adjust"]').waitFor({ timeout: 15_000 });
-    check(await p.getByText('Kiosk Admin', { exact: true }).count() > 0, 'the approval shows who inspected');
+    check(await p.getByText('Ahmed Hassan', { exact: true }).count() > 0, 'the approval shows who inspected');
     await p.screenshot({ path: `${OUT}/approval.png`, fullPage: true });
     await p.locator('[data-qm="kiosk-adjust"]').fill('-100');
     await p.locator('[data-qm="kiosk-adjust-reason"]').fill('Scratched frame');
@@ -246,7 +246,8 @@ async function main() {
     await p.locator('[data-qm="kiosk-store"]').waitFor({ timeout: 10_000 });
 
     // Phase 3 (owner decision 2026-12-19): the stock manager fills the store; the kiosk sees it and sells from it.
-    await t.call('stock.saveStore', sa, { branchId: 'BR-0001', name: 'Kiosk 1 store' });
+    await t.call('stock.saveStore', sa, { branchId: 'BR-0001', name: 'City Center store' });
+    await t.call('admin.saveKioskServiceItem', sa, { service: 'REPAIR', name: 'Screen replacement (smartphone)', price: 450, warrantyDays: 90 });
     const glass = String((await t.call('stock.saveItem', sa, { section: 'PROTECTION', name: 'Screen Protector – Matte', sku: '6290000000017', sellPrice: 150, unitCost: 25,
       opening: [{ branchId: 'BR-0001', quantity: 5 }] })).body.stockItemId);
     await t.call('stock.saveItem', sa, { section: 'SPARE_PARTS', name: 'iPhone 13 screen', sku: 'SP-IP13', brandId: 'BRD-001', collection: 'SMARTPHONE', sellPrice: 350,
@@ -282,13 +283,16 @@ async function main() {
     const jobText = (await jf.locator('body').textContent()) ?? '';
     const jobFront = (await jf.locator('.front').textContent()) ?? '';
     const jobTerms = (await jf.locator('[data-qm="order-terms"]').textContent()) ?? '';
+    check(/2000011095666/.test(jobText), 'the job card carries the Carrefour repair QR code (2000011095666)');
     check(jobQr === 1 && /Repair Job Card/.test(jobText) && !/[\u0600-\u06FF]/.test(jobFront) && /[\u0600-\u06FF]/.test(jobTerms) && /CUSTOMER ELIGIBILITY/.test(jobTerms),
       `the job card: front in English, reference QR, terms on the back in English and Arabic (${jobQr})`);
     await p.screenshot({ path: `${OUT}/jobcard-print.png` }); await dump(p, 'kiosk-print-order', 'jobcard');
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
     await p.locator('[data-qm="repair-diagnose"]').click();
     await p.locator('[data-qm="repair-diagnosis"]').fill('Display assembly damaged');
-    await p.locator('[data-qm="repair-labour"]').fill('100');
+    // The repair service from the list (seeded below), at its all-inclusive price; the part is for the store only.
+    await p.locator('[data-qm="repair-service"] option').nth(1).waitFor({ state: 'attached', timeout: 10_000 });
+    await p.locator('[data-qm="repair-service"]').selectOption({ label: 'Screen replacement (smartphone) \u2014 450.00 QAR' });
     await p.locator('[data-qm="repair-add-part"]').waitFor({ timeout: 10_000 });
     await p.locator('[data-qm="repair-add-part"]').click();
     const opt = await p.locator('[data-qm="repair-part"] option').nth(1).getAttribute('value');
@@ -302,6 +306,8 @@ async function main() {
     await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
     const slipText = (await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('body').textContent()) ?? '';
     check(/NOT A PAYMENT RECEIPT/.test(slipText) && /Amount to pay at the Carrefour POS/.test(slipText), 'the repair payment slip: not a payment receipt, pay at the Carrefour POS');
+    check(/Screen replacement \(smartphone\)/.test(slipText) && /450\.00/.test(slipText) && !/iPhone 13 screen/.test(slipText), 'the repair slip shows the service at its total price, not the spare part');
+    check(/2000011095666/.test(slipText) && /QM Electronic repair service/.test(slipText), 'the repair payment slip carries the Carrefour POS item QR code (2000011095666)');
     await p.screenshot({ path: `${OUT}/repair-slip.png` }); await dump(p, 'kiosk-print-order', 'repair-slip');
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
     await p.locator('[data-qm="repair-deliver"]').click();
@@ -313,7 +319,7 @@ async function main() {
     const job = (await t.deps.pool.query(`select status, total::text as total, payment_method, payment_reference from public.kiosk_orders where service = 'REPAIR'`)).rows;
     const part = (await t.deps.pool.query(`select l.quantity from public.kiosk_stock_levels l join public.kiosk_stock_items s on s.id = l.stock_item_id where s.name = 'iPhone 13 screen'`)).rows[0];
     check(job.length === 1 && job[0].status === 'DELIVERED' && Number(job[0].total) === 450 && job[0].payment_method === 'PARTNER_POS' && job[0].payment_reference === 'POS-1001' && part.quantity === 1,
-      `repair: diagnosis (labour 100 + part 350) → agreed → ready → paid at the Carrefour POS; the part left the store (${JSON.stringify(job)} / ${part.quantity})`);
+      `repair: diagnosis (screen replacement 450, part for the store) → agreed → ready → paid at the Carrefour POS; the part left the store (${JSON.stringify(job)} / ${part.quantity})`);
 
     // Screen protection: product → device (by hand here) → IMEI → payment slip → paid at the POS → receipt; then a replacement at 20 QAR.
     await p.locator('.kq-back').first().click();
@@ -351,6 +357,7 @@ async function main() {
       const text = (await f.locator('body').textContent()) ?? '';
       if (!replacement) {
         const front = (await f.locator('.front').textContent()) ?? '';
+        check(/2000011095659/.test(text) && /QM Screen protection/.test(text) && await f.locator('[data-qm="pos-barcode"] svg').count() === 1, 'the protection slip carries the Carrefour POS item QR code (2000011095659)');
         check(/Screen Protection Payment Slip/.test(text) && /NOT A PAYMENT RECEIPT/.test(text) && /SCREEN PROTECTION PLAN/.test(text) && /خطة حماية الشاشة/.test(text) && !/[\u0600-\u06FF]/.test(front),
           'the protection slip: front in English, not a payment receipt, the plan policy on the back in English and Arabic');
         await p.screenshot({ path: `${OUT}/protection-slip.png` }); await dump(p, 'kiosk-print-order', 'protection-slip');
@@ -451,6 +458,22 @@ async function main() {
     await s.waitForTimeout(800);
     const sp22 = (await t.deps.pool.query(`select l.quantity, i.collection, i.brand_id from public.kiosk_stock_levels l join public.kiosk_stock_items i on i.id = l.stock_item_id where i.sku = 'SP-S22-BAT'`)).rows[0];
     check(sp22?.quantity === 7 && sp22.collection === 'SMARTPHONE' && sp22.brand_id === 'BRD-001', `a spare part added with brand, collection and 4 to start, then 3 bought by barcode (${JSON.stringify(sp22)})`);
+    // Purchase with a new barcode: barcode, name, quantity, cost and price on one line (owner request 2026-12-20).
+    await s.evaluate("QM.go('s-purchase')");
+    await s.locator('[data-qm="purchase-store"]').selectOption('BR-0001');
+    await s.locator('[data-qm="count-scan"]').fill('NEW-E2E-001'); await s.locator('[data-qm="count-scan"]').press('Enter');
+    await s.locator('[data-qm="buy-name"]').first().fill('Pixel 8 battery');
+    await s.locator('[data-qm="line-qty"]').first().fill('2');
+    await s.locator('[data-qm="buy-price"]').first().fill('160');
+    await s.screenshot({ path: `${OUT}/purchase-new-barcode.png`, fullPage: true });
+    await s.locator('[data-qm="purchase-save"]').click();
+    await s.waitForTimeout(1200);
+    const nb = (await t.deps.pool.query(`select i.sell_price, l.quantity from public.kiosk_stock_items i join public.kiosk_stock_levels l on l.stock_item_id = i.id where i.sku = 'NEW-E2E-001'`)).rows[0];
+    check(Number(nb?.sell_price) === 160 && nb?.quantity === 2, `purchase: a new barcode becomes a product with its price and stock (${JSON.stringify(nb)})`);
+    await s.evaluate("QM.go('s-speed')");
+    await s.locator('[data-qm="speed-export"]').waitFor({ timeout: 10_000 });
+    await s.screenshot({ path: `${OUT}/fast-slow.png`, fullPage: true });
+    check(await s.locator('[data-qm="speed-fast"]').count() === 1, 'fast & slow sellers: report with filters');
     // Purchase order (owner request 2026-12-20): draft with a scanned item, send and print for the supplier, receive part of it.
     await s.evaluate("QM.go('s-po')");
     await s.locator('[data-qm="po-new"]').click();
@@ -515,7 +538,7 @@ async function main() {
       if (d.name.endsWith('-thermal')) {
         const th = await pp.evaluate('Math.ceil(document.body.scrollHeight)') as number;
         writeFileSync(`${OUT}/${d.name}.pdf`, await pp.pdf({ width: '80mm', height: `${th + 4}px`, printBackground: true }));
-        check(th > 300, `thermal ${d.name}: one 80 mm strip (${th}px)`); continue;
+        check(th > 300 && /CUSTOMER ELIGIBILITY|Customer eligibility/i.test(d.html) && /\u0627\u0644\u0634\u0631\u0648\u0637 \u0648\u0627\u0644\u0623\u062d\u0643\u0627\u0645/.test(d.html), `thermal ${d.name}: one 80 mm strip, terms in English and Arabic (${th}px)`); continue;
       }
       const pdf: Buffer = await pp.pdf({ preferCSSPageSize: true, printBackground: true });
       writeFileSync(`${OUT}/${d.name}.pdf`, pdf);

@@ -94,7 +94,7 @@ export async function registerCustomer(ctx: Ctx, p: { fullName?: string; phone?:
   const id = await nextId(ctx.db, 'CUS');
   await ctx.db.query(
     `insert into public.customers (id, auth_user_id, full_name, phone, email, status, notes) values ($1, null, $2, $3, $4, 'ACTIVE', $5)`,
-    [id, name, phone, email, `Registered at the kiosk (${k.branchId}) by ${ctx.p.name}, ${fmtDateTime(new Date())}.`]);
+    [id, name, phone, email, `Registered at the counter (${k.branchId}) by ${ctx.p.name}, ${fmtDateTime(new Date())}.`]);
   await audit(ctx, ACTIONS.CUSTOMER_REGISTERED, 'CUSTOMER', id, {
     vendorId: k.vendorId, branchId: k.branchId,
     details: { phone: maskPhone(phone), method: 'kiosk', registeredBy: ctx.p.principalId, ...(email ? { email: maskEmail(email) } : {}) },
@@ -146,12 +146,12 @@ async function refuseOpenTradeIn(ctx: Ctx, k: { branchId: string }, typed: strin
       where imei = $1 and status <> all($2::text[]) order by created_at desc limit 1`, [key, IMEI_FREE_STATUSES])).rows[0];
   if (!t) return;
   if (t.branch_id === k.branchId && t.channel === 'KIOSK' && RESUMABLE.includes(t.status)) {
-    throw fail(`This device already has an open trade-in at this kiosk (${t.id}). Continue it.`, {
+    throw fail(`This device already has an open trade-in at this branch (${t.id}). Continue it.`, {
       openTradeInId: t.id, canContinue: true, customer: t.customer_name, phone: maskPhone(t.customer_phone),
       device: [t.brand_snapshot, t.model_snapshot, t.storage_snapshot].filter(Boolean).join(' '),
     });
   }
-  const where = t.branch_id === k.branchId ? `at this kiosk (${t.id}, ${statusLabel(t.status).toLowerCase()})` : 'elsewhere';
+  const where = t.branch_id === k.branchId ? `at this branch (${t.id}, ${statusLabel(t.status).toLowerCase()})` : 'elsewhere';
   throw fail(`This device already has an open trade-in ${where}. It cannot be traded in again until that one is finished or cancelled.`);
 }
 
@@ -184,7 +184,7 @@ export async function kioskTradeIns(ctx: Ctx) {
  */
 async function manualTradeIn(ctx: Ctx, k: { vendorId: string; branchId: string }, customerId: string,
   p: { imei?: string; serialNumber?: string; notes?: string; manual?: ManualDevice }) {
-  if (ctx.p.role !== ROLES.KIOSK_ADMIN) { deny(ctx, 'kiosk.manualDevice', customerId); throw fail('Only the kiosk admin can enter a device that is not in the list.'); }
+  if (ctx.p.role !== ROLES.KIOSK_ADMIN) { deny(ctx, 'kiosk.manualDevice', customerId); throw fail('Only the branch admin can enter a device that is not in the list.'); }
   const m = p.manual ?? {};
   const brand = trim(m.brand).replace(/\s+/g, ' ').slice(0, 60);
   const model = trim(m.model).replace(/\s+/g, ' ').slice(0, 120);
@@ -283,11 +283,11 @@ export async function finishTradeIn(ctx: Ctx, p: { tradeInId: string; adjustment
   t = await reloadTradeIn(ctx, t.id);
   t = await transition(ctx, t, 'FINAL_OFFER_READY', {
     owner_approved_by: staff, owner_approved_at: now(),
-    owner_decision_note: 'Kiosk trade-in: inspected and completed at the kiosk, no owner approval needed (owner decision 2026-12-17).',
+    owner_decision_note: 'Counter trade-in: inspected and completed at the counter, no owner approval needed (owner decision 2026-12-17).',
   }, ACTIONS.OWNER_APPROVED, { kiosk: true, finalValue: offer.finalValue, approvedBy: staff });
 
   await acceptOffer(ctx, { tradeInId: t.id, termsAccepted: true, payoutMethod: p.payoutMethod });
-  await receiveDevice(ctx, { tradeInId: t.id, notes: `Inspected and received at the kiosk by ${ctx.p.name}.` });
+  await receiveDevice(ctx, { tradeInId: t.id, notes: `Inspected and received at the counter by ${ctx.p.name}.` });
   const { issueVoucher } = await import('./vouchers.js');
   const issued = await issueVoucher(ctx, { tradeInId: t.id, payoutMethod: p.payoutMethod }) as { voucherNumber?: string };
   await audit(ctx, ACTIONS.KIOSK_TRADEIN_COMPLETED, 'TRADEIN', t.id, {
@@ -304,7 +304,7 @@ export async function finishTradeIn(ctx: Ctx, p: { tradeInId: string; adjustment
 /** kiosk.cancelTradeIn: the customer does not agree (or the device cannot be accepted); the device goes back to them. */
 export async function cancelAtCounter(ctx: Ctx, p: { tradeInId: string; reason?: string }) {
   const t = await kioskTradeIn(ctx, p.tradeInId);
-  return cancelTradeIn(ctx, { tradeInId: t.id, reason: trim(p.reason) || 'The customer did not agree to the value at the kiosk. The device was handed back.' });
+  return cancelTradeIn(ctx, { tradeInId: t.id, reason: trim(p.reason) || 'The customer did not agree to the value at the counter. The device was handed back.' });
 }
 
 /* ---------------------------------------------------------------- a kiosk admin's own staff */
