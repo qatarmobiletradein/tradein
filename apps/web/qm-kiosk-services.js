@@ -129,11 +129,36 @@
     SCREEN_PROTECTION: { code: '2000011095659', name: 'QM Screen protection' },
     REPAIR: { code: '2000011095666', name: 'QM Electronic repair service' }
   };
+  // EAN-13 linear barcode as SVG (owner request 2026-12-21: the Carrefour item as a QR code and a linear barcode). Other codes: Code 128 is not
+  // needed — the Carrefour item codes are valid EAN-13.
+  function ean13(code) {
+    code = String(code || '');
+    if (!/^\d{13}$/.test(code)) return '';
+    var L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
+    var G = ['0100111', '0110011', '0011011', '0100001', '0011101', '0111001', '0000101', '0010001', '0001001', '0010111'];
+    var R = ['1110010', '1100110', '1101100', '1000010', '1011100', '1001110', '1010000', '1000100', '1001000', '1110100'];
+    var PAR = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
+    var d = code.split('').map(Number), par = PAR[d[0]], bits = '101';
+    for (var i = 1; i <= 6; i++) bits += (par[i - 1] === 'L' ? L : G)[d[i]];
+    bits += '01010';
+    for (var j = 7; j <= 12; j++) bits += R[d[j]];
+    bits += '101';
+    var q = 9, w = bits.length + q * 2, h = 60, rects = '';
+    for (var k = 0; k < bits.length; k++) {
+      if (bits[k] !== '1') continue;
+      var guard = k < 3 || (k >= 45 && k < 50) || k >= 92;
+      rects += '<rect x="' + (q + k) + '" y="0" width="1" height="' + (guard ? h + 8 : h) + '"/>';
+    }
+    // The digits under the bars, like a retail barcode: the first one outside on the left, then two groups of six.
+    return '<span class="eanw"><svg class="ean" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + (h + 8) + '" preserveAspectRatio="none" role="img" aria-label="Barcode ' + code + '">' +
+      '<rect width="100%" height="100%" fill="#fff"/><g fill="#000">' + rects + '</g></svg>' +
+      '<span class="eant"><span>' + code[0] + '</span><span>' + code.slice(1, 7) + '</span><span></span><span>' + code.slice(7) + '</span><span></span></span></span>';
+  }
   function posItemBlock(o, cls) {
     var it = o.posCode ? { code: o.posCode, name: o.posName || '' } : POS_ITEM[o.service]; if (!it) return '';
-    // A QR code of the Carrefour item code (owner request 2026-12-20).
-    return '<div class="' + cls + '" data-qm="pos-barcode">' + orderQr(it.code) + '<div><div class="pl">Carrefour POS item \u00b7 scan at the checkout</div>' +
-      '<div class="pc">' + it.code + '</div><div class="pn">' + esc(it.name) + '</div></div></div>';
+    // The Carrefour item code as a QR code (owner request 2026-12-20) and a linear EAN-13 barcode (2026-12-21).
+    return '<div class="' + cls + '" data-qm="pos-barcode">' + orderQr(it.code) + '<div class="pt"><div class="pl">Carrefour POS item \u00b7 scan at the checkout</div>' +
+      '<div class="pc">' + it.code + '</div><div class="pn">' + esc(it.name) + '</div></div><div class="pe" data-qm="pos-ean">' + ean13(it.code) + '</div></div>';
   }
   // What the Carrefour stamp confirms (owner request 2026-12-19).
   function stampNote(o) {
@@ -179,7 +204,8 @@
       '.stamp{border:1.5px dashed #9AA5B1;border-radius:10px;height:34mm;display:flex;align-items:flex-end;justify-content:center;padding:6px 8px;color:#6B7785;font-size:10px;line-height:1.35;text-align:center}' +
       '.front{position:relative;height:268mm;overflow:hidden}.front .qr{position:absolute;left:0;bottom:0;margin:0}.qr{display:flex;align-items:center;gap:12px;margin-top:20px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
       '.back{break-before:page;page-break-before:always}' +
-      '.posb{display:flex;align-items:center;gap:14px;margin-top:14px;padding:8px 14px 8px 8px;border:1px solid #DCE3E8;border-radius:8px}.posb svg{width:24mm;height:24mm;display:block}' +
+      '.eanw{display:inline-block;line-height:1}.eanw svg.ean{display:block}.eant{display:grid;grid-template-columns:12fr 42fr 5fr 42fr 12fr;font:600 9pt ui-monospace,Menlo,Consolas,monospace;margin-top:1px}.eant span{text-align:center;letter-spacing:.18em}.eant span:first-child{text-align:left}' +
+      '.posb{display:flex;align-items:center;gap:14px;margin-top:14px;padding:8px 14px 8px 8px;border:1px solid #DCE3E8;border-radius:8px}.posb svg{width:24mm;height:24mm;display:block}.posb .pe{margin-left:auto}.posb svg.ean{width:52mm;height:18mm}' +
       '.posb .pl{font-size:10px;color:#56606B;letter-spacing:.05em;text-transform:uppercase;margin-bottom:3px}.posb .pc{font:600 13px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em}.posb .pn{font-size:11.5px;font-weight:600}';
     var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body><div class="sheet front">' +
       '<div class="top"><div>' + (window.QMDocs && QMDocs.brand ? '<div class="brand">' + QMDocs.brand(15) + '</div>' : '<div class="brand">Qatar <i>Mobile</i></div>') + '<div class="where">' + esc(place || 'Qatar Mobile') + '</div></div>' +
@@ -265,7 +291,8 @@
       '.sig{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-top:6mm;font-size:7.5pt}.sig div{border-top:1px solid #000;padding-top:1mm}' +
       '.qr{display:flex;align-items:center;gap:3mm}.qr svg{width:24mm;height:24mm}.qr b{display:block;font-family:monospace}' +
       '.terms{font-size:6.6pt;line-height:1.35}.terms div{margin-top:.8mm}.terms.ar{margin-top:3mm;padding-top:2mm;border-top:1px dashed #000;font-family:Tahoma,"Segoe UI",Arial,sans-serif;font-size:7pt;text-align:right}' +
-      '.posb{display:flex;align-items:center;gap:3mm;margin:2mm 0}.posb svg{width:24mm;height:24mm}.posb .pl{font-size:7pt}.posb .pc{font:700 9pt monospace;letter-spacing:.08em}.posb .pn{font-size:7.5pt;font-weight:700}';
+      '.eanw{display:inline-block;line-height:1}.eanw svg.ean{display:block}.eant{display:grid;grid-template-columns:12fr 42fr 5fr 42fr 12fr;font:600 9pt ui-monospace,Menlo,Consolas,monospace;margin-top:1px}.eant span{text-align:center;letter-spacing:.18em}.eant span:first-child{text-align:left}' +
+      '.posb{display:flex;flex-wrap:wrap;align-items:center;gap:3mm;margin:2mm 0}.posb svg{width:24mm;height:24mm}.posb .pt{flex:1}.posb .pe{flex-basis:100%;display:flex;justify-content:center}.posb svg.ean{width:60mm;height:16mm}.eant{font-size:8pt}.posb .pl{font-size:7pt}.posb .pc{font:700 9pt monospace;letter-spacing:.08em}.posb .pn{font-size:7.5pt;font-weight:700}';
     var qr = orderQr(o.orderId);
     var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body>' +
       '<div class="lg">' + logo + '</div><h1>' + esc(slipTitle(o)) + '</h1><div class="ref">' + esc(o.orderId) + '</div><div class="c">' + esc(o.createdAt) + '</div>' +

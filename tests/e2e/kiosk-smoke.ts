@@ -306,6 +306,7 @@ async function main() {
     await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
     const slipText = (await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('body').textContent()) ?? '';
     check(/NOT A PAYMENT RECEIPT/.test(slipText) && /Amount to pay at the Carrefour POS/.test(slipText), 'the repair payment slip: not a payment receipt, pay at the Carrefour POS');
+    check(await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('[data-qm="pos-ean"] svg rect').count() > 20, 'the repair slip carries the Carrefour item as a linear barcode (EAN-13)');
     check(/Screen replacement \(smartphone\)/.test(slipText) && /450\.00/.test(slipText) && !/iPhone 13 screen/.test(slipText), 'the repair slip shows the service at its total price, not the spare part');
     check(/2000011095666/.test(slipText) && /QM Electronic repair service/.test(slipText), 'the repair payment slip carries the Carrefour POS item QR code (2000011095666)');
     await p.screenshot({ path: `${OUT}/repair-slip.png` }); await dump(p, 'kiosk-print-order', 'repair-slip');
@@ -357,7 +358,7 @@ async function main() {
       const text = (await f.locator('body').textContent()) ?? '';
       if (!replacement) {
         const front = (await f.locator('.front').textContent()) ?? '';
-        check(/2000011095659/.test(text) && /QM Screen protection/.test(text) && await f.locator('[data-qm="pos-barcode"] svg').count() === 1, 'the protection slip carries the Carrefour POS item QR code (2000011095659)');
+        check(/2000011095659/.test(text) && /QM Screen protection/.test(text) && await f.locator('[data-qm="pos-barcode"] svg').count() === 2 && await f.locator('[data-qm="pos-ean"] svg rect').count() > 20, 'the protection slip carries the Carrefour POS item as a QR code and a linear barcode (2000011095659)');
         check(/Screen Protection Payment Slip/.test(text) && /NOT A PAYMENT RECEIPT/.test(text) && /SCREEN PROTECTION PLAN/.test(text) && /خطة حماية الشاشة/.test(text) && !/[\u0600-\u06FF]/.test(front),
           'the protection slip: front in English, not a payment receipt, the plan policy on the back in English and Arabic');
         await p.screenshot({ path: `${OUT}/protection-slip.png` }); await dump(p, 'kiosk-print-order', 'protection-slip');
