@@ -35,6 +35,11 @@
     '.st-store .soft{font-size:12.5px}.st-store dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:10px 0 0;font-size:13.5px}.st-store dt{color:#56606B}.st-store dd{margin:0;text-align:end;font-variant-numeric:tabular-nums}',
     '.st-bar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}.st-pick{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:14px}.st-pick .field{margin:0;min-width:220px}',
     '.st-line{display:grid;grid-template-columns:minmax(0,1fr) 110px 120px 40px;gap:8px;align-items:end;margin-bottom:8px}.st-line .field{margin:0}',
+    '.st-buy{display:grid;grid-template-columns:150px minmax(0,1fr) 80px 100px 100px 40px;gap:6px;align-items:center;margin-bottom:6px}.st-buy-h b{font-size:12px;color:#64748b}',
+    '.st-buy .st-new{grid-column:1/-1;font-size:12px;color:#0e7490;margin-top:-4px}',
+    '@media (max-width:760px){.st-buy{grid-template-columns:1fr 1fr}.st-buy-h{display:none}}',
+    '.st-speed{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600}.st-FAST{background:#dcfce7;color:#166534}.st-NORMAL{background:#e0f2fe;color:#075985}.st-SLOW{background:#fef3c7;color:#92400e}.st-NONE{background:#fee2e2;color:#991b1b}',
+    '.st-chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.st-chips button.on{outline:2px solid #0e7490}',
     '@media (max-width:640px){.st-line{grid-template-columns:minmax(0,1fr) 90px 40px}.st-line .st-cost{grid-column:1/3}}',
     '.st-low{color:#B3261E;font-weight:700}.st-ok{color:#1E7A47;font-weight:700}.st-pos{color:#1E7A47}.st-neg{color:#B3261E}',
     'textarea.st-paste{width:100%;min-height:160px;box-sizing:border-box;font:13px ui-monospace,Menlo,Consolas,monospace;padding:10px;border:1px solid var(--line,#E2E8F0);border-radius:10px}',
@@ -46,6 +51,7 @@
   var NAV = [
     { page: 's-dash', label: 'Dashboard', icon: '◧' },
     { page: 's-items', label: 'Items', icon: '▤' },
+    { page: 's-speed', label: 'Fast & slow sellers', icon: '⚡' },
     { page: 's-po', label: 'Purchase orders', icon: '✎' },
     { page: 's-purchase', label: 'Direct purchase', icon: '＋' },
     { page: 's-transfer', label: 'Transfer', icon: '⇄' },
@@ -210,6 +216,7 @@
       var b = bar(); b.appendChild(btn('New section', function () { editSection(null); }, null, 'section-new')); w.appendChild(b);
       w.appendChild(QM.card('Sections', QM.table([
         { key: 'name', label: 'Section' }, { key: 'kind', label: 'Holds', render: function (s) { return KIND[s.kind] || s.kind; } },
+        { key: 'posCode', label: 'Carrefour barcode', render: function (s) { return s.posCode ? s.posCode + (s.posName ? ' \u00b7 ' + s.posName : '') : '\u2014'; } },
         { key: 'displayOrder', label: 'Order' }, { key: 'active', label: 'Status', render: function (s) { return s.active ? 'In use' : 'Not used'; } },
         { key: 'x', label: '', render: function (s) { return btn('Edit', function () { editSection(s); }, 'secondary small'); } }
       ], r.sections)));
@@ -223,10 +230,15 @@
     var o = num('number', s ? s.displayOrder : 10);
     var a = QM.select([{ value: 'true', label: 'In use' }, { value: 'false', label: 'Not used' }], s && !s.active ? 'false' : 'true');
     body.appendChild(QM.field('Name', n)); if (!s || ['SPARE_PARTS', 'PROTECTION'].indexOf(s.sectionId) < 0) body.appendChild(QM.field('Holds', k));
+    var pc = QM.input('text', s ? s.posCode : '', 'e.g. 2000011095659'); pc.setAttribute('data-qm', 'section-pos-code'); pc.setAttribute('inputmode', 'numeric');
+    var pn = QM.input('text', s ? s.posName : '', 'e.g. QM Screen protection');
+    body.appendChild(QM.field('Carrefour barcode', pc, 'Every product of this section is sold at the Carrefour checkout under this barcode; it prints on the payment slip.'));
+    body.appendChild(QM.field('Carrefour item name', pn));
     body.appendChild(QM.field('Order', o)); body.appendChild(QM.field('Status', a));
     QM.modal({ title: s ? 'Edit section' : 'New section', body: body, confirmLabel: 'Save', collect: function () {
       if (n.value.trim().length < 2) { QM.toast('Give the section a name.', 'danger'); return false; }
-      return { sectionId: s ? s.sectionId : '', name: n.value.trim(), kind: k.value, displayOrder: o.value, active: a.value === 'true' };
+      if (pc.value.trim() && !/^\d{8,14}$/.test(pc.value.trim())) { QM.toast('The Carrefour barcode is 8 to 14 digits.', 'danger'); return false; }
+      return { sectionId: s ? s.sectionId : '', name: n.value.trim(), kind: k.value, displayOrder: o.value, active: a.value === 'true', posCode: pc.value.trim(), posName: pn.value.trim() };
     } }).then(function (x) { if (x) QM.call('stock.saveSection', x).then(function (r) { if (QM.report(r)) { S.sections = null; QM.go('s-sections'); } }); });
   }
 
@@ -240,6 +252,8 @@
       var b = bar();
       b.appendChild(btn('New item', function () { editItem(null, r, st); }, null, 'item-new'));
       b.appendChild(btn('Add many (paste a sheet)', function () { bulk(r, st); }, 'secondary', 'item-bulk'));
+      b.appendChild(btn('Export to Excel', function () { QM.call('stock.exportItems', { section: itemsState.section || undefined, format: 'xlsx' }).then(download); }, 'secondary', 'item-export'));
+      b.appendChild(btn('Import from Excel', function () { importSheet(r, st); }, 'secondary', 'item-import'));
       w.appendChild(b);
       var pick = el('div', 'st-pick');
       var sec = QM.select([{ value: '', label: 'Every section' }].concat(r.sections.map(function (s) { return { value: s.sectionId, label: s.name }; })), itemsState.section);
@@ -256,7 +270,8 @@
         var cols = [
           { key: 'name', label: 'Item' }, { key: 'sectionLabel', label: 'Section' },
           { key: 'brand', label: 'Brand · collection', render: function (i) { return [i.brand, i.collectionLabel, i.model].filter(Boolean).join(' · ') || '—'; } },
-          { key: 'sku', label: 'Barcode' }, { key: 'sellPrice', label: 'Price', render: function (i) { return money(i.sellPrice); } },
+          { key: 'sku', label: 'Barcode' }, { key: 'posCode', label: 'Carrefour barcode', render: function (i) { return i.posCode || '\u2014'; } },
+          { key: 'sellPrice', label: 'Price', render: function (i) { return money(i.sellPrice); } },
           { key: 'unitCost', label: 'Cost', render: function (i) { return i.unitCost === null ? '—' : money(i.unitCost); } }
         ];
         open.forEach(function (s) { cols.push({ key: 'l' + s.branchId, label: s.name, render: function (i) { var n = (i.levels || {})[s.branchId] || 0; return el('span', n ? null : 'soft', String(n)); } }); });
@@ -290,10 +305,15 @@
     var mf = QM.field('Model (optional)', model); body.appendChild(mf);
     // Brand, collection and model are for spare parts; a screen-protection item instead shows its Carrefour POS code (owner request 2026-12-20).
     var posNote = el('div', 'notice'); posNote.setAttribute('data-qm', 'item-pos-code');
-    posNote.textContent = 'Carrefour barcode: 2000011095659 \u00b7 QM Screen protection (printed on the payment slip for the cashier).';
     body.insertBefore(posNote, r1);
-    function kindOf() { var sid = i ? i.section : sec.value; var x = r.sections.filter(function (z) { return z.sectionId === sid; })[0]; return x ? x.kind : ''; }
-    function toggle() { var prot = kindOf() === 'PROTECTION'; r1.style.display = prot ? 'none' : ''; mf.style.display = prot ? 'none' : ''; posNote.style.display = prot ? '' : 'none'; }
+    function secOf() { var sid = i ? i.section : sec.value; return r.sections.filter(function (z) { return z.sectionId === sid; })[0] || {}; }
+    function kindOf() { return secOf().kind || ''; }
+    function toggle() {
+      var x = secOf(), prot = x.kind === 'PROTECTION';
+      r1.style.display = prot ? 'none' : ''; mf.style.display = prot ? 'none' : '';
+      posNote.textContent = x.posCode ? 'Carrefour barcode: ' + x.posCode + (x.posName ? ' \u00b7 ' + x.posName : '') + ' (from the section; printed on the payment slip for the cashier).' : '';
+      posNote.style.display = x.posCode ? '' : 'none';
+    }
     sec.addEventListener('change', toggle); toggle();
     var r2 = el('div', 'kq-row'); r2.appendChild(QM.field('Selling price (' + CUR + ')', sell)); r2.appendChild(QM.field('Cost (' + CUR + ')', cost)); body.appendChild(r2);
     body.appendChild(QM.field('Warn when stock is at or below', low));
@@ -347,6 +367,96 @@
     } }).then(function (x) { if (x) QM.call('stock.bulkItems', x).then(function (res) { if (QM.report(res)) QM.go('s-items'); }); });
   }
 
+  function download(res) {
+    if (!res || !res.ok) return QM.report(res);
+    var bin = atob(res.base64); var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var url = URL.createObjectURL(new Blob([bytes], { type: res.mimeType }));
+    var a = document.createElement('a'); a.href = url; a.download = res.fileName; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 2000);
+    QM.toast(res.fileName + ' downloaded (' + res.rows + ' rows).', 'ok');
+  }
+
+  // Import products from Excel (owner request 2026-12-20): the exported file, edited, or any sheet with the same headings.
+  function importSheet(r, st) {
+    var body = el('div');
+    body.appendChild(el('p', null, 'Headings: Barcode, Name, Section, Category, Brand, Model, Unit cost, Selling price, Low stock level, Active, Quantity. ' +
+      'A barcode that exists is updated; a new barcode adds a product. Tip: export first, edit the file in Excel, then import it.'));
+    var f = document.createElement('input'); f.type = 'file'; f.accept = '.xlsx,.csv'; f.setAttribute('data-qm', 'import-file');
+    body.appendChild(QM.field('Excel file (.xlsx or .csv)', f));
+    var sec = QM.select(r.sections.filter(function (s) { return s.active && s.sectionId !== 'RECEIVED_DEVICES'; }).map(function (s) { return { value: s.sectionId, label: s.name }; }), itemsState.section || 'SPARE_PARTS');
+    body.appendChild(QM.field('Section for rows without one', sec));
+    var open = (st && st.stores || []).filter(function (s) { return s.active; });
+    var store = QM.select([{ value: '', label: 'No store (the Quantity column is not used)' }].concat(open.map(function (s) { return { value: s.branchId, label: s.name }; })), '');
+    body.appendChild(QM.field('Store for the Quantity column (stock added)', store));
+    QM.modal({ title: 'Import products from Excel', body: body, confirmLabel: 'Import', collect: function () {
+      var file = f.files && f.files[0];
+      if (!file) { QM.toast('Choose the file.', 'danger'); return false; }
+      return { file: file, section: sec.value, branchId: store.value || undefined };
+    } }).then(function (x) {
+      if (!x) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        QM.call('stock.importItems', { file: String(rd.result || '').replace(/^data:[^,]*,/, ''), fileName: x.file.name, section: x.section, branchId: x.branchId })
+          .then(function (res) { if (QM.report(res)) QM.go('s-items'); });
+      };
+      rd.readAsDataURL(x.file);
+    });
+  }
+
+  /* ---------------------------------------------------------------- Fast and slow sellers (owner request 2026-12-20) */
+  var speedState = { days: 30, branchId: '', section: '', speed: '' };
+  QM.route('s-speed', function () {
+    var q = { days: speedState.days, branchId: speedState.branchId || undefined, section: speedState.section || undefined };
+    return Promise.all([QM.call('stock.salesSpeed', q), stores(), sections()]).then(function (rs) {
+      var r = rs[0], st = rs[1], secs = rs[2] || [];
+      if (!r || !r.ok) return QM.errorBlock((r && r.message) || 'Not available.');
+      var w = page('Fast & slow sellers', 'Units sold per product (sales and repairs, less cancellations). Products with sales are ranked: the top third are Fast, the bottom third Slow.');
+      var f = el('div', 'st-pick');
+      var per = QM.select([7, 14, 30, 60, 90, 180, 365].map(function (d) { return { value: String(d), label: 'Last ' + d + ' days' }; }), String(speedState.days));
+      per.setAttribute('data-qm', 'speed-days');
+      var stSel = QM.select([{ value: '', label: 'All stores' }].concat(((st && st.stores) || []).filter(function (s) { return s.active; }).map(function (s) { return { value: s.branchId, label: s.name }; })), speedState.branchId);
+      stSel.setAttribute('data-qm', 'speed-store');
+      var secSel = QM.select([{ value: '', label: 'All sections' }].concat(secs.filter(function (s) { return s.active && s.sectionId !== 'RECEIVED_DEVICES'; }).map(function (s) { return { value: s.sectionId, label: s.name }; })), speedState.section);
+      secSel.setAttribute('data-qm', 'speed-section');
+      per.onchange = function () { speedState.days = Number(per.value); QM.go('s-speed'); };
+      stSel.onchange = function () { speedState.branchId = stSel.value; QM.go('s-speed'); };
+      secSel.onchange = function () { speedState.section = secSel.value; QM.go('s-speed'); };
+      f.appendChild(QM.field('Period', per)); f.appendChild(QM.field('Store', stSel)); f.appendChild(QM.field('Section', secSel));
+      var search = QM.input('search', '', 'Name or barcode'); f.appendChild(QM.field('Search', search));
+      w.appendChild(f);
+      var chips = el('div', 'st-chips');
+      var total = r.items.length;
+      [['', 'All', total], ['FAST', 'Fast', r.counts.FAST], ['NORMAL', 'Normal', r.counts.NORMAL], ['SLOW', 'Slow', r.counts.SLOW], ['NONE', 'No sales', r.counts.NONE]].forEach(function (c) {
+        var b = btn(c[1] + ' (' + c[2] + ')', function () { speedState.speed = c[0]; draw(); }, 'secondary small', 'speed-' + (c[0] || 'ALL').toLowerCase());
+        b.dataset.sp = c[0]; chips.appendChild(b);
+      });
+      w.appendChild(chips);
+      var b2 = bar(); b2.appendChild(btn('Export to Excel', function () {
+        QM.call('stock.salesSpeed', Object.assign({}, q, { speed: speedState.speed || undefined, format: 'xlsx' })).then(download);
+      }, 'secondary', 'speed-export')); w.appendChild(b2);
+      var host = el('div'); w.appendChild(host);
+      function draw() {
+        Array.prototype.forEach.call(chips.children, function (x) { x.classList.toggle('on', x.dataset.sp === speedState.speed); });
+        var t = search.value.trim().toLowerCase();
+        var list = r.items.filter(function (i) { return (!speedState.speed || i.speed === speedState.speed) && (!t || (i.name + ' ' + i.sku).toLowerCase().indexOf(t) > -1); });
+        QM.clear(host);
+        if (!list.length) { host.appendChild(el('p', 'soft', 'No products for this filter.')); return; }
+        host.appendChild(QM.table([
+          { key: 'speed', label: 'Speed', render: function (i) { return el('span', 'st-speed st-' + i.speed, i.speedLabel); } },
+          { key: 'name', label: 'Product' }, { key: 'sku', label: 'Barcode' }, { key: 'sectionLabel', label: 'Section' },
+          { key: 'sold', label: 'Sold', render: function (i) { return el('b', null, String(i.sold)); } },
+          { key: 'perWeek', label: 'Per week' }, { key: 'stock', label: 'In stock' },
+          { key: 'daysOfStock', label: 'Days of stock', render: function (i) { return i.daysOfStock === null ? '\u2014' : String(i.daysOfStock); } },
+          { key: 'lastSale', label: 'Last sale', render: function (i) { return i.lastSale || 'Never'; } }
+        ], list));
+      }
+      search.oninput = draw;
+      draw();
+      return w;
+    });
+  });
+
   /* ---------------------------------------------------------------- Purchase and transfer: lines of items */
   function lineEditor(items, withCost) {
     var host = el('div'); var lines = [{ stockItemId: '', quantity: 1, unitCost: '' }];
@@ -389,17 +499,81 @@
       var o = { stockItemId: l.stockItemId, quantity: Number(l.quantity) }; if (withCost && l.unitCost !== '') o.unitCost = l.unitCost; return o; }); } };
   }
 
+  /* Purchase and purchase order lines: barcode, name, quantity, cost (optional), selling price (owner request 2026-12-20).
+     A barcode that is not in the catalogue is a new product, added under the chosen section when saved. */
+  function buyEditor(items, sections) {
+    var host = el('div'); var lines = [];
+    var sum = el('div', 'ks-total');
+    var secSel = QM.select((sections || []).filter(function (x) { return x.active && x.kind !== 'DEVICES' && x.sectionId !== 'RECEIVED_DEVICES'; })
+      .map(function (x) { return { value: x.sectionId, label: x.name }; }), 'SPARE_PARTS');
+    secSel.setAttribute('data-qm', 'buy-section');
+    function blank() { return { stockItemId: '', sku: '', name: '', quantity: 1, unitCost: '', sellPrice: '' }; }
+    function bySku(code) { var c = String(code || '').trim().toLowerCase(); return c ? items.filter(function (x) { return x.sku && x.sku.toLowerCase() === c; })[0] : null; }
+    function fill(l, it) { l.stockItemId = it.stockItemId; l.sku = it.sku; l.name = it.name; if (l.unitCost === '' && it.unitCost !== null) l.unitCost = String(it.unitCost); if (l.sellPrice === '') l.sellPrice = String(it.sellPrice); }
+    function draw() {
+      QM.clear(host);
+      var head = el('div', 'st-buy st-buy-h');
+      ['Barcode', 'Name', 'Quantity', 'Cost (optional)', 'Selling price', ''].forEach(function (h) { head.appendChild(el('b', null, h)); });
+      host.appendChild(head);
+      lines.forEach(function (l, i) {
+        var r = el('div', 'st-buy');
+        var bc = QM.input('text', l.sku, 'Scan or type'); bc.setAttribute('data-qm', 'buy-sku');
+        var nm = QM.input('text', l.name, 'Product name'); nm.setAttribute('data-qm', 'buy-name');
+        var q = num('number', l.quantity); q.min = '1'; q.step = '1'; q.setAttribute('data-qm', 'line-qty');
+        var c = num('number', l.unitCost, 'Cost'); c.setAttribute('data-qm', 'buy-cost');
+        var p = num('number', l.sellPrice, 'Price'); p.setAttribute('data-qm', 'buy-price');
+        bc.onchange = function () { l.sku = bc.value.trim(); var it = bySku(l.sku); if (it) { fill(l, it); draw(); } else { l.stockItemId = ''; draw(); } };
+        nm.oninput = function () { l.name = nm.value; }; q.oninput = function () { l.quantity = q.value; total(); };
+        c.oninput = function () { l.unitCost = c.value; total(); }; p.oninput = function () { l.sellPrice = p.value; };
+        [bc, nm, q, c, p].forEach(function (x) { r.appendChild(x); });
+        r.appendChild(btn('\u2715', function () { lines.splice(i, 1); if (!lines.length) lines.push(blank()); draw(); }, 'secondary small'));
+        if (l.sku && !l.stockItemId) { var t = el('span', 'st-new', 'New product'); r.appendChild(t); }
+        host.appendChild(r);
+      });
+      host.appendChild(btn('+ Add a line', function () { lines.push(blank()); draw(); }, 'secondary small', 'line-add'));
+      host.appendChild(QM.field('Section for new products', secSel));
+      host.appendChild(sum); total();
+    }
+    function scan(code) {
+      var it = bySku(code); beep(true);
+      var l = lines.filter(function (x) { return x.sku && x.sku.toLowerCase() === String(code).toLowerCase(); })[0];
+      if (l) l.quantity = Number(l.quantity || 0) + 1;
+      else {
+        l = lines.filter(function (x) { return !x.sku && !x.name; })[0];
+        if (!l) { l = blank(); lines.push(l); }
+        l.sku = code; l.quantity = 1; if (it) fill(l, it);
+        if (!it) QM.toast('New barcode ' + code + ': write the product name and price.', 'info');
+      }
+      draw();
+    }
+    function total() {
+      var n = 0, v = 0; lines.forEach(function (l) { if (l.sku || l.name || l.stockItemId) { n += Number(l.quantity) || 0; v += (Number(l.quantity) || 0) * (Number(l.unitCost) || 0); } });
+      sum.textContent = n + ' unit' + (n === 1 ? '' : 's') + ' \u00b7 cost ' + money(v);
+    }
+    lines.push(blank()); draw();
+    return { el: host, scan: scan, section: function () { return secSel.value; },
+      set: function (ls) { lines = ls.length ? ls.map(function (x) { return Object.assign(blank(), x); }) : [blank()]; draw(); },
+      lines: function () {
+        return lines.filter(function (l) { return (l.stockItemId || l.sku || l.name.trim()) && Number(l.quantity) > 0; }).map(function (l) {
+          var o = { quantity: Number(l.quantity) };
+          if (l.stockItemId) o.stockItemId = l.stockItemId; if (l.sku) o.sku = l.sku; if (l.name.trim()) o.name = l.name.trim();
+          if (l.unitCost !== '') o.unitCost = l.unitCost; if (l.sellPrice !== '') o.sellPrice = l.sellPrice; return o;
+        });
+      },
+      missing: function () { var m = lines.filter(function (l) { return (l.sku || l.name.trim()) && !l.stockItemId && (l.name.trim().length < 2 || l.sellPrice === ''); })[0]; return m ? (m.sku || m.name) : ''; } };
+  }
+
   QM.route('s-purchase', function () {
     return Promise.all([stores(), QM.call('stock.items', {})]).then(function (rs) {
       var st = rs[0]; var r = rs[1];
       if (!r || !r.ok || !st || !st.ok) return QM.errorBlock('Not available.');
-      var w = page('Purchase', 'Stock bought into a store. A new product is added under Items first (with its opening quantity).');
+      var w = page('Purchase', 'Stock bought into a store. Scan or type the barcode: a new barcode becomes a new product.');
       var c = el('div');
       var pick = el('div', 'st-pick'); var sf = storeSelect(st.stores, S.branch, 'purchase-store'); pick.appendChild(sf);
       var sup = QM.input('text', '', 'Supplier'); var ref = QM.input('text', '', 'Invoice / delivery note no.');
       pick.appendChild(QM.field('Supplier', sup)); pick.appendChild(QM.field('Reference', ref)); c.appendChild(pick);
       var items = r.items.filter(function (i) { return i.active; });
-      var ed = lineEditor(items, true);
+      var ed = buyEditor(items, r.sections);
       c.appendChild(scanBox(ed.scan));
       c.appendChild(ed.el);
       var note = QM.input('text', '', 'Optional'); c.appendChild(QM.field('Note', note));
@@ -408,8 +582,9 @@
         var branch = sf.querySelector('select').value; var lines = ed.lines();
         if (!branch) { QM.toast('Choose the store.', 'danger'); return; }
         if (!lines.length) { QM.toast('Add at least one item.', 'danger'); return; }
+        if (ed.missing()) { QM.toast('New product ' + ed.missing() + ': write its name and selling price.', 'danger'); return; }
         S.branch = branch;
-        QM.call('stock.purchase', { branchId: branch, supplier: sup.value.trim(), reference: ref.value.trim(), note: note.value.trim(), lines: lines, idempotencyKey: key() })
+        QM.call('stock.purchase', { branchId: branch, supplier: sup.value.trim(), reference: ref.value.trim(), note: note.value.trim(), section: ed.section(), lines: lines, idempotencyKey: key() })
           .then(function (x) { if (QM.report(x)) QM.go('s-moves'); });
       }, null, 'purchase-save'));
       w.appendChild(QM.card('New purchase', c));
@@ -524,16 +699,18 @@
       var note = QM.input('text', o ? o.note : '', 'Optional');
       var r1 = el('div', 'st-pick'); r1.appendChild(QM.field('Supplier', sup)); r1.appendChild(QM.field('Contact', con)); body.appendChild(r1);
       var r2 = el('div', 'st-pick'); r2.appendChild(sf); r2.appendChild(QM.field('Expected delivery', due)); body.appendChild(r2);
-      var ed = lineEditor(r.items.filter(function (i) { return i.active; }), true);
+      var ed = buyEditor(r.items.filter(function (i) { return i.active; }), r.sections);
       body.appendChild(scanBox(ed.scan)); body.appendChild(ed.el);
-      if (o) ed.set(o.lines.map(function (l) { return { stockItemId: l.stockItemId, quantity: l.quantity, unitCost: l.unitCost === null ? '' : String(l.unitCost) }; }));
+      if (o) ed.set(o.lines.map(function (l) { return { stockItemId: l.stockItemId, sku: l.sku || '', name: l.name, quantity: l.quantity, unitCost: l.unitCost === null ? '' : String(l.unitCost),
+        sellPrice: l.sellPrice === null || l.sellPrice === undefined ? '' : String(l.sellPrice) }; }));
       body.appendChild(QM.field('Note', note));
       QM.modal({ title: o ? 'Edit ' + o.poId : 'New purchase order', body: body, confirmLabel: 'Save draft', collect: function () {
         var lines = ed.lines(); var branch = sf.querySelector('select').value;
         if (sup.value.trim().length < 2) { QM.toast('Enter the supplier.', 'danger'); return false; }
         if (!branch) { QM.toast('Choose the store.', 'danger'); return false; }
         if (!lines.length) { QM.toast('Add at least one item.', 'danger'); return false; }
-        return { poId: o ? o.poId : undefined, supplier: sup.value.trim(), supplierContact: con.value.trim(), branchId: branch, expectedDate: due.value, note: note.value.trim(), lines: lines };
+        if (ed.missing()) { QM.toast('New product ' + ed.missing() + ': write its name and selling price.', 'danger'); return false; }
+        return { poId: o ? o.poId : undefined, supplier: sup.value.trim(), supplierContact: con.value.trim(), branchId: branch, expectedDate: due.value, note: note.value.trim(), section: ed.section(), lines: lines };
       } }).then(function (x) { if (x) QM.call('stock.savePurchaseOrder', x).then(function (y) { if (QM.report(y)) { poState.open = y.order.poId; QM.go('s-po'); } }); });
     });
   }

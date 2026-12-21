@@ -57,7 +57,7 @@ const PAGE_ALLOWLIST = ['app', 'a-home', 'a-tradeins', 'a-collections', 'a-settl
   // six collections: category step, device-type questions, serial numbers (qm-collections.js)
   'a-orders', 'a-issues', 'a-rpt', 'a-redeem', 'a-payouts', 'a-users', 'v-orders', 'v-issues', 'v-redeem', 'v-rpt', 'f-orders', 'f-rpt', 't-ack',
   // the stock manager (qm-stock.js)
-  's-dash', 's-items', 's-po', 's-purchase', 's-transfer', 's-count', 's-handover', 's-moves', 's-stores', 's-sections'];
+  's-dash', 's-items', 's-speed', 's-po', 's-purchase', 's-transfer', 's-count', 's-handover', 's-moves', 's-stores', 's-sections'];
 
 const bootStatic = {
   platform: 'Qatar Mobile', currency: 'QAR', countryCode: '+974', baseUrl: '',
