@@ -283,7 +283,7 @@ async function main() {
     const jobText = (await jf.locator('body').textContent()) ?? '';
     const jobFront = (await jf.locator('.front').textContent()) ?? '';
     const jobTerms = (await jf.locator('[data-qm="order-terms"]').textContent()) ?? '';
-    check(/2000011095666/.test(jobText), 'the job card carries the Carrefour repair QR code (2000011095666)');
+    check(/2000011095666/.test(jobText), 'the job card carries the Carrefour repair barcode (2000011095666)');
     check(jobQr === 1 && /Repair Job Card/.test(jobText) && !/[\u0600-\u06FF]/.test(jobFront) && /[\u0600-\u06FF]/.test(jobTerms) && /CUSTOMER ELIGIBILITY/.test(jobTerms),
       `the job card: front in English, reference QR, terms on the back in English and Arabic (${jobQr})`);
     await p.screenshot({ path: `${OUT}/jobcard-print.png` }); await dump(p, 'kiosk-print-order', 'jobcard');
@@ -358,7 +358,7 @@ async function main() {
       const text = (await f.locator('body').textContent()) ?? '';
       if (!replacement) {
         const front = (await f.locator('.front').textContent()) ?? '';
-        check(/2000011095659/.test(text) && /QM Screen protection/.test(text) && await f.locator('[data-qm="pos-barcode"] svg').count() === 2 && await f.locator('[data-qm="pos-ean"] svg rect').count() > 20, 'the protection slip carries the Carrefour POS item as a QR code and a linear barcode (2000011095659)');
+        check(/2000011095659/.test(text) && /QM Screen protection/.test(text) && await f.locator('[data-qm="pos-barcode"] svg').count() === 1 && await f.locator('[data-qm="pos-ean"] svg rect').count() > 20, 'the protection slip carries the Carrefour POS item as a linear barcode only (2000011095659)');
         check(/Screen Protection Payment Slip/.test(text) && /NOT A PAYMENT RECEIPT/.test(text) && /SCREEN PROTECTION PLAN/.test(text) && /خطة حماية الشاشة/.test(text) && !/[\u0600-\u06FF]/.test(front),
           'the protection slip: front in English, not a payment receipt, the plan policy on the back in English and Arabic');
         await p.screenshot({ path: `${OUT}/protection-slip.png` }); await dump(p, 'kiosk-print-order', 'protection-slip');

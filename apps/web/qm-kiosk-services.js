@@ -156,8 +156,8 @@
   }
   function posItemBlock(o, cls) {
     var it = o.posCode ? { code: o.posCode, name: o.posName || '' } : POS_ITEM[o.service]; if (!it) return '';
-    // The Carrefour item code as a QR code (owner request 2026-12-20) and a linear EAN-13 barcode (2026-12-21).
-    return '<div class="' + cls + '" data-qm="pos-barcode">' + orderQr(it.code) + '<div class="pt"><div class="pl">Carrefour POS item \u00b7 scan at the checkout</div>' +
+    // The Carrefour item code as a linear EAN-13 barcode only (owner decision 2026-12-21: no QR code for the same number).
+    return '<div class="' + cls + '" data-qm="pos-barcode"><div class="pt"><div class="pl">Carrefour POS item \u00b7 scan at the checkout</div>' +
       '<div class="pc">' + it.code + '</div><div class="pn">' + esc(it.name) + '</div></div><div class="pe" data-qm="pos-ean">' + ean13(it.code) + '</div></div>';
   }
   // What the Carrefour stamp confirms (owner request 2026-12-19).
@@ -205,7 +205,7 @@
       '.front{position:relative;height:268mm;overflow:hidden}.front .qr{position:absolute;left:0;bottom:0;margin:0}.qr{display:flex;align-items:center;gap:12px;margin-top:20px;color:#56606B;font-size:11px}.qr svg{width:24mm;height:24mm}.qr b{display:block;font:600 13px ui-monospace,Menlo,Consolas,monospace;color:#1F2024}' +
       '.back{break-before:page;page-break-before:always}' +
       '.eanw{display:inline-block;line-height:1}.eanw svg.ean{display:block}.eant{display:grid;grid-template-columns:12fr 42fr 5fr 42fr 12fr;font:600 9pt ui-monospace,Menlo,Consolas,monospace;margin-top:1px}.eant span{text-align:center;letter-spacing:.18em}.eant span:first-child{text-align:left}' +
-      '.posb{display:flex;align-items:center;gap:14px;margin-top:14px;padding:8px 14px 8px 8px;border:1px solid #DCE3E8;border-radius:8px}.posb svg{width:24mm;height:24mm;display:block}.posb .pe{margin-left:auto}.posb svg.ean{width:52mm;height:18mm}' +
+      '.posb{display:flex;align-items:center;gap:14px;margin-top:14px;padding:8px 14px 8px 8px;border:1px solid #DCE3E8;border-radius:8px}.posb svg{width:24mm;height:24mm;display:block}.posb .pe{margin-left:auto}.posb svg.ean{width:58mm;height:20mm}' +
       '.posb .pl{font-size:10px;color:#56606B;letter-spacing:.05em;text-transform:uppercase;margin-bottom:3px}.posb .pc{font:600 13px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em}.posb .pn{font-size:11.5px;font-weight:600}';
     var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body><div class="sheet front">' +
       '<div class="top"><div>' + (window.QMDocs && QMDocs.brand ? '<div class="brand">' + QMDocs.brand(15) + '</div>' : '<div class="brand">Qatar <i>Mobile</i></div>') + '<div class="where">' + esc(place || 'Qatar Mobile') + '</div></div>' +
@@ -292,7 +292,7 @@
       '.qr{display:flex;align-items:center;gap:3mm}.qr svg{width:24mm;height:24mm}.qr b{display:block;font-family:monospace}' +
       '.terms{font-size:6.6pt;line-height:1.35}.terms div{margin-top:.8mm}.terms.ar{margin-top:3mm;padding-top:2mm;border-top:1px dashed #000;font-family:Tahoma,"Segoe UI",Arial,sans-serif;font-size:7pt;text-align:right}' +
       '.eanw{display:inline-block;line-height:1}.eanw svg.ean{display:block}.eant{display:grid;grid-template-columns:12fr 42fr 5fr 42fr 12fr;font:600 9pt ui-monospace,Menlo,Consolas,monospace;margin-top:1px}.eant span{text-align:center;letter-spacing:.18em}.eant span:first-child{text-align:left}' +
-      '.posb{display:flex;flex-wrap:wrap;align-items:center;gap:3mm;margin:2mm 0}.posb svg{width:24mm;height:24mm}.posb .pt{flex:1}.posb .pe{flex-basis:100%;display:flex;justify-content:center}.posb svg.ean{width:60mm;height:16mm}.eant{font-size:8pt}.posb .pl{font-size:7pt}.posb .pc{font:700 9pt monospace;letter-spacing:.08em}.posb .pn{font-size:7.5pt;font-weight:700}';
+      '.posb{display:flex;flex-wrap:wrap;align-items:center;gap:3mm;margin:2mm 0}.posb svg{width:24mm;height:24mm}.posb .pt{flex-basis:100%;text-align:center}.posb .pe{flex-basis:100%;display:flex;justify-content:center}.posb svg.ean{width:60mm;height:16mm}.eant{font-size:8pt}.posb .pl{font-size:7pt}.posb .pc{font:700 9pt monospace;letter-spacing:.08em}.posb .pn{font-size:7.5pt;font-weight:700}';
     var qr = orderQr(o.orderId);
     var html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + esc(o.orderId) + '</title><style>' + css + '</style></head><body>' +
       '<div class="lg">' + logo + '</div><h1>' + esc(slipTitle(o)) + '</h1><div class="ref">' + esc(o.orderId) + '</div><div class="c">' + esc(o.createdAt) + '</div>' +
