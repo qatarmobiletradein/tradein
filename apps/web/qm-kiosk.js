@@ -399,6 +399,34 @@
     if (typeof window.flowGoToStep === 'function') window.flowGoToStep(host, 'brand');
   }
 
+  // The model list of the trade-in: its search also offers the device by hand when it is not in the list
+  // (Shabeer's request 2026-12-22). Only the branch admin writes a device and its price; the agent is told to ask.
+  function hookModelStep(tries) {
+    if (typeof window.stepModel !== 'function') { if ((tries || 0) < 60) setTimeout(function () { hookModelStep((tries || 0) + 1); }, 100); return; }
+    if (window.stepModel._qmKiosk) return;
+    var base = window.stepModel;
+    window.stepModel = function (body) {
+      var out = base.apply(this, arguments);
+      if (!K.customer || !body) return out;
+      var F = window.F || {};
+      var search = body.querySelector('input[type=search]'); var tiles = body.querySelector('.cx-tiles');
+      if (!search || !tiles) return out;
+      var row = el('div', 'kq-actions'); row.style.margin = '4px 0 12px';
+      var b = QM.button('', function () {
+        if (!isAdmin()) { QM.toast('Only the branch admin can enter a device that is not in the list. Ask the admin.', 'danger'); return; }
+        manualDevice(K.customer, { brand: F.brandName || '', model: search.value.trim() });
+      }, 'secondary small');
+      b.setAttribute('data-qm', 'kiosk-model-manual');
+      function label() { var t = search.value.trim(); b.textContent = t ? '+ Not in the list \u2014 enter \u201c' + (F.brandName ? F.brandName + ' ' : '') + t + '\u201d by hand' : '+ Not in the list? Enter the device by hand'; }
+      label(); row.appendChild(b);
+      tiles.parentNode.insertBefore(row, tiles.nextSibling);
+      search.addEventListener('input', label);
+      return out;
+    };
+    window.stepModel._qmKiosk = true;
+  }
+  hookModelStep(0);
+
   /* ---------------------------------------------------------------- trade-in: 3. start the inspection */
   // The last step of the kiosk's device screens: the trade-in is created and the inspection opens.
   window.QMKioskStart = function (body, host) {
@@ -508,15 +536,15 @@
   }
 
   /* ---------------------------------------------------------------- trade-in: 5. done, print */
-  function manualDevice(c) {
-    K.customer = c;
+  function manualDevice(c, pre) {
+    K.customer = c; pre = pre || {};
     var m = screen('Device not in the list · ' + c.name, 'Write the device and its base price (its value in perfect condition). The inspection grades it as usual.',
       { label: 'Back to the list', go: function () { startFlow(c); } });
     var card = el('div', 'kq-card');
     var f = {};
     [['brand', 'Brand', 'e.g. Nothing'], ['model', 'Model', 'e.g. Phone (3)'], ['storage', 'Storage', 'e.g. 256GB'], ['color', 'Colour', 'Optional'],
      ['imei', 'IMEI or serial number', '15 digits (dial *#06#) or the serial'], ['basePrice', 'Base price (QAR)', 'Value in perfect condition']].forEach(function (x) {
-      var i = QM.input(x[0] === 'basePrice' ? 'number' : 'text', '', x[2]); i.setAttribute('data-qm', 'manual-' + x[0]); f[x[0]] = i;
+      var i = QM.input(x[0] === 'basePrice' ? 'number' : 'text', pre[x[0]] || '', x[2]); i.setAttribute('data-qm', 'manual-' + x[0]); f[x[0]] = i;
       card.appendChild(QM.field(x[1], i));
     });
     var idc = idConsent(card);
@@ -534,7 +562,7 @@
     });
     go.setAttribute('data-qm', 'manual-start'); a.appendChild(go); card.appendChild(a);
     m.appendChild(card);
-    f.brand.focus();
+    (pre.brand ? (pre.model ? f.storage : f.model) : f.brand).focus();
   }
 
   function renderDone(res) {

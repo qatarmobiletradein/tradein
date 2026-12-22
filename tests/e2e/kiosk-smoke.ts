@@ -98,7 +98,7 @@ async function main() {
     await p.locator('#flow').waitFor({ timeout: 10_000 });
 
     // The device screens only (no customer questions, no estimate, no shop or branch), then "Start inspection".
-    let ready = false; let sawShop = false; let sawQuestions = false;
+    let ready = false; let sawShop = false; let sawQuestions = false; let sawModelManual = false; let modelManualText = '';
     for (let i = 0; i < 50 && !ready; i++) {
       await p.waitForTimeout(250);
       const s = await p.evaluate(`(() => {
@@ -112,6 +112,14 @@ async function main() {
       if (/which shop|branch\?/i.test(s.h)) sawShop = true;
       if (/condition|scratch|screen|battery/i.test(s.h)) sawQuestions = true;
       if (s.ready) { ready = true; break; }
+      if (/model/i.test(s.h) && !sawModelManual) {
+        sawModelManual = true;
+        await p.locator('#flow input[type=search]').fill('Phone 9');
+        modelManualText = (await p.locator('#flow [data-qm="kiosk-model-manual"]').textContent()) ?? '';
+        await p.locator('#flow input[type=search]').fill('');
+        await p.waitForTimeout(150);
+        continue;
+      }
       if (s.imei && !s.cont) {
         const manual = p.locator('#flow .qm-imei-choice button').first();
         if (await manual.isVisible()) await manual.click();
@@ -125,6 +133,7 @@ async function main() {
       if (s.cont) await p.locator('#flow .cx-cta:not(.back)', { hasText: s.cont }).first().click();
     }
     check(ready, 'the staff member enters the device and reaches "Start inspection"');
+    check(/Not in the list/.test(modelManualText) && /Phone 9/.test(modelManualText), `the model list offers the device by hand while searching (${modelManualText})`);
     check(!sawShop && !sawQuestions, 'no shop, branch or customer questions at the kiosk');
     check(!calls.includes('public.estimate') && !calls.includes('customer.estimate'), 'no estimate before the inspection');
     await p.screenshot({ path: `${OUT}/start.png`, fullPage: true });
@@ -333,8 +342,19 @@ async function main() {
       await p.locator('[data-qm="kiosk-continue"]').click();
       await p.locator('[data-qm="protection-product"] option:not([disabled])').nth(1).waitFor({ state: 'attached' });
       await p.locator('[data-qm="protection-product"]').selectOption({ index: 1 });
-      await p.locator('[data-qm="protection-manual"]').click();
-      await p.locator('[data-qm="protection-device"]').fill('Apple iPhone 15 Pro Max');
+      // The model field pops up the catalogue while typing; its last line writes the device by hand (Shabeer 2026-12-22).
+      await p.locator('[data-qm="protection-model-search"]').fill(replacement ? 'Orbit' : 'Nothing Phone 9');
+      await p.locator('[data-qm="protection-manual-option"]').waitFor({ timeout: 10_000 });
+      if (replacement) {
+        const n = await p.locator('[data-qm="protection-model-option"]').count();
+        await p.screenshot({ path: `${OUT}/protection-model-popup.png` });
+        await p.locator('[data-qm="protection-model-option"]').first().click();
+        check(n > 0 && /\u2713/.test((await p.locator('[data-qm="protection-chosen"]').textContent()) ?? ''), `protection: typing pops up the matching models (${n}) and one is chosen`);
+      } else {
+        await p.locator('[data-qm="protection-manual-option"]').click();
+        check((await p.locator('[data-qm="protection-device"]').inputValue()) === 'Nothing Phone 9', 'protection: the list\'s last line writes the typed device by hand');
+        await p.locator('[data-qm="protection-device"]').fill('Apple iPhone 15 Pro Max');
+      }
       if (!replacement && cam) {
         // The camera reads the IMEI barcode.
         await p.locator('[data-qm="imei-scan"]').click();
