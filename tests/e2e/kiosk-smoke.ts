@@ -383,6 +383,21 @@ async function main() {
     check(sale.length === 2 && sale.every((s) => s.status === 'COMPLETED' && s.payment_method === 'PARTNER_POS') && Number(sale[0].total) === 150 && Number(sale[1].total) === 20 &&
       sale[1].replacement === true && gl.quantity === 3 && plan?.replacements_used === 1,
       `screen protection: 150 QAR with a plan, then a replacement at 20 QAR; two left the store (${JSON.stringify(sale)} / ${gl.quantity} / ${JSON.stringify(plan)})`);
+    // History (Shabeer's request 2026-12-22): the customer's mobile, then the device's IMEI, show everything on it.
+    await p.locator('[data-qm="history-query"]').fill('70708820');
+    await p.locator('[data-qm="history-search"]').click();
+    await p.locator('[data-qm="history-summary"]').waitFor({ timeout: 10_000 });
+    const hs = (await p.locator('[data-qm="history-summary"]').textContent()) ?? '';
+    await p.screenshot({ path: `${OUT}/history-phone.png`, fullPage: true });
+    await p.locator('[data-qm="history-query"]').fill('490154203237518');
+    await p.locator('[data-qm="history-search"]').click();
+    await p.waitForFunction(`/IMEI/.test((document.querySelector('[data-qm="history-summary"]') || {}).textContent || '')`, null, { timeout: 10_000 });
+    const hi = (await p.locator('[data-qm="history-summary"]').textContent()) ?? '';
+    check(/Screen protection: 2/.test(hs) && /Repairs: 1/.test(hs) && /Screen protection: 2/.test(hi), `history: by mobile (${hs}) and by IMEI (${hi})`);
+    await p.locator('[data-qm="history-open"]').first().click();
+    await p.locator('.kq-back').first().waitFor();
+    await p.locator('.kq-back').first().click();
+    await p.locator('.kq-back').first().click();
     await p.locator('[data-qm="kiosk-catalogue"]').waitFor({ timeout: 10_000 });
     await p.locator('[data-qm="kiosk-catalogue"]').click();
     await p.locator('[data-qm="catalogue-new"]').waitFor({ timeout: 10_000 });

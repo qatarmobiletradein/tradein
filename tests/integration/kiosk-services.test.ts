@@ -204,6 +204,22 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     expect((moves.moves as { reason: string }[]).map((m) => m.reason)).toContain('REPAIR');
   });
 
+  it('history: the customer\'s mobile or the device\'s IMEI shows every trade-in, protection and repair, at every counter of the partner', async () => {
+    const byPhone = await ok(t.call('kiosk.history', agent, { query: '5500 0799' }));
+    const rows = byPhone.rows as { kind: string; ref: string; ownBranch: boolean; imei: string }[];
+    expect(byPhone.by).toBe('phone');
+    expect(rows.some((r) => r.kind === 'REPAIR')).toBe(true);
+    expect(rows.some((r) => r.kind === 'SCREEN_PROTECTION')).toBe(true);
+    const byImei = await ok(t.call('kiosk.history', agent, { query: '490154203237518' }));
+    const ir = byImei.rows as { kind: string; imei: string }[];
+    expect(ir.some((r) => r.kind === 'REPAIR') && ir.every((r) => r.imei === '490154203237518')).toBe(true);
+    const elsewhere = await ok(t.call('kiosk.history', other, { query: '+974 5500 0799' }));
+    expect((elsewhere.rows as { ownBranch: boolean }[]).every((r) => !r.ownBranch)).toBe(true);
+    expect((await t.call('kiosk.history', agent, { query: 'ab' })).body.message).toMatch(/mobile number/);
+    expect((await ok(t.call('kiosk.history', agent, { query: '33334444' }))).rows).toEqual([]);
+    expect((await t.call('kiosk.history', sm, { query: '55000799' })).status).toBe(403);
+  });
+
   it('fast and slow sellers: units sold per product over a period, with filters and an Excel export', async () => {
     const r = await ok(t.call('stock.salesSpeed', sm, { days: 30 }));
     const items = r.items as { sku: string; sold: number; speed: string }[];

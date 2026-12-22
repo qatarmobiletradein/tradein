@@ -789,7 +789,7 @@
     });
   }
 
-  window.QMKioskServices = { repairs: repairs, protection: protection, store: store, catalogue: catalogue, printOrder: printOrder, showPrint: showPrint, qr: orderQr, esc: esc };
+  window.QMKioskServices = { openOrder: openOrder, repairs: repairs, protection: protection, store: store, catalogue: catalogue, printOrder: printOrder, showPrint: showPrint, qr: orderQr, esc: esc };
 
   /* ================================================================ platform admin: Admin › Kiosk services */
   if (typeof window.buildFrame === 'function') {
