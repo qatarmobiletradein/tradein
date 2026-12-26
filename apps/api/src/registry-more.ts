@@ -44,7 +44,7 @@ const serviceItemSchema = loose({
 const stockItemSchema = loose({
   stockItemId: optId, section: optText(30), name: optText(120), sku: optText(60), category: optText(60), unitCost: z.union([z.number(), z.string().max(20)]).optional(), sellPrice: z.union([z.number(), z.string().max(20)]).optional(),
   lowStockLevel: z.union([z.number(), z.string().max(20)]).optional(), branchId: z.string().trim().max(64).optional(), active: flag,
-  brandId: z.string().trim().max(64).optional(), brand: optText(80), collection: optText(40), model: optText(120),
+  brandId: z.string().trim().max(64).optional(), brand: optText(80), collection: optText(40), model: optText(120), replacementPrice: z.union([z.number(), z.string().max(20), z.null()]).optional(),
   opening: z.array(loose({ branchId: id, quantity: z.union([z.number(), z.string().max(20)]).optional() })).max(50).optional(),
 });
 const importRows = z.array(z.record(z.string().max(40), z.union([z.string().max(300), z.number(), z.null()]))).max(5000);

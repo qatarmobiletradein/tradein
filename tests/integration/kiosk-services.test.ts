@@ -180,6 +180,27 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     void cust2;
   });
 
+  it('the replacement price is the product\'s: a fold film plans 40 QAR replacements, tempered glass has no plan (no warranty)', async () => {
+    const mk = async (name: string, price: number, rep: number | '') => String((await ok(t.call('stock.saveItem', sm, { section: 'PROTECTION', name, sellPrice: price, replacementPrice: rep,
+      opening: [{ branchId: 'BR-0001', quantity: 5 }] }))).stockItemId);
+    const fold = await mk('Fold film (Clear, Matte or Privacy)', 200, 40);
+    const tg = await mk('Tempered Glass Protector', 80, '');
+    const items = (await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid }))).items as { stockItemId: string; replacementPrice: number | null }[];
+    expect(items.find((i) => i.stockItemId === fold)?.replacementPrice).toBe(40);
+    expect(items.find((i) => i.stockItemId === tg)?.replacementPrice).toBeNull();
+    const sell = async (stockItemId: string, imei: string, ref: string) => {
+      const o = await ok(t.call('kiosk.createOrder', agent, { service: 'SCREEN_PROTECTION', customerId: cid, stockItemId, device: 'Galaxy Z Fold7', imei }, idemKey()));
+      return ok(t.call('kiosk.updateOrder', agent, { orderId: (o.order as { orderId: string }).orderId, status: 'COMPLETED', paymentReference: ref }, idemKey()));
+    };
+    const f = await sell(fold, '353456789012348', 'POS-8001');
+    expect(f.order).toMatchObject({ total: 200, itemReplacementPrice: 40, plan: { allowed: 3, price: 40 } });
+    expect((await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid, imei: '353456789012348' }))).plan).toMatchObject({ price: 40 });
+    const g = await sell(tg, '356938035643809', 'POS-8002');
+    expect(g.order).toMatchObject({ total: 80, itemReplacementPrice: null, plan: null });
+    expect((await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid, imei: '356938035643809' }))).plan).toBeNull();
+    expect((await t.call('kiosk.createOrder', agent, { service: 'SCREEN_PROTECTION', customerId: cid, stockItemId: tg, device: 'x y', imei: '353456789012348', replacement: true }, idemKey())).body.message).toMatch(/no replacement plan/);
+  });
+
   it('a repair is a manual job card: problem, diagnosis with labour and parts from the store, customer agrees, paid at the POS', async () => {
     expect((await t.call('kiosk.createOrder', agent, { service: 'REPAIR', customerId: cid, device: 'iPhone 13' }, idemKey())).body.message).toMatch(/problem/);
     const job = await ok(t.call('kiosk.createOrder', agent, { service: 'REPAIR', customerId: cid, device: 'iPhone 13', imei: '490154203237518', complaint: 'Screen cracked, touch not working' }, idemKey()));

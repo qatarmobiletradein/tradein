@@ -103,6 +103,20 @@
       'تنتهي التبديلات غير المستخدمة بانتهاء الخطة. لا يمكن استرداد قيمة الحماية بعد تركيبها.'
     ]
   };
+  // The plan's replacement price is the product's (owner's price list 2026-12-26); a product without one (tempered glass,
+  // camera lens) has no plan and no warranty.
+  function repPriceOf(o) { return o.plan && o.plan.price != null ? o.plan.price : o.itemReplacementPrice; }
+  function policyFor(o) {
+    var price = repPriceOf(o);
+    var noWarranty = { title: 'NO WARRANTY ON TEMPERED GLASS', title_ar: '\u0644\u0627 \u064a\u0648\u062c\u062f \u0636\u0645\u0627\u0646 \u0644\u0644\u0632\u062c\u0627\u062c',
+      paragraphs: ['Tempered glass and camera lens protectors have no warranty and no replacement plan. A protector that has been fitted cannot be refunded.'],
+      paragraphs_ar: ['\u0648\u0627\u0642\u064a \u0627\u0644\u0634\u0627\u0634\u0629 \u0627\u0644\u0632\u062c\u0627\u062c\u064a \u0648\u0648\u0627\u0642\u064a \u0639\u062f\u0633\u0629 \u0627\u0644\u0643\u0627\u0645\u064a\u0631\u0627 \u0628\u062f\u0648\u0646 \u0636\u0645\u0627\u0646 \u0648\u0628\u062f\u0648\u0646 \u062e\u0637\u0629 \u0627\u0633\u062a\u0628\u062f\u0627\u0644. \u0644\u0627 \u064a\u0645\u0643\u0646 \u0627\u0633\u062a\u0631\u062f\u0627\u062f \u0627\u0644\u0642\u064a\u0645\u0629 \u0628\u0639\u062f \u0627\u0644\u062a\u0631\u0643\u064a\u0628.'] };
+    if (price == null && !o.replacement) return noWarranty;
+    var n = String(Math.round(Number(price == null ? 20 : price)));
+    return { title: PROTECTION_POLICY.title, title_ar: PROTECTION_POLICY.title_ar,
+      paragraphs: PROTECTION_POLICY.paragraphs.map(function (t) { return t.replace('20 QAR', n + ' QAR'); }).concat([noWarranty.paragraphs[0].replace(' A protector that has been fitted cannot be refunded.', '')]),
+      paragraphs_ar: PROTECTION_POLICY.paragraphs_ar.map(function (t) { return t.replace('20 \u0631\u064a\u0627\u0644\u0627\u064b', n + ' \u0631\u064a\u0627\u0644\u0627\u064b'); }) };
+  }
   var NOT_PAID_STEPS = ['Take this slip to any Carrefour checkout.', 'Pay the amount shown and have this slip stamped by the cashier.',
     'Bring the stamped slip back to the Qatar Mobile counter to receive the service.'];
 
@@ -122,7 +136,8 @@
     if (o.replacement) {
       out.push('Replacement under the screen protection plan' + (p ? ' \u00b7 ' + p.used + ' of ' + p.allowed + ' used' : ''));
       if (o.regularPrice) out.push('Regular price ' + QM.money(o.regularPrice) + ' QAR \u00b7 plan price ' + QM.money(o.total) + ' QAR \u00b7 you save ' + QM.money(Math.max(0, o.regularPrice - o.total)) + ' QAR');
-    } else out.push('Includes the screen protection plan: 3 replacements within 12 months at 20 QAR each');
+    } else if (repPriceOf(o) == null) out.push('No warranty: tempered glass and camera lens protectors have no replacement plan');
+    else out.push('Includes the screen protection plan: 3 replacements within 12 months at ' + QM.money(repPriceOf(o)) + ' QAR each');
     out.push('IMEI ' + (o.imei || '\u2014') + (o.planId ? ' \u00b7 plan ' + o.planId : '') + (p ? ' \u00b7 ' + p.left + ' replacement' + (p.left === 1 ? '' : 's') + ' left \u00b7 valid until ' + p.expires : '') + '. See the policy overleaf.');
     return out;
   }
@@ -229,7 +244,7 @@
       // The back: terms, conditions and policy on one page of small print.
       (window.QM_ACK ? '<div class="back sheet" data-qm="order-terms">' + QM_ACK.compact({ title: 'Qatar Mobile · Terms, Conditions & Policy',
         reference: o.orderId, date: String(o.createdAt || '').slice(0, 10), name: o.customerName, phone: o.customerPhone, device: o.device, imei: o.imei,
-        tradeIn: false, staff: o.staffName || '', extra: repair ? [] : [PROTECTION_POLICY] }) + '</div>' : '') + '</body></html>';
+        tradeIn: false, staff: o.staffName || '', extra: repair ? [] : [policyFor(o)] }) + '</div>' : '') + '</body></html>';
     showPrint(html, 'kiosk-print-order', null, { label: 'Thermal 80 mm', html: thermalOrder(o) });
   }
   function showPrint(html, tag, extra, alt) {
@@ -277,11 +292,11 @@
     }).join('');
     var A = window.QM_ACK && QM_ACK.data;
     var terms = '<div class="terms"><b>Terms, conditions &amp; policy</b>' +
-      (repair ? '' : '<div><b>' + esc(PROTECTION_POLICY.title) + '</b> ' + PROTECTION_POLICY.paragraphs.map(esc).join(' ') + '</div>') +
+      (repair ? '' : '<div><b>' + esc(policyFor(o).title) + '</b> ' + policyFor(o).paragraphs.map(esc).join(' ') + '</div>') +
       (A ? A.sections.map(function (x) { return '<div><b>' + esc(x.n + ' ' + x.en_t) + '</b> ' + x.en.map(esc).join(' ') + '</div>'; }).join('') : '') + '</div>' +
       // The same terms in Arabic under the English (owner request 2026-12-21).
       '<div class="terms ar" dir="rtl" lang="ar"><b>\u0627\u0644\u0634\u0631\u0648\u0637 \u0648\u0627\u0644\u0623\u062d\u0643\u0627\u0645 \u0648\u0627\u0644\u0633\u064a\u0627\u0633\u0627\u062a</b>' +
-      (repair ? '' : '<div><b>' + esc(PROTECTION_POLICY.title_ar) + '</b> ' + PROTECTION_POLICY.paragraphs_ar.map(esc).join(' ') + '</div>') +
+      (repair ? '' : '<div><b>' + esc(policyFor(o).title_ar) + '</b> ' + policyFor(o).paragraphs_ar.map(esc).join(' ') + '</div>') +
       (A ? A.sections.map(function (x) { return '<div><b>' + esc(x.n + ' ' + x.ar_t) + '</b> ' + (x.ar || []).map(esc).join(' ') + '</div>'; }).join('') : '') + '</div>';
     var logo = window.QMDocs && QMDocs.brand ? QMDocs.brand(11) : '<b>Qatar Mobile</b>';
     var css = '@page{size:80mm auto;margin:0}*{box-sizing:border-box}html,body{margin:0}body{width:80mm;padding:4mm;font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:#000;font-size:8.5pt;line-height:1.4}' +
@@ -591,7 +606,8 @@
 
     card.appendChild(el('h3', null, '3 · IMEI'));
     var imei = QM.input('text', '', '15 digits (dial *#06#) or the serial number'); imei.setAttribute('data-qm', 'protection-imei'); imei.setAttribute('inputmode', 'numeric');
-    card.appendChild(QM.field('IMEI or serial number', imei, 'The plan gives this device 3 replacements within 12 months at 20 QAR each.'));
+    var imeiField = QM.field('IMEI or serial number', imei, 'Choose the product to see its replacement plan.'); card.appendChild(imeiField);
+    var imeiHint = imeiField.querySelector('.hint, small, .field-hint');
     // Scan the IMEI with the camera, or with a USB / Bluetooth scanner that types it (owner request 2026-12-19).
     if (window.QMImei && QMImei.attach) QMImei.attach(imei);
     var planBox = el('div'); card.appendChild(planBox);
@@ -637,11 +653,17 @@
       QM.clear(prodSel);
       prodSel.appendChild(new Option('Choose the product', ''));
       st.items.forEach(function (i) {
-        var o = new Option(i.name + ' \u2014 ' + money(i.sellPrice) + (i.quantity > 0 ? ' \u00b7 ' + i.quantity + ' in store' : ' \u00b7 out of stock'), i.stockItemId);
+        var o = new Option(i.name + ' \u2014 ' + money(i.sellPrice) + (i.replacementPrice == null ? ' \u00b7 no warranty' : ' \u00b7 replacement ' + money(i.replacementPrice)) + (i.quantity > 0 ? ' \u00b7 ' + i.quantity + ' in store' : ' \u00b7 out of stock'), i.stockItemId);
         if (i.quantity < 1) o.disabled = true;
         prodSel.appendChild(o);
       });
-      prodSel.onchange = function () { st.stockItemId = prodSel.value; recalc(); };
+      prodSel.onchange = function () {
+        st.stockItemId = prodSel.value; var it = item();
+        if (imeiHint) imeiHint.textContent = !it ? 'Choose the product to see its replacement plan.' : it.replacementPrice == null
+          ? 'No warranty: this product has no replacement plan.' : 'The plan gives this device 3 replacements within 12 months at ' + money(it.replacementPrice) + ' each.';
+        if (it && it.replacementPrice == null && st.replacement) { st.replacement = false; drawPlan(); }
+        recalc();
+      };
     });
     loadCatalog().then(function (cat) {
       var brands = (cat.brands || []).filter(function (b) { return (cat.products || []).some(function (p) { return p.brandId === b.brandId; }); });

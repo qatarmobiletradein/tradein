@@ -37,13 +37,14 @@ export async function exportItems(ctx: Ctx, p: { section?: string; format?: stri
     { key: 'sku', label: 'Barcode' }, { key: 'name', label: 'Name' }, { key: 'section', label: 'Section' }, { key: 'category', label: 'Category' },
     { key: 'brand', label: 'Brand' }, { key: 'model', label: 'Model' },
     { key: 'unitCost', label: `Unit cost (${CURRENCY})`, type: 'money' }, { key: 'sellPrice', label: `Selling price (${CURRENCY})`, type: 'money' },
+    { key: 'replacementPrice', label: `Replacement price (${CURRENCY})`, type: 'money' },
     { key: 'lowStockLevel', label: 'Low stock level', type: 'number' }, { key: 'active', label: 'Active' },
     ...stores.map((s) => ({ key: `st_${s.id}`, label: `Stock: ${s.name}`, type: 'number' as const, total: true })),
     { key: 'quantity', label: 'Stock: total', type: 'number', total: true },
   ];
   const rows = res.items.map((i) => {
     const r: Record<string, unknown> = { sku: i.sku, name: i.name, section: i.sectionLabel, category: i.category, brand: i.brand, model: i.model,
-      unitCost: i.unitCost, sellPrice: i.sellPrice, lowStockLevel: i.lowStockLevel, active: i.active ? 'Yes' : 'No', quantity: i.quantity };
+      unitCost: i.unitCost, sellPrice: i.sellPrice, replacementPrice: i.replacementPrice, lowStockLevel: i.lowStockLevel, active: i.active ? 'Yes' : 'No', quantity: i.quantity };
     for (const s of stores) r[`st_${s.id}`] = i.levels[s.id] ?? 0;
     return r;
   });
@@ -56,7 +57,7 @@ export async function exportItems(ctx: Ctx, p: { section?: string; format?: stri
 const HEAD: Record<string, string> = {
   barcode: 'sku', sku: 'sku', 'barcode / sku': 'sku', name: 'name', 'product name': 'name', section: 'section', category: 'category', brand: 'brand',
   model: 'model', 'unit cost': 'unitCost', cost: 'unitCost', 'selling price': 'sellPrice', price: 'sellPrice', 'sell price': 'sellPrice',
-  'low stock level': 'lowStockLevel', active: 'active', quantity: 'quantity', qty: 'quantity',
+  'replacement price': 'replacementPrice', 'low stock level': 'lowStockLevel', active: 'active', quantity: 'quantity', qty: 'quantity',
 };
 function headKey(h: string) { return HEAD[h.toLowerCase().replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim()]; }
 
@@ -111,7 +112,7 @@ export async function importItems(ctx: Ctx, p: { file?: string; fileName?: strin
     if (/^total$/i.test(o.sku ?? '') || /^total$/i.test(o.name ?? '')) continue;
     try {
       rows.push({ sku: o.sku || undefined, name: o.name || undefined, section: o.section ? secOf(o.section) : undefined, category: o.category || undefined,
-        brand: o.brand || undefined, model: o.model || undefined, unitCost: o.unitCost || undefined, sellPrice: o.sellPrice || undefined,
+        brand: o.brand || undefined, model: o.model || undefined, unitCost: o.unitCost || undefined, sellPrice: o.sellPrice || undefined, replacementPrice: o.replacementPrice === undefined ? undefined : o.replacementPrice,
         lowStockLevel: o.lowStockLevel || undefined, active: o.active ? !/^(no|false|0|inactive)$/i.test(o.active) : undefined, quantity: o.quantity || undefined });
     } catch (e) { throw fail(`Row ${hi + n + 2}: ${(e as Error).message}`); }
   }

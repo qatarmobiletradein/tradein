@@ -5810,6 +5810,23 @@
                         "type": "string",
                         "maxLength": 120
                       },
+                      "replacementPrice": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 20
+                          },
+                          {
+                            "enum": [
+                              "null"
+                            ],
+                            "nullable": true
+                          }
+                        ]
+                      },
                       "opening": {
                         "type": "array",
                         "items": {
@@ -13961,6 +13978,23 @@
                               "type": "string",
                               "maxLength": 120
                             },
+                            "replacementPrice": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "string",
+                                  "maxLength": 20
+                                },
+                                {
+                                  "enum": [
+                                    "null"
+                                  ],
+                                  "nullable": true
+                                }
+                              ]
+                            },
                             "opening": {
                               "type": "array",
                               "items": {
@@ -15664,6 +15698,23 @@
                       "model": {
                         "type": "string",
                         "maxLength": 120
+                      },
+                      "replacementPrice": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 20
+                          },
+                          {
+                            "enum": [
+                              "null"
+                            ],
+                            "nullable": true
+                          }
+                        ]
                       },
                       "opening": {
                         "type": "array",

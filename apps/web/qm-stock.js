@@ -271,7 +271,7 @@
           { key: 'name', label: 'Item' }, { key: 'sectionLabel', label: 'Section' },
           { key: 'brand', label: 'Brand · collection', render: function (i) { return [i.brand, i.collectionLabel, i.model].filter(Boolean).join(' · ') || '—'; } },
           { key: 'sku', label: 'Barcode' }, { key: 'posCode', label: 'Carrefour barcode', render: function (i) { return i.posCode || '\u2014'; } },
-          { key: 'sellPrice', label: 'Price', render: function (i) { return money(i.sellPrice); } },
+          { key: 'sellPrice', label: 'Price', render: function (i) { return money(i.sellPrice) + (i.section === 'PROTECTION' ? (i.replacementPrice == null ? ' \u00b7 no warranty' : ' \u00b7 repl. ' + QM.money(i.replacementPrice)) : ''); } },
           { key: 'unitCost', label: 'Cost', render: function (i) { return i.unitCost === null ? '—' : money(i.unitCost); } }
         ];
         open.forEach(function (s) { cols.push({ key: 'l' + s.branchId, label: s.name, render: function (i) { var n = (i.levels || {})[s.branchId] || 0; return el('span', n ? null : 'soft', String(n)); } }); });
@@ -316,6 +316,12 @@
     }
     sec.addEventListener('change', toggle); toggle();
     var r2 = el('div', 'kq-row'); r2.appendChild(QM.field('Selling price (' + CUR + ')', sell)); r2.appendChild(QM.field('Cost (' + CUR + ')', cost)); body.appendChild(r2);
+    // A protection product's replacement price (owner's price list 2026-12-26); empty = no plan, no warranty (tempered glass).
+    var rep = num('number', i ? (i.replacementPrice == null ? '' : i.replacementPrice) : 20, 'Empty = no warranty'); rep.setAttribute('data-qm', 'item-replacement');
+    var repF = QM.field('Replacement price (' + CUR + ')', rep, 'The plan: 3 replacements within 12 months at this price. Leave empty for tempered glass and lens protectors (no warranty).');
+    body.appendChild(repF);
+    function toggleRep() { repF.style.display = kindOf() === 'PROTECTION' ? '' : 'none'; }
+    sec.addEventListener('change', toggleRep); toggleRep();
     body.appendChild(QM.field('Warn when stock is at or below', low));
     if (i) body.appendChild(QM.field('Status', active));
     var qty = {};
@@ -331,6 +337,7 @@
       var prot = kindOf() === 'PROTECTION';
       var x = { name: name.value.trim(), sku: sku.value.trim(), brandId: prot ? '' : brand.value, collection: prot ? '' : coll.value, model: prot ? '' : model.value.trim(),
         sellPrice: sell.value.trim() || '0', unitCost: cost.value.trim(), lowStockLevel: low.value.trim() || '0', active: active.value === 'true' };
+      if (prot) x.replacementPrice = rep.value.trim();
       if (i) x.stockItemId = i.stockItemId; else {
         x.section = sec.value;
         x.opening = Object.keys(qty).filter(function (b) { return Number(qty[b].value) > 0; }).map(function (b) { return { branchId: b, quantity: Number(qty[b].value) }; });
