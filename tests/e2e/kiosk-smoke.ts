@@ -98,7 +98,7 @@ async function main() {
     await p.locator('#flow').waitFor({ timeout: 10_000 });
 
     // The device screens only (no customer questions, no estimate, no shop or branch), then "Start inspection".
-    let ready = false; let sawShop = false; let sawQuestions = false;
+    let ready = false; let sawShop = false; let sawQuestions = false; let sawModelManual = false; let modelManualText = '';
     for (let i = 0; i < 50 && !ready; i++) {
       await p.waitForTimeout(250);
       const s = await p.evaluate(`(() => {
@@ -112,6 +112,14 @@ async function main() {
       if (/which shop|branch\?/i.test(s.h)) sawShop = true;
       if (/condition|scratch|screen|battery/i.test(s.h)) sawQuestions = true;
       if (s.ready) { ready = true; break; }
+      if (/model/i.test(s.h) && !sawModelManual) {
+        sawModelManual = true;
+        await p.locator('#flow input[type=search]').fill('Phone 9');
+        modelManualText = (await p.locator('#flow [data-qm="kiosk-model-manual"]').textContent()) ?? '';
+        await p.locator('#flow input[type=search]').fill('');
+        await p.waitForTimeout(150);
+        continue;
+      }
       if (s.imei && !s.cont) {
         const manual = p.locator('#flow .qm-imei-choice button').first();
         if (await manual.isVisible()) await manual.click();
@@ -125,6 +133,7 @@ async function main() {
       if (s.cont) await p.locator('#flow .cx-cta:not(.back)', { hasText: s.cont }).first().click();
     }
     check(ready, 'the staff member enters the device and reaches "Start inspection"');
+    check(/Not in the list/.test(modelManualText) && /Phone 9/.test(modelManualText), `the model list offers the device by hand while searching (${modelManualText})`);
     check(!sawShop && !sawQuestions, 'no shop, branch or customer questions at the kiosk');
     check(!calls.includes('public.estimate') && !calls.includes('customer.estimate'), 'no estimate before the inspection');
     await p.screenshot({ path: `${OUT}/start.png`, fullPage: true });
@@ -283,7 +292,7 @@ async function main() {
     const jobText = (await jf.locator('body').textContent()) ?? '';
     const jobFront = (await jf.locator('.front').textContent()) ?? '';
     const jobTerms = (await jf.locator('[data-qm="order-terms"]').textContent()) ?? '';
-    check(/2000011095666/.test(jobText), 'the job card carries the Carrefour repair QR code (2000011095666)');
+    check(/2000011095666/.test(jobText), 'the job card carries the Carrefour repair barcode (2000011095666)');
     check(jobQr === 1 && /Repair Job Card/.test(jobText) && !/[\u0600-\u06FF]/.test(jobFront) && /[\u0600-\u06FF]/.test(jobTerms) && /CUSTOMER ELIGIBILITY/.test(jobTerms),
       `the job card: front in English, reference QR, terms on the back in English and Arabic (${jobQr})`);
     await p.screenshot({ path: `${OUT}/jobcard-print.png` }); await dump(p, 'kiosk-print-order', 'jobcard');
@@ -306,6 +315,7 @@ async function main() {
     await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
     const slipText = (await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('body').textContent()) ?? '';
     check(/NOT A PAYMENT RECEIPT/.test(slipText) && /Amount to pay at the Carrefour POS/.test(slipText), 'the repair payment slip: not a payment receipt, pay at the Carrefour POS');
+    check(await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('[data-qm="pos-ean"] svg rect').count() > 20, 'the repair slip carries the Carrefour item as a linear barcode (EAN-13)');
     check(/Screen replacement \(smartphone\)/.test(slipText) && /450\.00/.test(slipText) && !/iPhone 13 screen/.test(slipText), 'the repair slip shows the service at its total price, not the spare part');
     check(/2000011095666/.test(slipText) && /QM Electronic repair service/.test(slipText), 'the repair payment slip carries the Carrefour POS item QR code (2000011095666)');
     await p.screenshot({ path: `${OUT}/repair-slip.png` }); await dump(p, 'kiosk-print-order', 'repair-slip');
@@ -332,8 +342,19 @@ async function main() {
       await p.locator('[data-qm="kiosk-continue"]').click();
       await p.locator('[data-qm="protection-product"] option:not([disabled])').nth(1).waitFor({ state: 'attached' });
       await p.locator('[data-qm="protection-product"]').selectOption({ index: 1 });
-      await p.locator('[data-qm="protection-manual"]').click();
-      await p.locator('[data-qm="protection-device"]').fill('Apple iPhone 15 Pro Max');
+      // The model field pops up the catalogue while typing; its last line writes the device by hand (Shabeer 2026-12-22).
+      await p.locator('[data-qm="protection-model-search"]').fill(replacement ? 'Orbit' : 'Nothing Phone 9');
+      await p.locator('[data-qm="protection-manual-option"]').waitFor({ timeout: 10_000 });
+      if (replacement) {
+        const n = await p.locator('[data-qm="protection-model-option"]').count();
+        await p.screenshot({ path: `${OUT}/protection-model-popup.png` });
+        await p.locator('[data-qm="protection-model-option"]').first().click();
+        check(n > 0 && /\u2713/.test((await p.locator('[data-qm="protection-chosen"]').textContent()) ?? ''), `protection: typing pops up the matching models (${n}) and one is chosen`);
+      } else {
+        await p.locator('[data-qm="protection-manual-option"]').click();
+        check((await p.locator('[data-qm="protection-device"]').inputValue()) === 'Nothing Phone 9', 'protection: the list\'s last line writes the typed device by hand');
+        await p.locator('[data-qm="protection-device"]').fill('Apple iPhone 15 Pro Max');
+      }
       if (!replacement && cam) {
         // The camera reads the IMEI barcode.
         await p.locator('[data-qm="imei-scan"]').click();
@@ -357,7 +378,7 @@ async function main() {
       const text = (await f.locator('body').textContent()) ?? '';
       if (!replacement) {
         const front = (await f.locator('.front').textContent()) ?? '';
-        check(/2000011095659/.test(text) && /QM Screen protection/.test(text) && await f.locator('[data-qm="pos-barcode"] svg').count() === 1, 'the protection slip carries the Carrefour POS item QR code (2000011095659)');
+        check(/2000011095659/.test(text) && /QM Screen protection/.test(text) && await f.locator('[data-qm="pos-barcode"] svg').count() === 1 && await f.locator('[data-qm="pos-ean"] svg rect').count() > 20, 'the protection slip carries the Carrefour POS item as a linear barcode only (2000011095659)');
         check(/Screen Protection Payment Slip/.test(text) && /NOT A PAYMENT RECEIPT/.test(text) && /SCREEN PROTECTION PLAN/.test(text) && /خطة حماية الشاشة/.test(text) && !/[\u0600-\u06FF]/.test(front),
           'the protection slip: front in English, not a payment receipt, the plan policy on the back in English and Arabic');
         await p.screenshot({ path: `${OUT}/protection-slip.png` }); await dump(p, 'kiosk-print-order', 'protection-slip');
@@ -382,6 +403,21 @@ async function main() {
     check(sale.length === 2 && sale.every((s) => s.status === 'COMPLETED' && s.payment_method === 'PARTNER_POS') && Number(sale[0].total) === 150 && Number(sale[1].total) === 20 &&
       sale[1].replacement === true && gl.quantity === 3 && plan?.replacements_used === 1,
       `screen protection: 150 QAR with a plan, then a replacement at 20 QAR; two left the store (${JSON.stringify(sale)} / ${gl.quantity} / ${JSON.stringify(plan)})`);
+    // History (Shabeer's request 2026-12-22): the customer's mobile, then the device's IMEI, show everything on it.
+    await p.locator('[data-qm="history-query"]').fill('70708820');
+    await p.locator('[data-qm="history-search"]').click();
+    await p.locator('[data-qm="history-summary"]').waitFor({ timeout: 10_000 });
+    const hs = (await p.locator('[data-qm="history-summary"]').textContent()) ?? '';
+    await p.screenshot({ path: `${OUT}/history-phone.png`, fullPage: true });
+    await p.locator('[data-qm="history-query"]').fill('490154203237518');
+    await p.locator('[data-qm="history-search"]').click();
+    await p.waitForFunction(`/IMEI/.test((document.querySelector('[data-qm="history-summary"]') || {}).textContent || '')`, null, { timeout: 10_000 });
+    const hi = (await p.locator('[data-qm="history-summary"]').textContent()) ?? '';
+    check(/Screen protection: 2/.test(hs) && /Repairs: 1/.test(hs) && /Screen protection: 2/.test(hi), `history: by mobile (${hs}) and by IMEI (${hi})`);
+    await p.locator('[data-qm="history-open"]').first().click();
+    await p.locator('.kq-back').first().waitFor();
+    await p.locator('.kq-back').first().click();
+    await p.locator('.kq-back').first().click();
     await p.locator('[data-qm="kiosk-catalogue"]').waitFor({ timeout: 10_000 });
     await p.locator('[data-qm="kiosk-catalogue"]').click();
     await p.locator('[data-qm="catalogue-new"]').waitFor({ timeout: 10_000 });

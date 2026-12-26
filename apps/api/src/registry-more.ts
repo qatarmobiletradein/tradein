@@ -22,6 +22,7 @@ import * as customerAuth from './services/customer-auth.js';
 import * as staffAuth from './services/staff-auth.js';
 import * as kiosk from './services/kiosk.js';
 import * as sheets from './services/stock-sheets.js';
+import * as khist from './services/kiosk-history.js';
 import * as ksvc from './services/kiosk-services.js';
 import { S } from '../../../packages/validation/src/index.js';
 import { APP_VERSION, ROLES as R } from '../../../packages/domain/src/constants.js';
@@ -43,7 +44,7 @@ const serviceItemSchema = loose({
 const stockItemSchema = loose({
   stockItemId: optId, section: optText(30), name: optText(120), sku: optText(60), category: optText(60), unitCost: z.union([z.number(), z.string().max(20)]).optional(), sellPrice: z.union([z.number(), z.string().max(20)]).optional(),
   lowStockLevel: z.union([z.number(), z.string().max(20)]).optional(), branchId: z.string().trim().max(64).optional(), active: flag,
-  brandId: z.string().trim().max(64).optional(), brand: optText(80), collection: optText(40), model: optText(120),
+  brandId: z.string().trim().max(64).optional(), brand: optText(80), collection: optText(40), model: optText(120), replacementPrice: z.union([z.number(), z.string().max(20), z.null()]).optional(),
   opening: z.array(loose({ branchId: id, quantity: z.union([z.number(), z.string().max(20)]).optional() })).max(50).optional(),
 });
 const importRows = z.array(z.record(z.string().max(40), z.union([z.string().max(300), z.number(), z.null()]))).max(5000);
@@ -359,6 +360,7 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
   'stock.closePurchaseOrder': { roles: STOCK_MANAGERS, schema: loose({ poId: id, reason: optText(300) }), run: (ctx, p) => ksvc.closePurchaseOrder(ctx, p) },
   'kiosk.protectionQuote': { roles: KIOSK, schema: loose({ customerId: optId, imei: optText(40) }), readOnly: true, run: (ctx, p) => ksvc.protectionQuote(ctx, p) },
   'kiosk.stockMoves': { roles: KIOSK, schema: loose({ stockItemId: optId }), readOnly: true, run: (ctx, p) => ksvc.kioskStockMoves(ctx, p) },
+  'kiosk.history': { roles: KIOSK, schema: loose({ query: text(40) }), run: (ctx, p) => khist.kioskHistory(ctx, p) },
   'kiosk.tradeIns': { roles: KIOSK, schema: empty, readOnly: true, run: (ctx) => kiosk.kioskTradeIns(ctx) },
   // A kiosk admin's own kiosk staff.
   'kiosk.staff': { roles: [R.KIOSK_ADMIN], schema: empty, readOnly: true, run: (ctx) => kiosk.kioskStaff(ctx) },

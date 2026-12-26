@@ -213,7 +213,7 @@ function orderView(o: OrderRow, lines?: { line_no: number; kind: string; item_id
   const next = o.service === 'REPAIR' ? REPAIR_FLOW[o.status] ?? []
     : o.status === 'AWAITING_PAYMENT' ? ['COMPLETED', 'CANCELLED'] : o.status === 'COMPLETED' ? ['CANCELLED'] : [];
   const ox = o as OrderRow & { plan_id?: string | null; replacement?: boolean | null; product_id?: string | null; plan_used?: number | null; plan_allowed?: number | null;
-    plan_expires?: Date | null; regular_price?: string | null; pos_code?: string | null; pos_name?: string | null };
+    plan_expires?: Date | null; regular_price?: string | null; pos_code?: string | null; pos_name?: string | null; item_replacement_price?: string | null; plan_price?: string | null };
   return {
     orderId: o.id, service: o.service, status: o.status, statusLabel: STATUS_LABEL[o.status] ?? o.status, next,
     customerName: o.customer_name ?? '', customerPhone: formatPhone(o.customer_phone), device: o.device ?? '', imei: o.imei ?? '',
@@ -224,7 +224,9 @@ function orderView(o: OrderRow, lines?: { line_no: number; kind: string; item_id
     labourDescription: o.labour_description ?? '', labourPrice: o.labour_price === null ? null : centsToNumber(toCentsOrNull(o.labour_price) ?? 0),
     partsTaken: o.parts_taken, planId: ox.plan_id ?? '', replacement: !!ox.replacement, productId: ox.product_id ?? '',
     plan: ox.plan_id && ox.plan_allowed != null ? { used: ox.plan_used ?? 0, allowed: ox.plan_allowed, left: ox.plan_allowed - (ox.plan_used ?? 0),
-      expires: fmtDateTime(ox.plan_expires ?? null).slice(0, 10) } : null,
+      expires: fmtDateTime(ox.plan_expires ?? null).slice(0, 10), price: ox.plan_price == null ? null : centsToNumber(toCentsOrNull(ox.plan_price) ?? 0) } : null,
+    // The product's replacement price; null = no plan, no warranty (tempered glass, camera lens).
+    itemReplacementPrice: ox.item_replacement_price == null ? null : centsToNumber(toCentsOrNull(ox.item_replacement_price) ?? 0),
     regularPrice: ox.regular_price == null ? null : centsToNumber(toCentsOrNull(ox.regular_price) ?? 0),
     // The Carrefour POS item the cashier scans (owner requests 2026-12-20): every repair is 2000011095666; a protection
     // product carries its section's code (2000011095659).
@@ -239,7 +241,7 @@ function orderView(o: OrderRow, lines?: { line_no: number; kind: string; item_id
 
 const ORDER_SELECT = `select o.*, u.full_name as staff_name, b.name as branch_name, b.address as branch_address, v.name as vendor_name,
     pl.replacements_used as plan_used, pl.replacements_allowed as plan_allowed, pl.expires_at as plan_expires, si.sell_price as regular_price,
-    ssec.pos_code as pos_code, ssec.pos_name as pos_name
+    ssec.pos_code as pos_code, ssec.pos_name as pos_name, si.replacement_price as item_replacement_price, pl.replacement_price as plan_price
   from public.kiosk_orders o left join public.kiosk_protection_plans pl on pl.id = o.plan_id left join public.kiosk_stock_items si on si.id = o.stock_item_id
   left join public.kiosk_stock_sections ssec on ssec.id = si.section join public.app_users u on u.id = o.created_by_staff
   join public.branches b on b.id = o.branch_id join public.vendors v on v.id = o.vendor_id`;
@@ -409,6 +411,7 @@ async function createProtectionOrder(ctx: Ctx, k: { vendorId: string; branchId: 
   let unit = toCentsOrNull(st.sell_price) ?? 0;
   let planId: string | null = null;
   if (p.replacement) {
+    if (st.replacement_price == null) throw fail(`"${st.name}" has no replacement plan (no warranty). Sell it at its price.`);
     const plan = await activePlan(ctx, cust.id, imei);
     if (!plan) throw fail('This customer has no protection plan with replacements left for this IMEI.');
     unit = toCentsOrNull(plan.replacement_price) ?? PROTECTION_PLAN.replacementPriceCents;
@@ -557,13 +560,14 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
     if (ord.replacement && planId) {
       const r = await ctx.db.query('update public.kiosk_protection_plans set replacements_used = replacements_used + 1 where id = $1 and replacements_used < replacements_allowed and expires_at > now()', [planId]);
       if (!r.rowCount) throw fail('The protection plan has no replacement left for this IMEI.');
-    } else if (o.imei) {
+    } else if (o.imei && (o as OrderRow & { item_replacement_price?: string | null }).item_replacement_price != null) {
+      // Only a product with a replacement price starts a plan (tempered glass and lens protectors have none: no warranty).
+      const repPrice = (o as OrderRow & { item_replacement_price?: string | null }).item_replacement_price as string;
       planId = await nextId(ctx.db, 'KPP');
       await ctx.db.query(
         `insert into public.kiosk_protection_plans (id, customer_id, imei, device, stock_item_id, first_order_id, branch_id, expires_at, replacements_allowed, replacement_price)
          values ($1,$2,$3,$4,$5,$6,$7, now() + make_interval(months => $8), $9, $10)`,
-        [planId, o.customer_id, o.imei, o.device, ord.stock_item_id ?? null, o.id, k.branchId, PROTECTION_PLAN.months, PROTECTION_PLAN.replacements,
-          centsToDecimal(PROTECTION_PLAN.replacementPriceCents)]);
+        [planId, o.customer_id, o.imei, o.device, ord.stock_item_id ?? null, o.id, k.branchId, PROTECTION_PLAN.months, PROTECTION_PLAN.replacements, repPrice]);
       await audit(ctx, ACTIONS.KIOSK_PROTECTION_PLAN, 'KIOSK_ORDER', o.id, { newValue: planId, vendorId: k.vendorId, branchId: k.branchId, details: { imei: o.imei } });
     }
     await ctx.db.query(`update public.kiosk_orders set status = 'COMPLETED', payment_method = $2, payment_reference = $3, paid_at = now(), completed_at = now(),
@@ -636,7 +640,7 @@ const COLLECTION_LABEL: Record<string, string> = { SMARTPHONE: 'Smartphones', TA
 interface StockRow {
   id: string; section: string; name: string; sku: string | null; category: string | null; unit_cost: string | null; low_stock_level: number; sell_price: string;
   vendor_id: string | null; branch_id: string | null; active: boolean; updated_at: Date; updated_by: string | null;
-  brand_id?: string | null; collection?: string | null; model?: string | null;
+  brand_id?: string | null; collection?: string | null; model?: string | null; replacement_price?: string | null;
   quantity?: number | null; branch_name?: string | null; section_name?: string | null; brand_name?: string | null; pos_code?: string | null; pos_name?: string | null;
 }
 
@@ -647,6 +651,7 @@ function stockView(r: StockRow) {
     category: r.category ?? '', brandId: r.brand_id ?? '', brand: r.brand_name ?? '', collection: r.collection ?? '',
     collectionLabel: r.collection ? COLLECTION_LABEL[r.collection] ?? r.collection : '', model: r.model ?? '',
     posCode: r.pos_code ?? '', posName: r.pos_name ?? '',
+    replacementPrice: r.replacement_price == null ? null : centsToNumber(toCentsOrNull(r.replacement_price) ?? 0),
     unitCost: r.unit_cost === null ? null : centsToNumber(toCentsOrNull(r.unit_cost) ?? 0),
     sellPrice: centsToNumber(toCentsOrNull(r.sell_price) ?? 0), lowStockLevel: r.low_stock_level, quantity: q, low: q <= r.low_stock_level, scope: r.branch_id ? 'KIOSK' : 'ALL',
     branchId: r.branch_id ?? '', branchName: r.branch_name ?? '', active: r.active, updatedAt: fmtDateTime(r.updated_at),
@@ -844,7 +849,7 @@ export async function stockItems(ctx: Ctx, p: { section?: string }) {
 }
 
 interface SaveStock { stockItemId?: string; section?: string; name?: string; sku?: string; category?: string; brandId?: string; brand?: string; collection?: string;
-  model?: string; unitCost?: unknown; sellPrice?: unknown; lowStockLevel?: unknown; active?: boolean; opening?: { branchId?: string; quantity?: unknown }[] }
+  model?: string; unitCost?: unknown; sellPrice?: unknown; replacementPrice?: unknown; lowStockLevel?: unknown; active?: boolean; opening?: { branchId?: string; quantity?: unknown }[] }
 
 async function brandIdOf(ctx: Ctx, p: { brandId?: string; brand?: string }): Promise<string | null | undefined> {
   if (p.brandId !== undefined && trim(p.brandId) === '' && p.brand === undefined) return null;
@@ -902,17 +907,20 @@ export async function saveStockItem(ctx: Ctx, p: SaveStock) {
   const model = p.model !== undefined ? trim(p.model).slice(0, 120) || null : ex?.model ?? null;
   const category = p.category !== undefined ? trim(p.category) || null : ex?.category ?? null;
   const active = p.active !== undefined ? truthy(p.active) : ex?.active ?? true;
+  // The replacement price of a protection product's plan (owner's price list 2026-12-26); empty = no plan, no warranty.
+  const repC = p.replacementPrice !== undefined ? (p.replacementPrice === '' || p.replacementPrice === null ? null : moneyOrNull(p.replacementPrice, 'replacement price'))
+    : ex ? toCentsOrNull(ex.replacement_price ?? null) : sec.kind === 'PROTECTION' ? PROTECTION_PLAN.replacementPriceCents : null;
   let id: string;
   if (ex) {
     id = ex.id;
     await ctx.db.query(`update public.kiosk_stock_items set name=$2, sku=$3, category=$4, unit_cost=$5, low_stock_level=$6, active=$7, updated_at=now(),
-      updated_by=$8, sell_price=$9, brand_id=$10, collection=$11, model=$12 where id=$1`,
-      [id, name, sku, category, costC === null ? null : centsToDecimal(costC), low, active, ctx.p.name, centsToDecimal(sell), brandId, collection, model]);
+      updated_by=$8, sell_price=$9, brand_id=$10, collection=$11, model=$12, replacement_price=$13 where id=$1`,
+      [id, name, sku, category, costC === null ? null : centsToDecimal(costC), low, active, ctx.p.name, centsToDecimal(sell), brandId, collection, model, repC === null ? null : centsToDecimal(repC)]);
   } else {
     id = await nextId(ctx.db, 'KST');
-    await ctx.db.query(`insert into public.kiosk_stock_items (id, section, name, sku, category, unit_cost, low_stock_level, active, updated_by, sell_price, brand_id, collection, model)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-      [id, section, name, sku, category, costC === null ? null : centsToDecimal(costC), low, active, ctx.p.name, centsToDecimal(sell), brandId, collection, model]);
+    await ctx.db.query(`insert into public.kiosk_stock_items (id, section, name, sku, category, unit_cost, low_stock_level, active, updated_by, sell_price, brand_id, collection, model, replacement_price)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [id, section, name, sku, category, costC === null ? null : centsToDecimal(costC), low, active, ctx.p.name, centsToDecimal(sell), brandId, collection, model, repC === null ? null : centsToDecimal(repC)]);
   }
   await audit(ctx, ACTIONS.KIOSK_STOCK_ITEM_SAVED, 'KIOSK_STOCK_ITEM', id, { newValue: { section, name, sku, active } });
   let opened = 0;

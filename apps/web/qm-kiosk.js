@@ -33,6 +33,13 @@
     '.kq-top .kq-sp{flex:1}.kq-agent{font-size:14px;color:var(--ink-soft)}.kq-top .btn{white-space:nowrap;flex:none}',
     '.kq-main{max-width:980px;margin:0 auto;padding:24px 20px 48px}',
     '.kq-h1{font-size:24px;font-weight:700;color:var(--navy);margin:4px 0 4px}.kq-sub{color:var(--ink-soft);margin:0 0 20px}',
+    '.kq-homehead{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:8px}.kq-homehead .kq-hist-top{flex:0 1 440px;margin:4px 0 16px}.kq-hist-top input{font-size:14px;padding:10px 12px}',
+    '@media (max-width:900px){.kq-homehead{flex-direction:column;gap:0}.kq-homehead .kq-hist-top{flex-basis:auto;width:100%}}',
+    '.kq-hist{display:flex;gap:8px;margin:0 0 20px}.kq-hist input{flex:1;min-width:0;font-size:16px;padding:12px 14px}.kq-hist .btn{white-space:nowrap}',
+    '@media (max-width:560px){.kq-hist{flex-wrap:wrap}.kq-hist input{flex-basis:100%}}',
+    '.kq-hist-sum{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 14px}.kq-chip{background:#E7F4F8;color:#0E5C7A;border-radius:999px;padding:3px 10px;font-size:13px}',
+    '.kq-hlist{display:grid;gap:10px}.kq-hrow{border:1px solid #DCE3E8;border-radius:12px;padding:12px 14px;background:#fff;position:relative}.kq-htop{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:4px}.kq-href{font-family:ui-monospace,Menlo,Consolas,monospace}.kq-hamt{margin-left:auto}.kq-hdev{font-weight:600}.kq-hst{margin-top:4px}.kq-hact{margin-top:8px}',
+    '.kq-kind{display:inline-block;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600;white-space:nowrap}.kq-TRADE_IN{background:#EAF7F0;color:#166534}.kq-REPAIR{background:#FFF4E0;color:#8A5A00}.kq-SCREEN_PROTECTION{background:#E7F4F8;color:#0E5C7A}',
     '.kq-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px}',
     '@media (max-width:1000px){.kq-tiles{grid-template-columns:repeat(2,1fr)}}',
     '@media (max-width:760px){.kq-tiles{grid-template-columns:1fr}}',
@@ -138,9 +145,71 @@
     return t;
   }
 
+  /* History search (Shabeer's request 2026-12-22): the customer's mobile number or the device's IMEI / serial number shows
+     every trade-in, screen protection and repair on it, at every counter of the partner. */
+  function historyBar(value) {
+    var f = el('form', 'kq-hist'); f.setAttribute('data-qm', 'history-form');
+    var inp = QM.input('search', value || '', 'Mobile number or IMEI'); inp.setAttribute('data-qm', 'history-query');
+    inp.setAttribute('autocomplete', 'off'); inp.setAttribute('aria-label', 'Customer mobile number or IMEI / serial number');
+    var go = el('button', 'btn', 'Search'); go.type = 'submit'; go.setAttribute('data-qm', 'history-search');
+    var cam = el('button', 'btn secondary', 'Scan IMEI'); cam.type = 'button'; cam.setAttribute('data-qm', 'history-scan');
+    cam.onclick = function () {
+      if (!window.QMImei || !QMImei.scan) { QM.toast('The camera is not available here. Type the IMEI.', 'danger'); return; }
+      QMImei.scan().then(function (v) { var c = v && v[0]; c = c && (c.imei || c); if (c) renderHistory(String(c)); }, function (e) { if (e && e.code !== 'CANCELLED') QM.toast(e.message, 'danger'); });
+    };
+    f.onsubmit = function (e) { e.preventDefault(); var q = inp.value.trim(); if (q) renderHistory(q); else inp.focus(); };
+    f.appendChild(inp); f.appendChild(go); f.appendChild(cam);
+    return f;
+  }
+
+  function renderHistory(q) {
+    var m = screen('Customer & device history', 'Trade-ins, screen protection and repairs at every counter, newest first.', { label: 'Home', go: renderHome });
+    m.appendChild(historyBar(q));
+    var box = el('div'); box.appendChild(QM.loadingBlock ? QM.loadingBlock() : el('p', 'soft', 'Searching…')); m.appendChild(box);
+    QM.call('kiosk.history', { query: q }).then(function (res) {
+      QM.clear(box);
+      if (!res || !res.ok) { box.appendChild(el('p', 'kq-msg', (res && res.message) || 'The search failed.')); return; }
+      var head = el('div', 'kq-hist-sum'); head.setAttribute('data-qm', 'history-summary');
+      head.appendChild(el('b', null, (res.by === 'phone' ? 'Mobile ' : 'IMEI / serial ') + res.query));
+      [['TRADE_IN', 'Trade-ins'], ['SCREEN_PROTECTION', 'Screen protection'], ['REPAIR', 'Repairs']].forEach(function (k) {
+        head.appendChild(el('span', 'kq-chip', k[1] + ': ' + res.counts[k[0]]));
+      });
+      box.appendChild(head);
+      if (!res.rows.length) { box.appendChild(el('p', 'soft', 'Nothing found for this ' + (res.by === 'phone' ? 'mobile number.' : 'IMEI / serial number.'))); return; }
+      var S = window.QMKioskServices;
+      var list = el('div', 'kq-hlist'); box.appendChild(list);
+      res.rows.forEach(function (r) {
+        var c = el('div', 'kq-hrow'); c.setAttribute('data-qm', 'history-row');
+        var top = el('div', 'kq-htop');
+        top.appendChild(el('span', 'kq-kind kq-' + r.kind, r.kindLabel));
+        top.appendChild(el('b', 'kq-href', r.ref));
+        top.appendChild(el('span', 'soft', r.date + ' \u00b7 ' + r.branchName));
+        if (r.amount !== null) top.appendChild(el('b', 'kq-hamt', QM.money(r.amount) + ' ' + res.currency));
+        c.appendChild(top);
+        c.appendChild(el('div', 'kq-hdev', r.device + (r.imei ? ' \u00b7 ' + r.imei : '')));
+        c.appendChild(el('div', 'soft', r.customerName + (r.customerPhone ? ' \u00b7 ' + r.customerPhone : '')));
+        var st = el('div', 'kq-hst'); st.appendChild(el('b', null, r.statusLabel)); if (r.detail) st.appendChild(el('span', 'soft', ' \u00b7 ' + r.detail)); c.appendChild(st);
+        var act = null;
+        if (r.kind === 'TRADE_IN' && r.resumable) {
+          act = QM.button('Continue', function () { K.customer = { name: r.customerName, phone: r.customerPhone }; startInspection(r.ref, null, r.device); }, 'small');
+          act.setAttribute('data-qm', 'history-continue');
+        } else if (r.kind !== 'TRADE_IN' && r.ownBranch && S && S.openOrder) {
+          act = QM.button('Open', function () { S.openOrder(r.ref); }, 'secondary small'); act.setAttribute('data-qm', 'history-open');
+        }
+        if (act) { var ab = el('div', 'kq-hact'); ab.appendChild(act); c.appendChild(ab); }
+        list.appendChild(c);
+      });
+    });
+  }
+
   function renderHome() {
     K.customer = null;
     var m = screen('Good to see you' + (QM.state.me && QM.state.me.name ? ', ' + String(QM.state.me.name).split(' ')[0] : ''), 'Choose a service for the customer at the counter.');
+    // The history search sits at the top right, beside the greeting (Shabeer's request 2026-12-22).
+    var hh = el('div', 'kq-homehead'); var hl = el('div');
+    Array.prototype.slice.call(m.querySelectorAll(':scope > .kq-h1, :scope > .kq-sub')).forEach(function (n) { hl.appendChild(n); });
+    var hb = historyBar(''); hb.classList.add('kq-hist-top');
+    hh.appendChild(hl); hh.appendChild(hb); m.appendChild(hh);
     var tiles = el('div', 'kq-tiles');
     var ti = tile('⇄', 'Trade-in', 'Inspect the device, receive it and print the receipt.', function () { renderCustomerStep(); });
     ti.setAttribute('data-qm', 'kiosk-tradein'); tiles.appendChild(ti);
@@ -330,6 +399,34 @@
     if (typeof window.flowGoToStep === 'function') window.flowGoToStep(host, 'brand');
   }
 
+  // The model list of the trade-in: its search also offers the device by hand when it is not in the list
+  // (Shabeer's request 2026-12-22). Only the branch admin writes a device and its price; the agent is told to ask.
+  function hookModelStep(tries) {
+    if (typeof window.stepModel !== 'function') { if ((tries || 0) < 60) setTimeout(function () { hookModelStep((tries || 0) + 1); }, 100); return; }
+    if (window.stepModel._qmKiosk) return;
+    var base = window.stepModel;
+    window.stepModel = function (body) {
+      var out = base.apply(this, arguments);
+      if (!K.customer || !body) return out;
+      var F = window.F || {};
+      var search = body.querySelector('input[type=search]'); var tiles = body.querySelector('.cx-tiles');
+      if (!search || !tiles) return out;
+      var row = el('div', 'kq-actions'); row.style.margin = '4px 0 12px';
+      var b = QM.button('', function () {
+        if (!isAdmin()) { QM.toast('Only the branch admin can enter a device that is not in the list. Ask the admin.', 'danger'); return; }
+        manualDevice(K.customer, { brand: F.brandName || '', model: search.value.trim() });
+      }, 'secondary small');
+      b.setAttribute('data-qm', 'kiosk-model-manual');
+      function label() { var t = search.value.trim(); b.textContent = t ? '+ Not in the list \u2014 enter \u201c' + (F.brandName ? F.brandName + ' ' : '') + t + '\u201d by hand' : '+ Not in the list? Enter the device by hand'; }
+      label(); row.appendChild(b);
+      tiles.parentNode.insertBefore(row, tiles.nextSibling);
+      search.addEventListener('input', label);
+      return out;
+    };
+    window.stepModel._qmKiosk = true;
+  }
+  hookModelStep(0);
+
   /* ---------------------------------------------------------------- trade-in: 3. start the inspection */
   // The last step of the kiosk's device screens: the trade-in is created and the inspection opens.
   window.QMKioskStart = function (body, host) {
@@ -439,15 +536,15 @@
   }
 
   /* ---------------------------------------------------------------- trade-in: 5. done, print */
-  function manualDevice(c) {
-    K.customer = c;
+  function manualDevice(c, pre) {
+    K.customer = c; pre = pre || {};
     var m = screen('Device not in the list · ' + c.name, 'Write the device and its base price (its value in perfect condition). The inspection grades it as usual.',
       { label: 'Back to the list', go: function () { startFlow(c); } });
     var card = el('div', 'kq-card');
     var f = {};
     [['brand', 'Brand', 'e.g. Nothing'], ['model', 'Model', 'e.g. Phone (3)'], ['storage', 'Storage', 'e.g. 256GB'], ['color', 'Colour', 'Optional'],
      ['imei', 'IMEI or serial number', '15 digits (dial *#06#) or the serial'], ['basePrice', 'Base price (QAR)', 'Value in perfect condition']].forEach(function (x) {
-      var i = QM.input(x[0] === 'basePrice' ? 'number' : 'text', '', x[2]); i.setAttribute('data-qm', 'manual-' + x[0]); f[x[0]] = i;
+      var i = QM.input(x[0] === 'basePrice' ? 'number' : 'text', pre[x[0]] || '', x[2]); i.setAttribute('data-qm', 'manual-' + x[0]); f[x[0]] = i;
       card.appendChild(QM.field(x[1], i));
     });
     var idc = idConsent(card);
@@ -465,7 +562,7 @@
     });
     go.setAttribute('data-qm', 'manual-start'); a.appendChild(go); card.appendChild(a);
     m.appendChild(card);
-    f.brand.focus();
+    (pre.brand ? (pre.model ? f.storage : f.model) : f.brand).focus();
   }
 
   function renderDone(res) {

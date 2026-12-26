@@ -180,6 +180,27 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     void cust2;
   });
 
+  it('the replacement price is the product\'s: a fold film plans 40 QAR replacements, tempered glass has no plan (no warranty)', async () => {
+    const mk = async (name: string, price: number, rep: number | '') => String((await ok(t.call('stock.saveItem', sm, { section: 'PROTECTION', name, sellPrice: price, replacementPrice: rep,
+      opening: [{ branchId: 'BR-0001', quantity: 5 }] }))).stockItemId);
+    const fold = await mk('Fold film (Clear, Matte or Privacy)', 200, 40);
+    const tg = await mk('Tempered Glass Protector', 80, '');
+    const items = (await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid }))).items as { stockItemId: string; replacementPrice: number | null }[];
+    expect(items.find((i) => i.stockItemId === fold)?.replacementPrice).toBe(40);
+    expect(items.find((i) => i.stockItemId === tg)?.replacementPrice).toBeNull();
+    const sell = async (stockItemId: string, imei: string, ref: string) => {
+      const o = await ok(t.call('kiosk.createOrder', agent, { service: 'SCREEN_PROTECTION', customerId: cid, stockItemId, device: 'Galaxy Z Fold7', imei }, idemKey()));
+      return ok(t.call('kiosk.updateOrder', agent, { orderId: (o.order as { orderId: string }).orderId, status: 'COMPLETED', paymentReference: ref }, idemKey()));
+    };
+    const f = await sell(fold, '353456789012348', 'POS-8001');
+    expect(f.order).toMatchObject({ total: 200, itemReplacementPrice: 40, plan: { allowed: 3, price: 40 } });
+    expect((await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid, imei: '353456789012348' }))).plan).toMatchObject({ price: 40 });
+    const g = await sell(tg, '356938035643809', 'POS-8002');
+    expect(g.order).toMatchObject({ total: 80, itemReplacementPrice: null, plan: null });
+    expect((await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid, imei: '356938035643809' }))).plan).toBeNull();
+    expect((await t.call('kiosk.createOrder', agent, { service: 'SCREEN_PROTECTION', customerId: cid, stockItemId: tg, device: 'x y', imei: '353456789012348', replacement: true }, idemKey())).body.message).toMatch(/no replacement plan/);
+  });
+
   it('a repair is a manual job card: problem, diagnosis with labour and parts from the store, customer agrees, paid at the POS', async () => {
     expect((await t.call('kiosk.createOrder', agent, { service: 'REPAIR', customerId: cid, device: 'iPhone 13' }, idemKey())).body.message).toMatch(/problem/);
     const job = await ok(t.call('kiosk.createOrder', agent, { service: 'REPAIR', customerId: cid, device: 'iPhone 13', imei: '490154203237518', complaint: 'Screen cracked, touch not working' }, idemKey()));
@@ -202,6 +223,22 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     expect((await t.call('kiosk.order', other, { orderId: oid })).status).toBe(404);
     const moves = await ok(t.call('kiosk.stockMoves', agent, {}));
     expect((moves.moves as { reason: string }[]).map((m) => m.reason)).toContain('REPAIR');
+  });
+
+  it('history: the customer\'s mobile or the device\'s IMEI shows every trade-in, protection and repair, at every counter of the partner', async () => {
+    const byPhone = await ok(t.call('kiosk.history', agent, { query: '5500 0799' }));
+    const rows = byPhone.rows as { kind: string; ref: string; ownBranch: boolean; imei: string }[];
+    expect(byPhone.by).toBe('phone');
+    expect(rows.some((r) => r.kind === 'REPAIR')).toBe(true);
+    expect(rows.some((r) => r.kind === 'SCREEN_PROTECTION')).toBe(true);
+    const byImei = await ok(t.call('kiosk.history', agent, { query: '490154203237518' }));
+    const ir = byImei.rows as { kind: string; imei: string }[];
+    expect(ir.some((r) => r.kind === 'REPAIR') && ir.every((r) => r.imei === '490154203237518')).toBe(true);
+    const elsewhere = await ok(t.call('kiosk.history', other, { query: '+974 5500 0799' }));
+    expect((elsewhere.rows as { ownBranch: boolean }[]).every((r) => !r.ownBranch)).toBe(true);
+    expect((await t.call('kiosk.history', agent, { query: 'ab' })).body.message).toMatch(/mobile number/);
+    expect((await ok(t.call('kiosk.history', agent, { query: '33334444' }))).rows).toEqual([]);
+    expect((await t.call('kiosk.history', sm, { query: '55000799' })).status).toBe(403);
   });
 
   it('fast and slow sellers: units sold per product over a period, with filters and an Excel export', async () => {
