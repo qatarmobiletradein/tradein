@@ -169,9 +169,9 @@
 
     var pw = null;
     if (canPassword) {
-      pw = tag(QM.input('password', v.password || '', isNew ? 'At least 12 characters' : 'Leave empty to keep the current one'), 'user-password');
+      pw = tag(QM.input('password', v.password || '', isNew ? 'At least 8 characters' : 'Leave empty to keep the current one'), 'user-password');
       pw.setAttribute('autocomplete', 'new-password');
-      body.appendChild(QM.field(isNew ? 'Password' : 'New password', pw, 'At least 12 characters, with letters and a number.' + (isNew ? '' : ' Setting one signs them out everywhere.')));
+      body.appendChild(QM.field(isNew ? 'Password' : 'New password', pw, 'At least 8 characters, with letters and a number.' + (isNew ? '' : ' Setting one signs them out everywhere.')));
       var show = el('label', 'qu-show'); var cb = document.createElement('input'); cb.type = 'checkbox';
       cb.onchange = function () { pw.type = cb.checked ? 'text' : 'password'; };
       show.appendChild(cb); show.appendChild(document.createTextNode('Show password')); body.appendChild(show);
@@ -196,7 +196,7 @@
         if (canRole && (needsBranch[d.role] || VENDOR[d.role]) && !d.place && !legacy) return no('Choose the branch where they work.');
         if (!d.username && !d.email) return no('Give a username or a work email.');
         if (isNew && !d.password) return no('Type a password for them.');
-        if (d.password && (d.password.length < 12 || !/[A-Za-z]/.test(d.password) || !/\d/.test(d.password))) return no('The password needs at least 12 characters, with letters and a number.');
+        if (d.password && (d.password.length < 8 || !/[A-Za-z]/.test(d.password) || !/\d/.test(d.password))) return no('The password needs at least 8 characters, with letters and a number.');
         return d;
       }
     }).then(function (d) { if (d) save(u, res, d, { role: canRole, self: self }); });

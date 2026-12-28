@@ -14951,6 +14951,10 @@
                         "type": "string",
                         "maxLength": 30
                       },
+                      "brandId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
                       "lines": {
                         "type": "array",
                         "items": {
@@ -14967,6 +14971,10 @@
                             "name": {
                               "type": "string",
                               "maxLength": 120
+                            },
+                            "serials": {
+                              "type": "string",
+                              "maxLength": 20000
                             },
                             "sellPrice": {
                               "anyOf": [
@@ -15005,7 +15013,7 @@
                           "additionalProperties": false
                         },
                         "minItems": 1,
-                        "maxItems": 300
+                        "maxItems": 1000
                       }
                     },
                     "required": [
@@ -15179,6 +15187,170 @@
                       }
                     },
                     "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/stock.readReceipt": {
+      "post": {
+        "tags": [
+          "stock"
+        ],
+        "operationId": "stock_readReceipt",
+        "summary": "stock.readReceipt (read)",
+        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "STOCK_MANAGER",
+          "SUPER_ADMIN"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string",
+                        "maxLength": 3000000
+                      },
+                      "fileName": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "file"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/stock.receiptTemplate": {
+      "post": {
+        "tags": [
+          "stock"
+        ],
+        "operationId": "stock_receiptTemplate",
+        "summary": "stock.receiptTemplate (read)",
+        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "STOCK_MANAGER",
+          "SUPER_ADMIN"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": true
                   }
                 }
               }

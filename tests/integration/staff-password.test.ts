@@ -123,7 +123,7 @@ describe.skipIf(!HAS_DB)('staff sign-in with email and password', () => {
     const code = lastMail(email)!;
     const weak = await resetFinish(email, code, 'short1');
     expect(weak.status).toBe(422);
-    expect(weak.body.message).toMatch(/at least 12 characters/);
+    expect(weak.body.message).toMatch(/at least 8 characters/);
     expect((await resetFinish(email, code, 'usr-00003-Long-Password1')).body.message).toMatch(/email address/);
     const ok = await resetFinish(email, code, GOOD);
     expect(ok.status).toBe(200);
@@ -196,7 +196,8 @@ describe.skipIf(!HAS_DB)('staff sign-in with email and password', () => {
   it('the owner sets a staff password from User management: the person signs in with it; earlier sessions end; not for oneself or other roles', async () => {
     const email = 'usr-00004@staff.example.test';
     const pw = 'Owner-Set-2026q';
-    expect((await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: 'short1' })).body.message).toMatch(/12/);
+    expect((await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: 'short1' })).body.message).toMatch(/at least 8/);
+    expect((await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: 'Eight-88' })).status).toBe(200);
     const set = await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: pw });
     expect(set.status, JSON.stringify(set.body)).toBe(200);
     expect(String(set.body.message)).toContain(email);

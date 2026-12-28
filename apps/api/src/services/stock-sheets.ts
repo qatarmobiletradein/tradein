@@ -12,8 +12,8 @@ import { fail } from '../../../../packages/shared/src/errors.js';
 import { trim } from '../../../../packages/shared/src/text.js';
 import { businessDate } from '../../../../packages/shared/src/time.js';
 import type { Ctx } from '../context.js';
-import { bulkStockItems, stockItems } from './kiosk-services.js';
-import { toCsvText, toXlsx, type Column, type TableData } from './orders.js';
+import { bulkStockItems, serialsOf, stockItems } from './kiosk-services.js';
+import { safeText, toCsvText, toXlsx, type Column, type TableData } from './orders.js';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -84,20 +84,26 @@ function parseCsv(text: string): string[][] {
   return out;
 }
 
-/** stock.importItems: an Excel (.xlsx) or CSV sheet of products. */
-export async function importItems(ctx: Ctx, p: { file?: string; fileName?: string; section?: string; branchId?: string }) {
-  const buf = Buffer.from(trim(p.file), 'base64');
+/** The first sheet of an Excel (.xlsx) or CSV file as text cells. */
+async function gridOf(file: string | undefined): Promise<string[][]> {
+  const buf = Buffer.from(trim(file), 'base64');
   if (!buf.length) throw fail('Choose the Excel file.');
   if (buf.length > 2 * 1024 * 1024) throw fail('That file is larger than 2 MB.');
-  let grid: string[][];
   if (buf.subarray(0, 2).toString('latin1') === 'PK') {
     const wb = new ExcelJS.Workbook();
     try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { throw fail('That file could not be read. Save it as an Excel workbook (.xlsx).'); }
     const ws = wb.worksheets[0];
     if (!ws) throw fail('The workbook has no sheet.');
-    grid = [];
+    const grid: string[][] = [];
     ws.eachRow({ includeEmpty: false }, (r) => { const a: string[] = []; r.eachCell({ includeEmpty: true }, (c, n) => { a[n - 1] = cellText(c.value).trim(); }); grid.push(Array.from(a, (x) => x ?? '')); });
-  } else grid = parseCsv(buf.toString('utf8').replace(/^\uFEFF/, ''));
+    return grid;
+  }
+  return parseCsv(buf.toString('utf8').replace(/^\uFEFF/, ''));
+}
+
+/** stock.importItems: an Excel (.xlsx) or CSV sheet of products. */
+export async function importItems(ctx: Ctx, p: { file?: string; fileName?: string; section?: string; branchId?: string }) {
+  const grid = await gridOf(p.file);
   // The heading row is the first row that has a Name column (an exported file has a title block above it).
   const hi = grid.findIndex((r) => r.some((h) => headKey(h ?? '') === 'name'));
   if (hi < 0) throw fail('No "Name" heading found. Use the exported file or a sheet with the headings Barcode, Name, Selling price…');
@@ -118,6 +124,97 @@ export async function importItems(ctx: Ctx, p: { file?: string; fileName?: strin
   }
   if (!rows.length) throw fail('No product rows under the headings.');
   return bulkStockItems(ctx, { section: trim(p.section) || 'SPARE_PARTS', branchId: p.branchId, rows: rows as never });
+}
+
+/* ---------- goods receipt (GRPO) in Excel, owner request 2026-12-28 ---------- */
+
+const RECEIPT_HEAD: Record<string, string> = {
+  'part no': 'sku', 'part number': 'sku', part: 'sku', 'item code': 'sku', 'item no': 'sku', barcode: 'sku', sku: 'sku',
+  description: 'name', 'item description': 'name', name: 'name', 'item name': 'name',
+  'serial no': 'serials', 'serial number': 'serials', serial: 'serials', serials: 'serials', 's/n': 'serials', imei: 'serials',
+  qty: 'quantity', quantity: 'quantity', 'unit cost': 'unitCost', cost: 'unitCost', 'selling price': 'sellPrice', price: 'sellPrice',
+};
+const receiptKey = (h: string) => RECEIPT_HEAD[h.toLowerCase().replace(/\(.*?\)/g, '').replace(/[.*:]/g, '').replace(/\s+/g, ' ').trim()];
+const RECEIPT_MAX = 1000;
+
+/** stock.receiptTemplate: the sheet to fill in, an example, and the item master to copy part numbers from. */
+export async function receiptTemplate(ctx: Ctx) {
+  const items = (await stockItems(ctx, {})).items.filter((i) => i.active);
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Qatar Mobile Trade-In'; wb.created = new Date();
+  const heads = ['Part no.', 'Description', 'Serial no. (optional)', 'Qty', 'Unit cost (optional)', 'Selling price (new items)'];
+  const widths = [24, 44, 34, 8, 20, 26];
+  const sheet = (name: string, columns: string[], w: number[]) => {
+    const ws = wb.addWorksheet(name);
+    ws.addRow(columns).eachCell((c) => {
+      c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B2341' } };
+    });
+    w.forEach((x, i) => { ws.getColumn(i + 1).width = x; });
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+    return ws;
+  };
+  const fill = sheet('Goods receipt', heads, widths);
+  // Text cells: Excel must not drop leading zeros or turn a long barcode or serial into 1.23E+14.
+  for (const c of [1, 2, 3]) fill.getColumn(c).numFmt = '@';
+  const ex = sheet('Example', heads, widths);
+  const [a, b] = [items[0], items[1]];
+  ex.addRow([safeText(a?.sku || 'PART-001'), safeText(a?.name ?? 'iPhone 13 screen'), '', 10, 45, '']);
+  ex.addRow([safeText(b?.sku || 'PART-002'), safeText(b?.name ?? 'iPhone 13 battery'), 'SN10001 SN10002 SN10003', '', '', '']);
+  ex.addRow(['NEW-PART-01', 'A part that is not in the item list yet', '', 5, 30, 80]);
+  ex.addRow([]);
+  for (const t of ['Fill in the first sheet, "Goods receipt". This sheet is only an example and is not uploaded.',
+    'With serial numbers the quantity is counted from them: one row per piece, or several in one cell separated by spaces.',
+    'A part no. that is in the item list needs no description. A new one needs a description and a selling price.']) ex.addRow([t]).font = { italic: true };
+  const list = sheet('Item list', ['Part no.', 'Description', 'Brand', 'Section'], [24, 48, 18, 24]);
+  list.getColumn(1).numFmt = '@';
+  for (const i of items) list.addRow([safeText(i.sku), safeText(i.name), safeText(i.brand), safeText(i.sectionLabel)]);
+  return { ok: true, fileName: 'goods-receipt-sample.xlsx', rows: items.length, mimeType: XLSX_MIME, base64: Buffer.from(await wb.xlsx.writeBuffer()).toString('base64') };
+}
+
+/** stock.readReceipt: reads a filled-in sheet into receipt lines for the screen. Nothing is saved and no stock moves. */
+export async function readReceipt(ctx: Ctx, p: { file?: string; fileName?: string }) {
+  const items = (await stockItems(ctx, {})).items;
+  const bySku = new Map(items.filter((i) => i.sku).map((i) => [i.sku.toLowerCase(), i]));
+  const grid = await gridOf(p.file);
+  const hi = grid.findIndex((r) => { const k = r.map((h) => receiptKey(h ?? '')); return k.includes('sku') && (k.includes('quantity') || k.includes('serials')); });
+  if (hi < 0) throw fail('The headings "Part no." and "Qty" were not found in the first sheet. Download the Excel sample and fill it in.');
+  const keys = grid[hi]!.map((h) => receiptKey(h ?? ''));
+  const problems: string[] = [];
+  const out: { stockItemId: string; sku: string; name: string; serials: string[]; quantity: number; unitCost: string; sellPrice: string }[] = [];
+  const seen = new Set<string>();
+  let read = 0;
+  for (const [n, r] of grid.slice(hi + 1).entries()) {
+    const o: Record<string, string> = {};
+    keys.forEach((k, i) => { if (k && !o[k]) o[k] = (r[i] ?? '').trim(); });
+    if (!Object.values(o).some(Boolean)) continue;
+    read++;
+    const bad = (t: string) => { problems.push(`${o.sku || o.name || `line ${n + 1}`}: ${t}`); };
+    // safeText marks a text that Excel would read as a formula with an apostrophe: take it off again.
+    if (o.sku) o.sku = o.sku.replace(/^'(?=[=+\-@])/, '');
+    if (!o.sku) { bad('the part no. is missing'); continue; }
+    const it = bySku.get(o.sku.toLowerCase());
+    if (it && !it.active) { bad('this item is switched off in the item list'); continue; }
+    if (!it && (o.name ?? '').length < 2) { bad('not in the item list, so it needs a description'); continue; }
+    const serials = serialsOf(o.serials);
+    const quantity = serials.length || Number(o.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000) { bad(o.quantity ? `the quantity "${o.quantity}" is not a whole number above zero` : 'the quantity is missing'); continue; }
+    const amount = (v: string | undefined) => (v ?? '').replace(/,/g, '');
+    const unitCost = amount(o.unitCost); const sellPrice = amount(o.sellPrice);
+    if ([unitCost, sellPrice].some((v) => v && !(Number(v) >= 0))) { bad('the cost or the price is not an amount'); continue; }
+    const twice = serials.find((s) => { const k = `${o.sku!.toLowerCase()}|${s.toLowerCase()}`; if (seen.has(k)) return true; seen.add(k); return false; });
+    if (twice) { bad(`the serial number ${twice} is there twice`); continue; }
+    const same = out.find((x) => x.sku.toLowerCase() === o.sku!.toLowerCase() && x.unitCost === unitCost && (x.serials.length > 0) === (serials.length > 0));
+    if (same) { same.quantity += quantity; same.serials.push(...serials); if (sellPrice) same.sellPrice = sellPrice; continue; }
+    out.push({ stockItemId: it?.stockItemId ?? '', sku: it?.sku ?? o.sku, name: it?.name ?? o.name ?? '', serials, quantity, unitCost, sellPrice });
+  }
+  if (problems.length) {
+    throw fail(`Nothing was loaded. Correct the file and upload it again. ${problems.slice(0, 5).join('; ')}${problems.length > 5 ? `; and ${problems.length - 5} more` : ''}.`);
+  }
+  if (!out.length) throw fail('There are no parts under the headings of the first sheet.');
+  if (out.length > RECEIPT_MAX) throw fail(`${RECEIPT_MAX} different parts at most in one receipt.`);
+  const fresh = out.filter((x) => !x.stockItemId).length;
+  return { ok: true, rows: read, newItems: fresh, lines: out.map((x) => ({ ...x, serials: x.serials.join(' ') })),
+    message: `${read} row(s) read into ${out.length} line(s)${fresh ? `, ${fresh} not in the item list` : ''}. Check them, then press Goods Received.` };
 }
 
 export type Speed = 'FAST' | 'NORMAL' | 'SLOW' | 'NONE';
