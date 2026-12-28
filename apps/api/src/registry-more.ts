@@ -299,6 +299,7 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
     schema: loose({ tradeInId: id, adjustment: money.optional(), adjustmentReason: optText(500), payoutMethod: optText(30), customerAgreed: z.boolean().optional() }),
     run: (ctx, p) => kiosk.finishTradeIn(ctx, p),
   },
+  'kiosk.takeOnline': { roles: KIOSK, schema: loose({ tradeInId: id }), run: (ctx, p) => kiosk.takeOnline(ctx, p) },
   'kiosk.cancelTradeIn': { roles: KIOSK, schema: loose({ tradeInId: id, reason: optText(500) }), idem: ['tradeInId'], run: (ctx, p) => kiosk.cancelAtCounter(ctx, p) },
   // Phase 2 (owner request 2026-12-18): Repair and Screen protection on a configurable catalogue, and the kiosk's store.
   'kiosk.serviceItems': { roles: KIOSK, schema: loose({ service: optText(30), includeInactive: flag }), readOnly: true, run: (ctx, p) => ksvc.kioskServiceItems(ctx, p) },

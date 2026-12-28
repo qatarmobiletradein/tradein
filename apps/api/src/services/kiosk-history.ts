@@ -20,7 +20,7 @@ const TRADE_IN_OPEN = ['PENDING_TECHNICIAN', 'INSPECTION_IN_PROGRESS', 'INSPECTI
 export interface HistoryRow {
   kind: 'TRADE_IN' | 'REPAIR' | 'SCREEN_PROTECTION'; kindLabel: string; ref: string; date: string; at: number;
   branchId: string; branchName: string; ownBranch: boolean; customerName: string; customerPhone: string; device: string; imei: string;
-  status: string; statusLabel: string; amount: number | null; detail: string; resumable: boolean;
+  status: string; statusLabel: string; amount: number | null; detail: string; resumable: boolean; online?: boolean;
 }
 
 /** What was typed: a Qatar mobile number, or an IMEI / serial number. */
@@ -43,9 +43,9 @@ export async function kioskHistory(ctx: Ctx, p: { query?: string }) {
 
   const trades = (await ctx.db.query<{ id: string; branch_id: string; branch_name: string; customer_name: string; customer_phone: string; brand_snapshot: string | null;
     model_snapshot: string | null; storage_snapshot: string | null; imei: string | null; serial_number: string | null; status: string; grade_code: string | null;
-    estimated_value: string | null; final_customer_value: string | null; created_at: Date }>(
+    estimated_value: string | null; final_customer_value: string | null; created_at: Date; channel: string }>(
     `select t.id, t.branch_id, b.name as branch_name, t.customer_name, t.customer_phone, t.brand_snapshot, t.model_snapshot, t.storage_snapshot, t.imei,
-            t.serial_number, t.status, t.grade_code, t.estimated_value, t.final_customer_value, t.created_at
+            t.serial_number, t.status, t.grade_code, t.estimated_value, t.final_customer_value, t.created_at, t.channel
        from public.trade_ins t join public.branches b on b.id = t.branch_id
       where t.vendor_id = $1
         and (($2::text is not null and right(regexp_replace(coalesce(t.customer_phone, ''), '\\D', '', 'g'), 8) = $2)
@@ -69,13 +69,14 @@ export async function kioskHistory(ctx: Ctx, p: { query?: string }) {
     ...trades.map((t): HistoryRow => {
       const value = toCentsOrNull(t.final_customer_value ?? t.estimated_value);
       return {
-        kind: 'TRADE_IN', kindLabel: 'Trade-in', ref: t.id, date: fmtDateTime(t.created_at), at: t.created_at.getTime(),
+        kind: 'TRADE_IN', kindLabel: t.channel === 'ONLINE' ? 'Trade-in · online' : 'Trade-in', ref: t.id, date: fmtDateTime(t.created_at), at: t.created_at.getTime(),
         branchId: t.branch_id, branchName: t.branch_name, ownBranch: t.branch_id === own,
         customerName: t.customer_name ?? '', customerPhone: formatPhone(t.customer_phone), imei: t.imei ?? t.serial_number ?? '',
         device: [t.brand_snapshot, t.model_snapshot, t.storage_snapshot].filter(Boolean).join(' '),
         status: t.status, statusLabel: CUSTOMER_STATUS_TEXT[t.status as TradeInStatus]?.label ?? statusLabel(t.status), amount: value === null ? null : centsToNumber(value),
-        detail: [t.grade_code ? `Grade ${t.grade_code}` : '', t.final_customer_value === null && value !== null ? 'estimate' : ''].filter(Boolean).join(' · '),
-        resumable: t.branch_id === own && TRADE_IN_OPEN.includes(t.status),
+        detail: [t.channel === 'ONLINE' ? 'Ordered online' : '', t.grade_code ? `Grade ${t.grade_code}` : '', t.final_customer_value === null && value !== null ? 'estimate' : ''].filter(Boolean).join(' · '),
+        resumable: t.branch_id === own && (t.channel === 'ONLINE' ? ['PENDING_TECHNICIAN', 'INSPECTION_IN_PROGRESS'] : TRADE_IN_OPEN).includes(t.status),
+        online: t.channel === 'ONLINE',
       };
     }),
     ...orders.map((o): HistoryRow => {

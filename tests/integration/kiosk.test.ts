@@ -188,6 +188,29 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
     expect((ev.document as { evaluation: { technician: string; photos: number } }).evaluation).toMatchObject({ technician: 'Agent Mall', photos: 2 });
   });
 
+  it('an online trade-in for this branch: the counter finds it by the customer\'s mobile, takes it over, inspects and completes it', async () => {
+    const online = await submit(t, a.customer, { branchId: 'BR-0001' });
+    const phone = String((await t.deps.pool.query('select c.phone from public.customers c join public.trade_ins t on t.customer_id = c.id where t.id = $1', [online.tradeInId])).rows[0].phone);
+    const found = await ok(t.call('kiosk.findCustomer', agent, { phone }));
+    expect((found.onlineTradeIns as { tradeInId: string }[]).map((x) => x.tradeInId)).toContain(online.tradeInId);
+    const home = await ok(t.call('kiosk.tradeIns', agent, {}));
+    expect((home.online as { tradeInId: string }[]).some((x) => x.tradeInId === online.tradeInId)).toBe(true);
+    const hist = await ok(t.call('kiosk.history', agent, { query: phone }));
+    expect((hist.rows as { ref: string; online?: boolean; resumable: boolean }[]).find((r) => r.ref === online.tradeInId)).toMatchObject({ online: true, resumable: true });
+    // The same device typed at the counter points to the online order.
+    expect((await t.call('kiosk.submitTradeIn', agent, { customerId: cid, variantId: 'VAR-000001', imei: online.imei, ...ID }, idemKey())).body).toMatchObject({ canTakeOnline: true, openTradeInId: online.tradeInId });
+    const took = await ok(t.call('kiosk.takeOnline', agent, { tradeInId: online.tradeInId }));
+    expect(took.tradeInId).toBe(online.tradeInId);
+    expect((await t.deps.pool.query('select channel from public.trade_ins where id = $1', [online.tradeInId])).rows[0].channel).toBe('KIOSK');
+    await inspectAtCounter(t, agent, online.tradeInId, online.imei);
+    await ok(t.call('kiosk.inspectionDone', agent, { tradeInId: online.tradeInId }, idemKey()));
+    const res = await ok(t.call('kiosk.finishTradeIn', agent, { tradeInId: online.tradeInId, customerAgreed: true }, idemKey()));
+    expect(res.tradeInId).toBe(online.tradeInId);
+    // Another branch's online order is not the counter's.
+    const elsewhere = await submit(t, a.customer, { branchId: 'BR-0002' });
+    expect((await t.call('kiosk.takeOnline', agent, { tradeInId: elsewhere.tradeInId })).status).toBe(404);
+  });
+
   it('a device that is not in the list: the kiosk admin writes it and its base price; graded and valued as usual', async () => {
     const manual = { brand: 'Nothing', model: 'Phone (3)', storage: '256GB', color: 'White', basePrice: 1500 };
     expect((await t.call('kiosk.submitTradeIn', agent, { customerId: cid, imei: makeImei(), manual, ...ID }, idemKey())).body.message).toMatch(/Only the branch admin/);
