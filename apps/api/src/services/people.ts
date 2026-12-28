@@ -10,8 +10,8 @@
  * trigger as well as here.
  */
 import {
-  ACTIONS, ASSIGNABLE_ROLES, BILLABLE_STATUSES, CURRENCY, DEFAULT_COMMISSION_RATE, EDITABLE_SETTINGS, PLATFORM_ROLES, ROLE_GRANTS,
-  KIOSK_ROLES, ROLE_LABELS, VENDOR_ROLES, type Role,
+  ACTIONS, ASSIGNABLE_ROLES, BILLABLE_STATUSES, COUNTER_STAFF_MANAGERS, CURRENCY, DEFAULT_COMMISSION_RATE, EDITABLE_SETTINGS, PLATFORM_ROLES, ROLE_GRANTS,
+  KIOSK_ROLES, ROLE_LABELS, USER_MANAGERS, VENDOR_ROLES, type Role,
 } from '../../../../packages/domain/src/constants.js';
 import {
   deny, isBranchScoped, requireBranchAdmin, requireCanAdministerTarget, requireCanGrantRole, requireCanManageStaff,
@@ -81,9 +81,9 @@ async function staffView(L: Lookups, u: UserRow) {
 export async function listStaff(ctx: Ctx, f: { status?: string; role?: string; vendorId?: string; search?: string }) {
   requireCanManageStaff(ctx);
   const rows = (await ctx.db.query<UserRow>('select * from public.app_users')).rows.filter((u) => {
-    if (KIOSK_ROLES.includes(ctx.p.role)) {
-      // A kiosk admin sees the kiosk staff of their own branch only.
-      if (!u.role || !KIOSK_ROLES.includes(u.role) || (u.vendor_id ?? '') !== ctx.p.vendorId || (u.branch_id ?? '') !== ctx.p.branchId) return false;
+    if (COUNTER_STAFF_MANAGERS.includes(ctx.p.role)) {
+      // Store and stock managers: the counter staff of every branch only.
+      if (!u.role || !(ROLE_GRANTS[ctx.p.role] ?? []).includes(u.role as never)) return false;
     } else if (!ctx.p.isPlatform) {
       if ((u.vendor_id ?? '') !== ctx.p.vendorId) return false;
       if (u.role && (PLATFORM_ROLES.includes(u.role) || KIOSK_ROLES.includes(u.role))) return false;
@@ -94,7 +94,8 @@ export async function listStaff(ctx: Ctx, f: { status?: string; role?: string; v
     if (f.vendorId && (u.vendor_id ?? '') !== f.vendorId) return false;
     if (f.search) {
       const q = f.search.toLowerCase(); const key = phoneKey(f.search);
-      if (!u.full_name.toLowerCase().includes(q) && !(key && phoneKey(u.phone).includes(key)) && !(u.email ?? '').toLowerCase().includes(q)) return false;
+      if (!u.full_name.toLowerCase().includes(q) && !(key && phoneKey(u.phone).includes(key)) && !(u.email ?? '').toLowerCase().includes(q)
+        && !(u.username ?? '').includes(q)) return false;
     }
     return true;
   }).sort((a, b) => {
@@ -104,9 +105,16 @@ export async function listStaff(ctx: Ctx, f: { status?: string; role?: string; v
   const L = new Lookups(ctx.db);
   const staff = [];
   for (const u of rows) staff.push(await staffView(L, u));
+  // The branches a new person can be placed at, for the User management form.
+  const branches = USER_MANAGERS.includes(ctx.p.role) ? (await ctx.db.query<{ id: string; name: string; vendor_id: string; vendor_name: string }>(
+    `select b.id, b.name, b.vendor_id, v.name as vendor_name from public.branches b join public.vendors v on v.id = b.vendor_id
+      where b.active and v.status = 'ACTIVE' order by v.name, b.display_order, b.name`)).rows : [];
+  const vendors = !USER_MANAGERS.includes(ctx.p.role) ? [] : (await ctx.db.query<{ id: string; name: string }>(
+    `select id, name from public.vendors where status = 'ACTIVE' order by name`)).rows;
   return {
-    ok: true, total: rows.length, pending: rows.filter((u) => u.status === 'PENDING_APPROVAL').length, staff,
-    grantableRoles: (ROLE_GRANTS[ctx.p.role] ?? []).map((r) => ({ role: r, label: ROLE_LABELS[r] ?? r, isVendorRole: VENDOR_ROLES.includes(r) || KIOSK_ROLES.includes(r), needsBranch: KIOSK_ROLES.includes(r) })),
+    ok: true, vendors: vendors.map((v) => ({ vendorId: v.id, name: v.name })), total: rows.length, pending: rows.filter((u) => u.status === 'PENDING_APPROVAL').length, staff,
+    branches: branches.map((b) => ({ branchId: b.id, name: b.name, vendorId: b.vendor_id, vendorName: b.vendor_name })),
+    grantableRoles: (ROLE_GRANTS[ctx.p.role] ?? []).map((r) => ({ role: r, label: ROLE_LABELS[r] ?? r, isVendorRole: VENDOR_ROLES.includes(r) || KIOSK_ROLES.includes(r), needsBranch: KIOSK_ROLES.includes(r) || r === 'TECHNICIAN' })),
     canAssignAllBranches: ctx.p.isPlatform || !ctx.p.branchId,
   };
 }

@@ -12,7 +12,7 @@
  */
 import type { Queryable } from '../../database/src/db.js';
 import {
-  ADMIN_ONLY, COLLECTION_OPEN_STATUSES, KIOSK_ROLES, PLATFORM_ROLES, ROLE_GRANTS, STAFF_MANAGER_ROLES, VENDOR_ROLES, type Role,
+  ADMIN_ONLY, COLLECTION_OPEN_STATUSES, COUNTER_STAFF_MANAGERS, KIOSK_ROLES, PLATFORM_ROLES, ROLE_GRANTS, STAFF_MANAGER_ROLES, VENDOR_ROLES, type Role,
 } from '../../domain/src/constants.js';
 import { AppError, PERMISSION_MESSAGE, forbidden, notFound } from '../../shared/src/errors.js';
 import type { Principal } from './principal.js';
@@ -209,7 +209,7 @@ export async function loadBatchScoped<T extends { id: string; vendor_id: string;
 export async function settlementVisibleTo(ctx: AuthzCtx, s: { id: string; vendor_id: string }): Promise<boolean> {
   const p = ctx.p;
   if (isPlatformAdmin(p)) return true;
-  if (p.isPlatform) return false;
+  if (p.isPlatform || p.role === 'TECHNICIAN' || p.role === 'STORE_MANAGER') return false;
   if (p.principalType !== 'STAFF') return false;
   if (!p.vendorId || s.vendor_id !== p.vendorId) return false;
   if (!p.branchId) return true;
@@ -265,16 +265,11 @@ export function requireCanAdministerTarget(ctx: AuthzCtx, target: TargetUser | n
     throw forbidden('Only a platform owner can change a platform owner\'s account.');
   }
   if (isPlatformAdmin(ctx.p)) return target;
-  // A kiosk admin: only the kiosk staff of their own branch, and only roles they may grant (2026-12-17).
-  if ((KIOSK_ROLES as readonly string[]).includes(ctx.p.role)) {
-    const own = (target.vendor_id ?? '') === ctx.p.vendorId && (target.branch_id ?? '') === ctx.p.branchId;
-    if (!(KIOSK_ROLES as readonly string[]).includes(tRole) || !own) {
-      deny(ctx, 'staff.target.kiosk', target.id);
+  // Store and stock managers: the counter staff of every branch, and nobody else (owner decision 2026-12-28).
+  if (COUNTER_STAFF_MANAGERS.includes(ctx.p.role)) {
+    if (!canGrantRole(ctx.p, tRole)) {
+      deny(ctx, 'staff.target.counter', target.id);
       throw notFound('That person does not exist.');
-    }
-    if (target.id !== ctx.p.principalId && !canGrantRole(ctx.p, tRole)) {
-      deny(ctx, 'staff.target.rank', target.id);
-      throw forbidden('You cannot change the account of somebody at or above your own level.');
     }
     return target;
   }
@@ -306,27 +301,21 @@ export async function resolveAssignableScope(
   ctx: AuthzCtx, role: string, requestedVendorId: string | null | undefined, requestedBranchId: string | null | undefined,
   opts: { defaultToOwnBranch?: boolean } = {},
 ): Promise<{ vendorId: string; branchId: string }> {
-  if ((KIOSK_ROLES as readonly string[]).includes(role)) {
-    // Kiosk staff: placed by a platform admin at the partner and the branch that host the kiosk (2026-12-17);
-    // a kiosk admin places them at their own kiosk only.
-    if ((KIOSK_ROLES as readonly string[]).includes(ctx.p.role)) {
-      const wantV = (requestedVendorId ?? '').trim(); const wantB = (requestedBranchId ?? '').trim();
-      if ((wantV && wantV !== ctx.p.vendorId) || (wantB && wantB !== ctx.p.branchId)) {
-        deny(ctx, 'staff.scope.kioskBranch', wantB || wantV);
-        throw forbidden('You can only add staff to your own kiosk.');
-      }
-      return { vendorId: ctx.p.vendorId, branchId: ctx.p.branchId };
-    }
-    if (!isPlatformAdmin(ctx.p)) {
+  if ((KIOSK_ROLES as readonly string[]).includes(role) || role === 'TECHNICIAN') {
+    // Placed at a branch when the account is created (owner decision 2026-12-28), by whoever may grant the role.
+    if (!isPlatformAdmin(ctx.p) && !COUNTER_STAFF_MANAGERS.includes(ctx.p.role)) {
       deny(ctx, 'staff.scope.kioskRole', role);
       throw forbidden('You cannot assign that role.');
     }
-    const kv = (requestedVendorId ?? '').trim();
     const kb = (requestedBranchId ?? '').trim();
-    if (!kv || !kb) throw new AppError('BUSINESS_RULE', 'Choose the store and the branch where this kiosk agent works.');
+    if (!kb) throw new AppError('BUSINESS_RULE', 'Choose the branch where this person works.');
+    // The branch decides the partner; a partner sent with it must be the same one.
+    const kv = (requestedVendorId ?? '').trim()
+      || (await ctx.db.query<{ vendor_id: string }>('select vendor_id from public.branches where id = $1', [kb])).rows[0]?.vendor_id || '';
+    const branch = await assertBranchBelongsTo(ctx.db, kb, kv);
     const v = await ctx.db.query<{ status: string }>('select status from public.vendors where id = $1', [kv]);
-    if (!v.rows[0] || v.rows[0].status !== 'ACTIVE') throw new AppError('BUSINESS_RULE', 'That vendor is not active.');
-    return { vendorId: kv, branchId: (await assertBranchBelongsTo(ctx.db, kb, kv)).id };
+    if (v.rows[0]?.status !== 'ACTIVE') throw new AppError('BUSINESS_RULE', 'That vendor is not active.');
+    return { vendorId: kv, branchId: branch.id };
   }
   if (!(VENDOR_ROLES as readonly string[]).includes(role)) {
     if (!isPlatformAdmin(ctx.p)) {

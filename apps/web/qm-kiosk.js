@@ -10,7 +10,7 @@
  * IMEI; no customer questions). The customer hands the device over and waits. The staff member is the technician AND
  * the receiver: the technician's own inspection screen (questions, battery, photographs — required), then the
  * customer's approval at the counter (kiosk.finishTradeIn: no owner approval, device received, receipt issued) and
- * the technical report and the receipt print. The kiosk admin may change the value, with a reason, and manages the
+ * the technical report and the receipt print. The store manager may change the value, with a reason, and manages the
  * kiosk's own staff.
  *
  * A shared tablet: the session ends after 15 minutes without a touch or a key.
@@ -30,7 +30,7 @@
     '.kq-top{display:flex;align-items:center;gap:14px;padding:12px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:5}',
     '.kq-top .qm-logo{width:40px;height:40px}.kq-top .qm-wordmark{width:112px;height:32px}',
     '.kq-place{display:flex;flex-direction:column;line-height:1.25;margin-left:6px}.kq-place b{font-size:15px;color:var(--navy)}.kq-place span{font-size:13px;color:var(--ink-soft)}',
-    '.kq-top .kq-sp{flex:1}.kq-agent{font-size:14px;color:var(--ink-soft)}.kq-top .btn{white-space:nowrap;flex:none}',
+    '.kq-top .kq-sp{flex:1}.kq-agent{display:flex;flex-direction:column;line-height:1.25;text-align:end;min-width:0}.kq-agent b{font-size:14px;color:var(--ink)}.kq-agent span{font-size:13px;color:var(--ink-soft)}.kq-agent b,.kq-agent span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kq-top .btn{white-space:nowrap;flex:none}',
     '.kq-main{max-width:980px;margin:0 auto;padding:24px 20px 48px}',
     '.kq-h1{font-size:24px;font-weight:700;color:var(--navy);margin:4px 0 4px}.kq-sub{color:var(--ink-soft);margin:0 0 20px}',
     '.kq-homehead{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:8px}.kq-homehead .kq-hist-top{flex:0 1 440px;margin:4px 0 16px}.kq-hist-top input{font-size:14px;padding:10px 12px}',
@@ -64,7 +64,7 @@
     '.kq-signin h1{font-size:22px;color:var(--navy);margin:0 0 4px}.kq-signin .kq-sub{margin-bottom:16px}',
     '.kq .qs-flow{background:transparent}',
     '.kq-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}',
-    '@media (max-width:640px){.kq-row .btn,.kq-actions .btn{flex:1 1 auto}.kq-top{padding:10px 14px;gap:10px}.kq-top .qm-wordmark,.kq-agent{display:none}.kq-place b{font-size:14px}.kq-main{padding:18px 14px 40px}.kq-kv{grid-template-columns:110px 1fr}}'
+    '@media (max-width:640px){.kq-row .btn,.kq-actions .btn{flex:1 1 auto}.kq-top{padding:10px 14px;gap:10px}.kq-top .qm-wordmark,.kq-place{display:none}.kq-main{padding:18px 14px 40px}.kq-kv{grid-template-columns:110px 1fr}}'
   ].join('\n');
   var style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
 
@@ -96,7 +96,8 @@
   var K = { ctx: null, customer: null, main: null, active: false };
 
   function isKiosk() { return K.active && QM.state && QM.state.me && QM.state.me.portal === 'kiosk'; }
-  function isAdmin() { return isKiosk() && QM.state.me.role === 'KIOSK_ADMIN'; }
+  // Manager-only work at a counter (value change, unlisted device, prices): the store manager.
+  function isAdmin() { return isKiosk() && QM.state.me.role === 'STORE_MANAGER'; }
 
   QM.portal('kiosk', function (me) {
     K.active = true;
@@ -112,21 +113,34 @@
     var place = el('div', 'kq-place'); var pb = el('b', null, 'Qatar Mobile'); var ps = el('span', null, '');
     place.appendChild(pb); place.appendChild(ps); top.appendChild(place);
     top.appendChild(el('div', 'kq-sp'));
-    top.appendChild(el('span', 'kq-agent', me.name || ''));
+    K.who = el('div', 'kq-agent'); K.who.setAttribute('data-qm', 'who'); top.appendChild(K.who); K.placeName = pb;
+    drawWho(me.name, me.branch && me.branch.name);
     var out = QM.button('Sign out', function () { QM.signOut(); }, 'secondary small');
     out.setAttribute('data-qm', 'kiosk-signout'); top.appendChild(out);
     app.appendChild(top);
     K.main = el('main', 'kq-main'); app.appendChild(K.main);
     root.appendChild(app);
-    QM.call('kiosk.context', {}).then(function (c) {
+    ps.textContent = 'Qatar Mobile counter';
+    startIdleTimer();
+    var ready = loadPlace();
+    if (isAdmin() && !me.branch) ready.then(renderBranches); else renderHome();
+  });
+
+  // The branch near the person's name, at the top (owner request 2026-12-28).
+  function drawWho(name, branch) {
+    if (!K.who) return;
+    QM.clear(K.who);
+    K.who.appendChild(el('b', null, name || ''));
+    var b = el('span', null, branch || (isAdmin() ? 'Choose a branch' : '')); b.setAttribute('data-qm', 'who-branch'); K.who.appendChild(b);
+  }
+  function loadPlace() {
+    return QM.call('kiosk.context', {}).then(function (c) {
       if (!c || !c.ok) return;
       K.ctx = c;
-      pb.textContent = [c.vendorName, c.branchName].filter(Boolean).join(' – ') || 'Qatar Mobile';
-      ps.textContent = 'Qatar Mobile counter';
+      K.placeName.textContent = [c.vendorName, c.branchName].filter(Boolean).join(' – ') || 'Qatar Mobile';
+      drawWho(c.agent, c.branchName);
     });
-    startIdleTimer();
-    renderHome();
-  });
+  }
 
   function screen(title, sub, back) {
     QM.clear(K.main);
@@ -207,6 +221,11 @@
 
   function renderHome() {
     K.customer = null;
+    // A store manager may have changed branch on another screen: show the branch the server will use.
+    if (isAdmin() && K.ctx) {
+      if (!K.ctx.branchId) { renderBranches(); return; }
+      loadPlace();
+    }
     var m = screen('Good to see you' + (QM.state.me && QM.state.me.name ? ', ' + String(QM.state.me.name).split(' ')[0] : ''), 'Choose a service for the customer at the counter.');
     // The history search sits at the top right, beside the greeting (Shabeer's request 2026-12-22).
     var hh = el('div', 'kq-homehead'); var hl = el('div');
@@ -226,8 +245,10 @@
     m.appendChild(tiles);
     if (isAdmin()) {
       var adm = el('div', 'kq-actions'); adm.style.margin = '0 0 24px';
-      var sb = QM.button('Staff', renderStaff, 'secondary'); sb.setAttribute('data-qm', 'kiosk-staff');
+      var sb = QM.button('Users', renderUsers, 'secondary'); sb.setAttribute('data-qm', 'kiosk-users');
       adm.appendChild(sb);
+      var cb = QM.button('Change branch', function () { loadPlace().then(renderBranches); }, 'secondary'); cb.setAttribute('data-qm', 'kiosk-change-branch');
+      adm.appendChild(cb);
       var sp = QM.button('Services & prices', function () { S && S.catalogue(); }, 'secondary'); sp.setAttribute('data-qm', 'kiosk-catalogue');
       adm.appendChild(sp);
       m.appendChild(adm);
@@ -416,7 +437,7 @@
   function startFlow(c) {
     K.customer = c;
     var m = screen('Trade-in · ' + c.name, c.phone + ' · enter the device the customer hands over.', { label: 'Change customer', go: function () { renderCustomerStep(); } });
-    // A device that is not in the list (owner decisions 2026-12-17/18): the kiosk admin writes it and its base price.
+    // A device that is not in the list (owner decisions 2026-12-17/18): the store manager writes it and its base price.
     if (isAdmin()) {
       var mb = el('div', 'kq-actions'); mb.style.margin = '0 0 8px';
       var manual = QM.button('Device not in the list? Enter it by hand', function () { manualDevice(c); }, 'secondary small');
@@ -440,7 +461,7 @@
   }
 
   // The model list of the trade-in: its search also offers the device by hand when it is not in the list
-  // (Shabeer's request 2026-12-22). Only the branch admin writes a device and its price; the agent is told to ask.
+  // (Shabeer's request 2026-12-22). Only the store manager writes a device and its price; the agent is told to ask.
   function hookModelStep(tries) {
     if (typeof window.stepModel !== 'function') { if ((tries || 0) < 60) setTimeout(function () { hookModelStep((tries || 0) + 1); }, 100); return; }
     if (window.stepModel._qmKiosk) return;
@@ -453,7 +474,7 @@
       if (!search || !tiles) return out;
       var row = el('div', 'kq-actions'); row.style.margin = '4px 0 12px';
       var b = QM.button('', function () {
-        if (!isAdmin()) { QM.toast('Only the branch admin can enter a device that is not in the list. Ask the admin.', 'danger'); return; }
+        if (!isAdmin()) { QM.toast('Only a store manager can enter a device that is not in the list. Ask a manager.', 'danger'); return; }
         manualDevice(K.customer, { brand: F.brandName || '', model: search.value.trim() });
       }, 'secondary small');
       b.setAttribute('data-qm', 'kiosk-model-manual');
@@ -540,7 +561,7 @@
       adj = QM.input('number', '', 'e.g. -50 or 25'); adj.setAttribute('data-qm', 'kiosk-adjust');
       why = QM.input('text', '', 'Reason'); why.setAttribute('data-qm', 'kiosk-adjust-reason');
       var g = el('div', 'kq-result');
-      g.appendChild(QM.field('Change the value (optional)', adj, 'Branch admin only. Added to or taken from the value above.'));
+      g.appendChild(QM.field('Change the value (optional)', adj, 'Store manager only. Added to or taken from the value above.'));
       g.appendChild(QM.field('Reason for the change', why));
       card.appendChild(g);
     }
@@ -641,67 +662,31 @@
     });
   }
 
-  /* ---------------------------------------------------------------- the kiosk admin's staff */
-  function renderStaff() {
-    var m = screen('Staff', 'Staff of this branch. They sign in at /kiosk with their username and password.', { label: 'Home', go: renderHome });
-    var bar = el('div', 'kq-actions'); bar.style.marginTop = '0';
-    var add = QM.button('Add staff member', addAgent); add.setAttribute('data-qm', 'kiosk-staff-add');
-    bar.appendChild(add); m.appendChild(bar);
-    var card = el('div', 'kq-card'); var list = el('div'); card.appendChild(list); m.appendChild(card);
-    QM.call('kiosk.staff', {}).then(function (res) {
-      QM.clear(list);
-      if (!QM.report(res)) return;
-      var meId = QM.state.me.userId || QM.state.me.principalId || '';
-      var sc = el('div', 'kq-scroll'); list.appendChild(sc);
-      sc.appendChild(QM.table([
-        { key: 'name', label: 'Name' },
-        { key: 'roleLabel', label: 'Role' },
-        { key: 'username', label: 'Sign-in', render: function (u) { return u.username || u.email || ''; } },
-        { key: 'status', label: 'Status', render: function (u) { return u.status === 'ACTIVE' ? 'Active' : 'Deactivated'; } },
-        { key: 'x', label: '', render: function (u) {
-          var d = el('div', 'kq-actions'); d.style.margin = '0';
-          if (u.role !== 'KIOSK_AGENT' || u.userId === meId) return d;
-          var pw = QM.button('Set password', function () { setPassword(u); }, 'secondary small'); pw.setAttribute('data-qm', 'kiosk-staff-password');
-          d.appendChild(pw);
-          var on = u.status === 'ACTIVE';
-          d.appendChild(QM.button(on ? 'Deactivate' : 'Reactivate', function () {
-            QM.call('kiosk.saveStaff', { userId: u.userId, status: on ? 'DISABLED' : 'ACTIVE', idempotencyKey: key() }).then(function (r) { if (QM.report(r)) renderStaff(); });
-          }, 'secondary small'));
-          return d;
-        } }
-      ], res.staff || []));
-    });
+  /* ---------------------------------------------------------------- a store manager: users, and which branch */
+  // Staff are created in one place (qm-staff-users.js), for any branch (owner decision 2026-12-28).
+  function renderUsers() {
+    var m = screen('Users', 'Counter staff of every branch. Each person signs in and works at the branch you choose here.', { label: 'Home', go: renderHome });
+    var c = el('div'); c.id = 'content'; m.appendChild(c);
+    QM.go('a-users');
   }
 
-  function addAgent() {
-    var body = el('div');
-    var name = QM.input('text', '', 'Full name'); name.setAttribute('data-qm', 'kiosk-staff-name');
-    var phone = QM.input('tel', '', '3312 3456'); phone.setAttribute('data-qm', 'kiosk-staff-phone');
-    var user = QM.input('text', '', 'e.g. rauf'); user.setAttribute('data-qm', 'kiosk-staff-username'); user.setAttribute('autocapitalize', 'none');
-    body.appendChild(QM.field('Full name', name)); body.appendChild(QM.field('Mobile number', phone));
-    body.appendChild(QM.field('Username', user, 'They sign in with it. 3 to 32 characters: lower-case letters, digits, dot, dash or underscore.'));
-    QM.modal({ title: 'Add staff member', body: body, confirmLabel: 'Add', collect: function () {
-      if (name.value.trim().length < 3 || !user.value.trim()) { QM.toast('Enter the name and a username.', 'danger'); return false; }
-      return { mode: 'CREATE', role: 'KIOSK_AGENT', fullName: name.value.trim(), phone: phone.value.trim(), username: user.value.trim().toLowerCase() };
-    } }).then(function (x) {
-      if (!x) return;
-      x.idempotencyKey = key();
-      QM.call('kiosk.saveStaff', x).then(function (r) { if (QM.report(r)) renderStaff(); });
+  function renderBranches() {
+    var has = !!(K.ctx && K.ctx.branchId);
+    var m = screen('Which branch are you working at?', 'Everything you do is recorded at this branch. You can change it at any time.', has ? { label: 'Home', go: renderHome } : null);
+    var list = el('div', 'kq-hlist'); list.setAttribute('data-qm', 'branch-list'); m.appendChild(list);
+    ((K.ctx && K.ctx.branches) || []).forEach(function (b) {
+      var on = has && b.branchId === K.ctx.branchId;
+      var x = QM.button(b.vendorName + ' – ' + b.name + (on ? ' (current)' : ''), function () {
+        QM.call('kiosk.chooseBranch', { branchId: b.branchId }).then(function (r) {
+          if (!r || !r.ok) { QM.report(r); return; }
+          loadPlace().then(renderHome);
+        });
+      }, 'secondary');
+      list.appendChild(x);
     });
-  }
-
-  function setPassword(u) {
-    var body = el('div');
-    body.appendChild(el('p', null, 'New password for ' + u.name + ' (' + (u.username || u.email) + '). Tell them this password; every earlier sign-in of theirs ends.'));
-    var pw = QM.input('password', '', 'At least 12 characters, letters and a number'); pw.setAttribute('data-qm', 'kiosk-staff-newpw');
-    body.appendChild(QM.field('New password', pw));
-    QM.modal({ title: 'Set password', body: body, confirmLabel: 'Set password', collect: function () {
-      if (pw.value.length < 12) { QM.toast('At least 12 characters, with letters and a number.', 'danger'); return false; }
-      return { password: pw.value };
-    } }).then(function (x) {
-      if (!x) return;
-      QM.call('kiosk.setStaffPassword', { userId: u.userId, password: x.password }).then(function (r) { QM.report(r); });
-    });
+    if (!has) {
+      var a = el('div', 'kq-actions'); var ub = QM.button('Users', renderUsers); ub.setAttribute('data-qm', 'kiosk-users'); a.appendChild(ub); m.appendChild(a);
+    }
   }
 
   // For the other services (qm-kiosk-services.js): the same screens, customer step and helpers.

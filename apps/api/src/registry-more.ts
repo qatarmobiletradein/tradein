@@ -5,7 +5,7 @@
  * Same names, same role lists, same idempotency targets as 06_RBAC.gs.
  */
 import { z } from 'zod';
-import { ADMIN_ONLY, ANY_STAFF, STOCK_MANAGERS, FINANCE_PAYERS, FINANCE_READERS, OWNER_APPROVERS, ROLES, VENDOR_ANY, VENDOR_FINANCE, VENDOR_MGMT } from '../../../packages/domain/src/constants.js';
+import { ADMIN_ONLY, ANY_STAFF, COUNTER_ROLES, USER_MANAGERS, STOCK_MANAGERS, FINANCE_PAYERS, FINANCE_READERS, OWNER_APPROVERS, ROLES, VENDOR_ANY, VENDOR_FINANCE, VENDOR_MGMT } from '../../../packages/domain/src/constants.js';
 import { empty, flag, id, limit, money, optId, optText, text, ymd } from '../../../packages/validation/src/index.js';
 import type { ActionDef } from './runner.js';
 import * as catalog from './services/catalog.js';
@@ -58,8 +58,8 @@ const orderFilters = {
 };
 const ORDER_READERS = [...VENDOR_ANY, R.ACCOUNTANT] as const;
 const REPORT_READERS = [R.SUPER_ADMIN, R.QM_ADMIN, R.ACCOUNTANT, R.VENDOR_ADMIN, R.VENDOR_MANAGER] as const;
-const KIOSK = [R.KIOSK_AGENT, R.KIOSK_ADMIN] as const;
-const DOC_READERS = [...VENDOR_ANY, R.ACCOUNTANT, R.TECHNICIAN, R.KIOSK_AGENT, R.KIOSK_ADMIN] as const;
+const KIOSK = COUNTER_ROLES;
+const DOC_READERS = [...VENDOR_ANY, R.ACCOUNTANT, R.TECHNICIAN, ...COUNTER_ROLES] as const;
 const issueOpts = { payoutMethod: optText(30), externalReference: optText(120), remarks: optText(1000), cashHandedOver: flag };
 
 export const EXTRA_ACTIONS: Record<string, ActionDef> = {
@@ -138,7 +138,7 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
     run: (ctx, p) => people.userLifecycle(ctx, p),
   },
   // The owner sets a staff member's password (typed by the owner in the portal; never stored or logged).
-  'admin.setStaffPassword': { roles: [R.SUPER_ADMIN], schema: loose({ userId: id, password: z.string().min(1).max(256) }), run: (ctx, p) => staffAuth.adminSetStaffPassword(ctx, p) },
+  'admin.setStaffPassword': { roles: USER_MANAGERS, schema: loose({ userId: id, password: z.string().min(1).max(256) }), run: (ctx, p) => staffAuth.adminSetStaffPassword(ctx, p) },
 
   /* ---- owner approval and partner payment (owner decision 2026-10-10) ---- */
   'admin.approvalQueue': { roles: OWNER_APPROVERS, schema: empty, readOnly: true, run: (ctx) => workflow.approvalQueue(ctx) },
@@ -252,13 +252,13 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
   // No codes for customers: an administrator sets a customer's password (forgotten, or registered before passwords).
   'admin.setCustomerPassword': { roles: ADMIN_ONLY, schema: loose({ customerId: id, password: z.string().min(1).max(256) }), run: (ctx, p) => customerAuth.adminSetCustomerPassword(ctx, p) },
   'admin.customer': { roles: ADMIN_ONLY, schema: loose({ customerId: id, status: optText(20), reason: optText(500) }), run: (ctx, p) => people.adminCustomer(ctx, p) },
-  'admin.staff': { roles: ADMIN_ONLY, schema: loose({ status: optText(30), role: optText(30), vendorId: optId, search: optText(100) }), readOnly: true, run: (ctx, p) => people.listStaff(ctx, p) },
+  'admin.staff': { roles: USER_MANAGERS, schema: loose({ status: optText(30), role: optText(30), vendorId: optId, search: optText(100) }), readOnly: true, run: (ctx, p) => people.listStaff(ctx, p) },
   'admin.approveStaff': {
     roles: ADMIN_ONLY, schema: staffSchema, idem: ['userId'],
     run: (ctx, p) => (String(p.decision ?? '').toUpperCase() === 'REJECT' ? people.rejectStaff(ctx, p) : people.approveStaff(ctx, p)),
   },
   'admin.updateStaff': {
-    roles: ADMIN_ONLY, schema: staffSchema, idem: ['mode', 'userId', 'phone'],
+    roles: USER_MANAGERS, schema: staffSchema, idem: ['mode', 'userId', 'phone'],
     run: (ctx, p) => (String(p.mode ?? '').toUpperCase() === 'CREATE' ? people.createStaff(ctx, p) : people.updateStaff(ctx, p)),
   },
 
@@ -303,7 +303,7 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
   'kiosk.cancelTradeIn': { roles: KIOSK, schema: loose({ tradeInId: id, reason: optText(500) }), idem: ['tradeInId'], run: (ctx, p) => kiosk.cancelAtCounter(ctx, p) },
   // Phase 2 (owner request 2026-12-18): Repair and Screen protection on a configurable catalogue, and the kiosk's store.
   'kiosk.serviceItems': { roles: KIOSK, schema: loose({ service: optText(30), includeInactive: flag }), readOnly: true, run: (ctx, p) => ksvc.kioskServiceItems(ctx, p) },
-  'kiosk.saveServiceItem': { roles: [R.KIOSK_ADMIN], schema: serviceItemSchema, run: (ctx, p) => ksvc.saveServiceItem(ctx, p) },
+  'kiosk.saveServiceItem': { roles: [R.STORE_MANAGER], schema: serviceItemSchema, run: (ctx, p) => ksvc.saveServiceItem(ctx, p) },
   'admin.kioskServiceItems': { roles: ADMIN_ONLY, schema: loose({ service: optText(30) }), readOnly: true, run: (ctx, p) => ksvc.adminServiceItems(ctx, p) },
   'admin.saveKioskServiceItem': { roles: ADMIN_ONLY, schema: serviceItemSchema, run: (ctx, p) => ksvc.saveServiceItem(ctx, p) },
   'kiosk.createOrder': {
@@ -363,9 +363,6 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
   'kiosk.stockMoves': { roles: KIOSK, schema: loose({ stockItemId: optId }), readOnly: true, run: (ctx, p) => ksvc.kioskStockMoves(ctx, p) },
   'kiosk.history': { roles: KIOSK, schema: loose({ query: text(40) }), run: (ctx, p) => khist.kioskHistory(ctx, p) },
   'kiosk.tradeIns': { roles: KIOSK, schema: empty, readOnly: true, run: (ctx) => kiosk.kioskTradeIns(ctx) },
-  // A kiosk admin's own kiosk staff.
-  'kiosk.staff': { roles: [R.KIOSK_ADMIN], schema: empty, readOnly: true, run: (ctx) => kiosk.kioskStaff(ctx) },
-  'kiosk.saveStaff': { roles: [R.KIOSK_ADMIN], schema: staffSchema, idem: ['mode', 'userId', 'phone'], run: (ctx, p) => kiosk.saveKioskStaff(ctx, p as Record<string, string | undefined>) },
-  'kiosk.setStaffPassword': { roles: [R.KIOSK_ADMIN], schema: loose({ userId: id, password: z.string().min(1).max(256) }), run: (ctx, p) => kiosk.setKioskStaffPassword(ctx, p) },
+  'kiosk.chooseBranch': { roles: [R.STORE_MANAGER], schema: loose({ branchId: id }), run: (ctx, p) => kiosk.chooseBranch(ctx, p) },
   'admin.saveSetting': { roles: [R.SUPER_ADMIN], schema: loose({ key: text(60), value: z.union([z.string().max(2000), z.number(), z.boolean()]).optional() }), run: (ctx, p) => people.saveSetting(ctx, p) },
 };

@@ -26,7 +26,7 @@ describe.skipIf(!HAS_DB)('kiosk agents', () => {
 
   it('only a platform admin places a kiosk agent, and only with a store and a branch', async () => {
     const base = { mode: 'CREATE', phone: '55000511', fullName: 'Kiosk Agent One', role: 'KIOSK_AGENT', username: 'kiosk.one' };
-    expect((await t.call('admin.updateStaff', a.sa, { ...base, vendorId: 'VND-001' }, idemKey())).body.message).toMatch(/store and the branch/);
+    expect((await t.call('admin.updateStaff', a.sa, { ...base, vendorId: 'VND-001' }, idemKey())).body.message).toMatch(/Choose the branch/);
     const byPartner = await t.call('vendor.saveStaff', a.partnerAdmin, { ...base, vendorId: 'VND-001', branchId: 'BR-0001' }, idemKey());
     expect(byPartner.status).toBe(403);
     const made = await ok(t.call('admin.updateStaff', a.sa, { ...base, vendorId: 'VND-001', branchId: 'BR-0001' }, idemKey()));
@@ -112,29 +112,39 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
     // The demo partner pays like Carrefour: MY CLUB credit only.
     await t.deps.pool.query(`delete from public.vendor_payout_methods where vendor_id = 'VND-001'`);
     await t.deps.pool.query(`insert into public.vendor_payout_methods (vendor_id, method, enabled, display_order, updated_by) values ('VND-001', 'CARREFOUR_CLUB_CREDIT', true, 1, 'test')`);
-    const made = await ok(t.call('admin.updateStaff', a.sa, { mode: 'CREATE', phone: '55000521', fullName: 'Kiosk Admin Mall', role: 'KIOSK_ADMIN', vendorId: 'VND-001', branchId: 'BR-0001', email: 'kiosk.admin@staff.example.test' }, idemKey()));
+    const made = await ok(t.call('admin.updateStaff', a.sa, { mode: 'CREATE', phone: '55000521', fullName: 'Store Manager Mall', role: 'STORE_MANAGER', email: 'kiosk.admin@staff.example.test' }, idemKey()));
     adminId = String(made.userId); admin = await t.tokenFor(adminId);
+    // No branch chosen yet: nothing can be recorded, and the screen gets the list to choose from.
+    expect((await ok(t.call('kiosk.context', admin))).branchId).toBe('');
+    expect((await t.call('kiosk.findCustomer', admin, { phone: '55000888' })).status).toBe(403);
+    await ok(t.call('kiosk.chooseBranch', admin, { branchId: 'BR-0001' }));
     cid = ((await ok(t.call('kiosk.registerCustomer', admin, { fullName: 'Counter Customer', phone: '55000888' }, idemKey()))).customer as { customerId: string }).customerId;
   });
   afterAll(async () => { await t?.close(); });
 
-  it('the kiosk admin manages the kiosk staff of their own branch only', async () => {
+  it('the store manager creates counter staff for any branch, and nobody else', async () => {
     expect((await ok(t.call('me.context', admin))).portal).toBe('kiosk');
-    // Placed at the admin's own kiosk, whatever the screen sends.
-    const made = await ok(t.call('kiosk.saveStaff', admin, { mode: 'CREATE', phone: '55000522', fullName: 'Agent Mall', role: 'KIOSK_AGENT', vendorId: 'VND-001', branchId: 'BR-0002', username: 'agent.mall' }, idemKey()));
-    const row = (await t.deps.pool.query('select role, vendor_id, branch_id from public.app_users where id = $1', [made.userId])).rows[0];
-    expect(row).toEqual({ role: 'KIOSK_AGENT', vendor_id: 'VND-001', branch_id: 'BR-0001' });
+    const made = await ok(t.call('admin.updateStaff', admin, { mode: 'CREATE', phone: '55000522', fullName: 'Agent Mall', role: 'KIOSK_AGENT', branchId: 'BR-0001', username: 'agent.mall' }, idemKey()));
     agent = await t.tokenFor(String(made.userId));
-    // Never another admin, never a partner or platform role.
-    expect((await t.call('kiosk.saveStaff', admin, { mode: 'CREATE', phone: '55000523', fullName: 'Second Admin', role: 'KIOSK_ADMIN', username: 'admin.two' }, idemKey())).status).toBe(403);
-    expect((await t.call('kiosk.saveStaff', admin, { mode: 'CREATE', phone: '55000524', fullName: 'Partner Staff', role: 'VENDOR_STAFF', username: 'vs.one' }, idemKey())).status).toBe(403);
-    const list = await ok(t.call('kiosk.staff', admin));
-    const ids = (list.staff as { userId: string; role: string }[]).map((u) => u.role);
-    expect(ids.every((r) => r === 'KIOSK_AGENT' || r === 'KIOSK_ADMIN')).toBe(true);
-    // An agent cannot manage staff.
-    expect((await t.call('kiosk.staff', agent)).status).toBe(403);
-    // Nor can the admin touch staff outside the kiosk.
-    expect([403, 404]).toContain((await t.call('kiosk.setStaffPassword', admin, { userId: 'USR-00003', password: 'Whatever-Pass-2026' })).status);
+    const me = await ok(t.call('me.context', agent));
+    expect((me.branch as { branchId: string }).branchId).toBe('BR-0001');
+    const two = await ok(t.call('admin.updateStaff', admin, { mode: 'CREATE', phone: '55000525', fullName: 'Agent Souq', role: 'KIOSK_AGENT', branchId: 'BR-0002', username: 'agent.souq' }, idemKey()));
+    expect((await t.deps.pool.query('select vendor_id, branch_id from public.app_users where id = $1', [two.userId])).rows[0]).toEqual({ vendor_id: 'VND-001', branch_id: 'BR-0002' });
+    for (const role of ['STORE_MANAGER', 'KIOSK_ADMIN', 'VENDOR_STAFF', 'TECHNICIAN', 'STOCK_MANAGER', 'QM_ADMIN', 'SUPER_ADMIN']) {
+      expect((await t.call('admin.updateStaff', admin, { mode: 'CREATE', phone: '55000523', fullName: 'Not Allowed', role, vendorId: 'VND-001', branchId: 'BR-0001', username: 'not.allowed' }, idemKey())).status, role).toBe(403);
+    }
+    const list = await ok(t.call('admin.staff', admin, {}));
+    expect((list.staff as { role: string }[]).every((u) => u.role === 'KIOSK_AGENT')).toBe(true);
+    expect((await t.call('admin.staff', agent)).status).toBe(403);
+    for (const userId of ['USR-00001', 'USR-00002', 'USR-00003', 'USR-00004', adminId]) {
+      expect((await t.call('admin.updateStaff', admin, { userId, username: 'taken.over' }, idemKey())).status, userId).toBe(404);
+      expect((await t.call('admin.setStaffPassword', admin, { userId, password: 'Whatever-Pass-2026' })).status, userId).toBeGreaterThanOrEqual(400);
+    }
+  });
+
+  it('a screen left open on another branch cannot file a device at the wrong one', async () => {
+    const r = await t.call('kiosk.submitTradeIn', admin, { customerId: cid, branchId: 'BR-0002', variantId: 'VAR-000001', imei: makeImei(), ...ID }, idemKey());
+    expect(r.body.message).toMatch(/changed branch/);
   });
 
   async function counterTradeIn(who: string) {
@@ -219,7 +229,7 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
 
   it('a device that is not in the list: the kiosk admin writes it and its base price; graded and valued as usual', async () => {
     const manual = { brand: 'Nothing', model: 'Phone (3)', storage: '256GB', color: 'White', basePrice: 1500 };
-    expect((await t.call('kiosk.submitTradeIn', agent, { customerId: cid, imei: makeImei(), manual, ...ID }, idemKey())).body.message).toMatch(/Only the branch admin/);
+    expect((await t.call('kiosk.submitTradeIn', agent, { customerId: cid, imei: makeImei(), manual, ...ID }, idemKey())).body.message).toMatch(/Only a store manager/);
     expect((await t.call('kiosk.submitTradeIn', admin, { customerId: cid, imei: makeImei(), manual: { ...manual, basePrice: '' }, ...ID }, idemKey())).body.message).toMatch(/base price/);
     const imei = makeImei();
     const r = await ok(t.call('kiosk.submitTradeIn', admin, { customerId: cid, imei, manual, ...ID }, idemKey()));
@@ -237,7 +247,7 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
     const one = await counterTradeIn(agent);
     await inspectAtCounter(t, agent, one.tradeInId, one.imei);
     const done = await ok(t.call('kiosk.inspectionDone', agent, { tradeInId: one.tradeInId }, idemKey()));
-    expect((await t.call('kiosk.finishTradeIn', agent, { tradeInId: one.tradeInId, customerAgreed: true, adjustment: 50, adjustmentReason: 'box' }, idemKey())).body.message).toMatch(/Only the branch admin/);
+    expect((await t.call('kiosk.finishTradeIn', agent, { tradeInId: one.tradeInId, customerAgreed: true, adjustment: 50, adjustmentReason: 'box' }, idemKey())).body.message).toMatch(/Only a store manager/);
     expect((await t.call('kiosk.finishTradeIn', admin, { tradeInId: one.tradeInId, customerAgreed: true, adjustment: 50 }, idemKey())).body.message).toMatch(/reason/);
     const res = await ok(t.call('kiosk.finishTradeIn', admin, { tradeInId: one.tradeInId, customerAgreed: true, adjustment: -100, adjustmentReason: 'Scratched frame' }, idemKey()));
     expect(res.finalValue).toBe((done.result as { customerValue: number }).customerValue - 100);

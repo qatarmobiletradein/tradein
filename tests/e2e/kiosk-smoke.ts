@@ -51,11 +51,11 @@ async function main() {
   });
 
   // The owner places a kiosk agent at a store branch and sets the password (as in User management).
-  const sa = await t.tokenFor('USR-00001');
-  const made = await t.call('admin.updateStaff', sa, { mode: 'CREATE', phone: '55000611', fullName: 'Ahmed Hassan', role: 'KIOSK_ADMIN', vendorId: 'VND-001', branchId: 'BR-0001', username: 'kiosk.admin' }, idemKey());
+  let sa = await t.tokenFor('USR-00001');
+  const made = await t.call('admin.updateStaff', sa, { mode: 'CREATE', phone: '55000611', fullName: 'Ahmed Hassan', role: 'STORE_MANAGER', username: 'kiosk.admin' }, idemKey());
   const agentId = String(made.body.userId);
   const set = await t.call('admin.setStaffPassword', sa, { userId: agentId, password: PW });
-  check(made.status === 200 && set.status === 200, `the owner adds the kiosk admin and sets the password (${made.status}/${set.status})`);
+  check(made.status === 200 && set.status === 200, `the owner adds the store manager and sets the password (${made.status}/${set.status})`);
   // The demo partner is a Carrefour kiosk: its documents carry the Carrefour acknowledgement; MY CLUB credit only.
   await t.deps.pool.query(`update public.vendors set name = 'Carrefour' where id = 'VND-001'`);
   await t.deps.pool.query(`update public.branches set name = 'City Center' where id = 'BR-0001'`);
@@ -82,6 +82,10 @@ async function main() {
     await p.locator('[data-qm="staff-login-id"]').fill('kiosk.admin');
     await p.locator('input[type=password]').fill(PW);
     await p.getByRole('button', { name: 'Sign in' }).click();
+    // A store manager covers every branch: they choose where they are working first.
+    await p.locator('[data-qm="branch-list"]').waitFor({ timeout: 10_000 });
+    await p.screenshot({ path: `${OUT}/choose-branch.png` });
+    await p.getByRole('button', { name: 'Carrefour – City Center' }).click();
     await p.locator('[data-qm="kiosk-tradein"]').waitFor({ timeout: 10_000 });
     await p.locator('.kq-place b', { hasText: 'City Center' } as never).waitFor({ timeout: 10_000 });
     const tiles = await p.locator('.kq-tile').count();
@@ -430,25 +434,23 @@ async function main() {
     }
     await p.setViewportSize({ width: 1024, height: 768 });
     await p.locator('.kq-top a').first().click();
-    await p.locator('[data-qm="kiosk-staff"]').waitFor({ timeout: 10_000 });
+    await p.locator('[data-qm="kiosk-users"]').waitFor({ timeout: 10_000 });
 
-    // Kiosk staff: add an agent and set the password.
-    await p.setViewportSize({ width: 1024, height: 768 });
-    await p.locator('[data-qm="kiosk-staff"]').click();
-    await p.locator('[data-qm="kiosk-staff-add"]').click();
-    await p.locator('[data-qm="kiosk-staff-name"]').fill('Counter Agent');
-    await p.locator('[data-qm="kiosk-staff-phone"]').fill('55000612');
-    await p.locator('[data-qm="kiosk-staff-username"]').fill('counter.agent');
-    await p.getByRole('button', { name: 'Add', exact: true }).click();
-    await p.locator('[data-qm="kiosk-staff-password"]').first().waitFor({ timeout: 10_000 });
-    await p.locator('[data-qm="kiosk-staff-password"]').first().click();
-    await p.locator('[data-qm="kiosk-staff-newpw"]').fill('Counter-Agent-2026');
-    await p.getByRole('button', { name: 'Set password', exact: true }).last().click();
-    await p.waitForTimeout(800);
-    await p.screenshot({ path: `${OUT}/staff.png` });
+    // Users: name, branch, username and password in one form.
+    await p.locator('[data-qm="kiosk-users"]').click();
+    await p.locator('[data-qm="user-add"]').click();
+    await p.locator('[data-qm="user-name"]').fill('Counter Agent');
+    await p.locator('[data-qm="user-phone"]').fill('55000612');
+    await p.locator('[data-qm="user-branch"]').selectOption('BR-0001');
+    await p.locator('[data-qm="user-username"]').fill('counter.agent');
+    await p.locator('[data-qm="user-password"]').fill('Counter-Agent-2026');
+    await p.screenshot({ path: `${OUT}/user-add.png` });
+    await p.getByRole('button', { name: 'Add user', exact: true }).click();
+    await p.locator('tr:has-text("Counter Agent")').first().waitFor({ timeout: 10_000 });
+    await p.screenshot({ path: `${OUT}/users.png` });
     const agentRow = (await t.deps.pool.query(`select role, branch_id, auth_user_id is not null as has_login from public.app_users where username = 'counter.agent'`)).rows[0];
     check(!!agentRow && agentRow.role === 'KIOSK_AGENT' && agentRow.branch_id === 'BR-0001' && agentRow.has_login === true,
-      `the admin added a kiosk agent at this kiosk and set the password (${JSON.stringify(agentRow)})`);
+      `the store manager added a person at this branch with a password, in one form (${JSON.stringify(agentRow)})`);
 
     await p.locator('[data-qm="kiosk-signout"]').click();
     await p.locator('[data-qm="kiosk-signin"]').waitFor({ timeout: 10_000 });
@@ -457,8 +459,59 @@ async function main() {
     await p.locator('input[type=password]').fill('Counter-Agent-2026');
     await p.getByRole('button', { name: 'Sign in' }).click();
     await p.locator('[data-qm="kiosk-tradein"]').waitFor({ timeout: 10_000 });
-    check(await p.locator('[data-qm="kiosk-staff"]').count() === 0, 'the agent signs in; no staff screen for an agent');
+    check(await p.locator('[data-qm="kiosk-users"]').count() === 0, 'the agent signs in; no Users screen for an agent');
+    for (const w of [360, 1024]) {
+      await p.setViewportSize({ width: w, height: 768 });
+      const whoText = String(await p.locator('[data-qm="who"]').innerText());
+      check(await p.locator('[data-qm="who"]').isVisible() && /Counter Agent/.test(whoText) && /City Center/.test(whoText), `${w}px: the branch is beside the name at the top (${whoText.replace(/\s+/g, ' ')})`);
+      await p.screenshot({ path: `${OUT}/agent-home-${w}.png` });
+    }
     await ctx.close();
+
+    // The owner's Users page, a technician placed at a branch, and the name with the branch in the other workspaces.
+    for (const [who, page] of [['USR-00001', 'a-staff'], ['tech', '']] as const) {
+      let user = who as string;
+      if (who === 'USR-00001') { await t.deps.pool.query(`update public.app_users set username = 'the.owner' where id = 'USR-00001'`); }
+      const uid = who === 'tech' ? String((await t.call('admin.updateStaff', sa, { mode: 'CREATE', phone: '55000615', fullName: 'Branch Technician', role: 'TECHNICIAN', branchId: 'BR-0001', username: 'branch.tech' }, idemKey())).body.userId) : who;
+      const by = who === 'tech' ? sa : await (async () => { const m = await t.call('admin.updateStaff', sa, { mode: 'CREATE', phone: '55000616', fullName: 'Second Owner', role: 'SUPER_ADMIN', username: 'second.owner' }, idemKey()); return t.tokenFor(String(m.body.userId)); })();
+      user = who === 'tech' ? 'branch.tech' : 'the.owner';
+      const okPw = await t.call('admin.setStaffPassword', by, { userId: uid, password: PW });
+      check(okPw.status === 200, `${user}: password set (${okPw.status} ${String(okPw.body.message)})`);
+      if (who === 'USR-00001') { await t.deps.pool.query(`select pg_sleep(1.1)`); sa = await t.tokenFor('USR-00001'); }
+      const uctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+      const u = await uctx.newPage();
+      u.on('pageerror', (e: Error) => errors.push(e.message));
+      await u.goto(`${webOrigin}/kiosk`);
+      await u.locator('[data-qm="staff-login-id"]').fill(user);
+      await u.locator('input[type=password]').fill(PW);
+      await u.getByRole('button', { name: 'Sign in' }).click();
+      await u.locator('.topbar [data-qm="who"]').waitFor({ timeout: 10_000 });
+      const txt = String(await u.locator('.topbar [data-qm="who"]').innerText()).replace(/\s+/g, ' ');
+      check(who === 'tech' ? /Branch Technician City Center/.test(txt) : /All branches/.test(txt), `${user}: name and branch at the top (${txt})`);
+      if (page) {
+        await u.locator(`.nav-item[data-page="${page}"]`).click();
+        await u.locator('[data-qm="users-page"] table').waitFor({ timeout: 10_000 });
+        await u.screenshot({ path: `${OUT}/owner-users.png` });
+        await u.locator('[data-qm="user-search"]').fill('counter.agent');
+        check(await u.locator('[data-qm="users-page"] tbody tr').count() === 1, 'the search finds a person by username');
+        await u.locator('[data-qm="user-edit"]').first().click();
+        await u.locator('[data-qm="user-branch"]').selectOption('BR-0002');
+        await u.screenshot({ path: `${OUT}/owner-edit.png` });
+        await u.getByRole('button', { name: 'Save', exact: true }).click();
+        await u.waitForTimeout(1000);
+        const moved = (await t.deps.pool.query(`select branch_id from public.app_users where username = 'counter.agent'`)).rows[0].branch_id;
+        check(moved === 'BR-0002', `the owner moves a person to another branch from Edit (${moved})`);
+        await u.locator('[data-qm="user-add"]').click();
+        await u.locator('[data-qm="user-role"]').selectOption('STORE_MANAGER');
+        check(await u.locator('[data-qm="user-branch"]').isDisabled(), 'a store manager covers all branches');
+        check(!/Branch admin/i.test(String(await u.locator('[data-qm="user-role"]').innerText())), 'the role list has no branch admin');
+      } else await u.screenshot({ path: `${OUT}/technician-top.png` });
+      await u.setViewportSize({ width: 360, height: 780 });
+      const over = await u.evaluate('document.documentElement.scrollWidth - innerWidth') as number;
+      check(over <= 0, `${user} at 360px: no sideways scroll (${over})`);
+      await u.screenshot({ path: `${OUT}/${user}-360.png` });
+      await uctx.close();
+    }
 
     // The stock manager's workspace (owner decision 2026-12-19): dashboard, a new item with its opening quantity,
     // a purchase by barcode, a stock count, and the handover of the received devices with the storekeeper's receipt.

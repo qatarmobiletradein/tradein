@@ -8,8 +8,8 @@
  * routes/auth.ts and routes/public.ts because they run without a principal.
  */
 import { z } from 'zod';
-import { ADMIN_ONLY, ANY_STAFF, KIOSK_ROLES, ROLES, TECH_ANY, VENDOR_ANY, VENDOR_MGMT } from '../../../packages/domain/src/constants.js';
-const TECH_AND_KIOSK = [...TECH_ANY, ...KIOSK_ROLES];
+import { ADMIN_ONLY, ANY_STAFF, COUNTER_ROLES, ROLES, TECH_ANY, VENDOR_ANY, VENDOR_MGMT } from '../../../packages/domain/src/constants.js';
+const TECH_AND_KIOSK = [...TECH_ANY, ...COUNTER_ROLES];
 import { S, empty } from '../../../packages/validation/src/index.js';
 import type { ActionDef } from './runner.js';
 import * as tradeins from './services/tradeins.js';

@@ -18,12 +18,12 @@
  *   kiosk.finishTradeIn      the customer agrees; submitFinalOffer, no owner approval, acceptOffer, receiveDevice,
  *                            issueVoucher — the SAME states and functions as every trade-in
  *   kiosk.cancelTradeIn      the customer does not agree; the device is handed back
- *   kiosk.staff / saveStaff / setStaffPassword   a kiosk admin's own kiosk staff
+ *   kiosk.chooseBranch   the branch a store manager works at
  */
-import { ACTIONS, CURRENCY, CUSTOMER_STATUS_TEXT, IMEI_FREE_STATUSES, KIOSK_ROLES, ROLES, type TradeInStatus } from '../../../../packages/domain/src/constants.js';
+import { ACTIONS, CURRENCY, CUSTOMER_STATUS_TEXT, IMEI_FREE_STATUSES, COUNTER_ROLES, ROLES, type TradeInStatus } from '../../../../packages/domain/src/constants.js';
 import { centsToDecimal, centsToNumber, toCents, toCentsOrNull } from '../../../../packages/shared/src/money.js';
 import { fail, forbidden, invalid, notFound } from '../../../../packages/shared/src/errors.js';
-import { deny, loadTradeInScoped, requireCanAdministerTarget } from '../../../../packages/auth/src/authz.js';
+import { deny, loadTradeInScoped } from '../../../../packages/auth/src/authz.js';
 import { formatPhone, isValidImei, maskEmail, maskImei, maskPhone, normalizeEmail, normalizeImei, normalizePhone, normalizeSerial, statusLabel, trim } from '../../../../packages/shared/src/text.js';
 import { fmtDateTime } from '../../../../packages/shared/src/time.js';
 import type { Ctx } from '../context.js';
@@ -31,19 +31,41 @@ import { audit } from '../lib/audit.js';
 import { nextId, nextTradeInId } from '../lib/ids.js';
 import { acceptOffer, cancelTradeIn, createTradeInFor, receiveDevice, reloadTradeIn, transition, type CreateTradeInParams } from './tradeins.js';
 import { completeInspection, submitFinalOffer } from './inspections.js';
-import { listStaff, saveStaffByMode } from './people.js';
-import { adminSetStaffPassword } from './staff-auth.js';
 import { deviceLabel, type TradeInRow } from './views.js';
 
 const now = (): Date => new Date();
 
 /** The agent's own kiosk: their partner and branch, both active (the principal check already refused otherwise). */
 function kioskOf(ctx: Ctx): { vendorId: string; branchId: string } {
-  if (!KIOSK_ROLES.includes(ctx.p.role) || !ctx.p.vendorId || !ctx.p.branchId) throw forbidden();
+  if (!COUNTER_ROLES.includes(ctx.p.role) || !ctx.p.vendorId || !ctx.p.branchId) throw forbidden();
   return { vendorId: ctx.p.vendorId, branchId: ctx.p.branchId };
 }
 
+/** The branches a store manager can work at. */
+async function openBranches(ctx: Ctx) {
+  return (await ctx.db.query<{ id: string; name: string; vendor_name: string }>(
+    `select b.id, b.name, v.name as vendor_name from public.branches b join public.vendors v on v.id = b.vendor_id
+      where b.active and v.status = 'ACTIVE' order by v.name, b.display_order, b.name`)).rows
+    .map((b) => ({ branchId: b.id, name: b.name, vendorName: b.vendor_name }));
+}
+
+/** kiosk.chooseBranch: a store manager covers every branch and works at one at a time (owner decision 2026-12-28). */
+export async function chooseBranch(ctx: Ctx, p: { branchId: string }) {
+  if (ctx.p.role !== ROLES.STORE_MANAGER) throw forbidden();
+  const b = (await openBranches(ctx)).find((x) => x.branchId === trim(p.branchId));
+  if (!b) throw fail('That branch is not open.');
+  if (b.branchId !== ctx.p.branchId) {
+    await ctx.db.query('update public.app_users set working_branch_id = $2 where id = $1', [ctx.p.principalId, b.branchId]);
+    await audit(ctx, ACTIONS.BRANCH_ASSIGNED, 'USER', ctx.p.principalId, { oldValue: ctx.p.branchId, newValue: b.branchId, branchId: b.branchId, details: { workingBranch: true } });
+  }
+  return { ok: true, branchId: b.branchId, message: `You are working at ${b.name}.` };
+}
+
 export async function kioskContext(ctx: Ctx) {
+  const branches = ctx.p.role === ROLES.STORE_MANAGER ? await openBranches(ctx) : undefined;
+  if (branches && !ctx.p.branchId) {
+    return { ok: true, agent: ctx.p.name, vendorId: '', branchId: '', vendorName: '', vendorCode: '', branchName: '', address: '', currency: CURRENCY, branches };
+  }
   const k = kioskOf(ctx);
   const r = (await ctx.db.query<{ vendor_name: string; vendor_code: string; branch_name: string; address: string | null }>(
     `select v.name as vendor_name, v.code as vendor_code, b.name as branch_name, b.address
@@ -51,7 +73,7 @@ export async function kioskContext(ctx: Ctx) {
   return {
     ok: true, agent: ctx.p.name, vendorId: k.vendorId, branchId: k.branchId,
     vendorName: r?.vendor_name ?? '', vendorCode: r?.vendor_code ?? '', branchName: r?.branch_name ?? '', address: r?.address ?? '',
-    currency: CURRENCY,
+    currency: CURRENCY, ...(branches ? { branches } : {}),
   };
 }
 
@@ -109,6 +131,10 @@ export interface ManualDevice { brand?: string; model?: string; storage?: string
 export async function submitTradeIn(ctx: Ctx, p: Omit<CreateTradeInParams, 'vendorId' | 'branchId' | 'conditionAnswers'> & { customerId?: string; vendorId?: string; branchId?: string; manual?: ManualDevice;
   idDocument?: string; dataConsent?: boolean }) {
   const k = kioskOf(ctx);
+  // A store manager signed in on two tablets: never file a device at a branch other than the one on this screen.
+  if (ctx.p.role === ROLES.STORE_MANAGER && trim(p.branchId) && trim(p.branchId) !== k.branchId) {
+    throw fail('You changed branch on another screen. Go to Home, check the branch at the top and start again.');
+  }
   const customerId = trim(p.customerId);
   if (!customerId) throw fail('Find or register the customer first.');
   await refuseOpenTradeIn(ctx, k, trim(p.imei) || trim(p.serialNumber));
@@ -232,13 +258,13 @@ export async function kioskTradeIns(ctx: Ctx) {
 }
 
 /**
- * A device that is not in the catalogue (owner decisions 2026-12-17 and 2026-12-18): the kiosk admin writes the device
+ * A device that is not in the catalogue (owner decisions 2026-12-17 and 2026-12-18): the store manager writes the device
  * and its base price by hand. The trade-in then follows the same inspection, grade and states; its value is the manual
  * base price times the grade's percentage (quoteTradeIn).
  */
 async function manualTradeIn(ctx: Ctx, k: { vendorId: string; branchId: string }, customerId: string,
   p: { imei?: string; serialNumber?: string; notes?: string; manual?: ManualDevice }) {
-  if (ctx.p.role !== ROLES.KIOSK_ADMIN) { deny(ctx, 'kiosk.manualDevice', customerId); throw fail('Only the branch admin can enter a device that is not in the list.'); }
+  if (ctx.p.role !== ROLES.STORE_MANAGER) { deny(ctx, 'kiosk.manualDevice', customerId); throw fail('Only a store manager can enter a device that is not in the list.'); }
   const m = p.manual ?? {};
   const brand = trim(m.brand).replace(/\s+/g, ' ').slice(0, 60);
   const model = trim(m.model).replace(/\s+/g, ' ').slice(0, 120);
@@ -322,7 +348,7 @@ export async function inspectionDone(ctx: Ctx, p: { tradeInId: string }) {
 
 /**
  * kiosk.finishTradeIn: the customer agrees at the counter. The value is the inspection's, priced by the same
- * submitFinalOffer as every trade-in (the kiosk admin may change it, with a reason). No owner approval (owner decision
+ * submitFinalOffer as every trade-in (the store manager may change it, with a reason). No owner approval (owner decision
  * 2026-12-17): the walk runs through the SAME states and functions as every trade-in, then the device is received and
  * the partner receipt is issued.
  */
@@ -359,26 +385,4 @@ export async function finishTradeIn(ctx: Ctx, p: { tradeInId: string; adjustment
 export async function cancelAtCounter(ctx: Ctx, p: { tradeInId: string; reason?: string }) {
   const t = await kioskTradeIn(ctx, p.tradeInId);
   return cancelTradeIn(ctx, { tradeInId: t.id, reason: trim(p.reason) || 'The customer did not agree to the value at the counter. The device was handed back.' });
-}
-
-/* ---------------------------------------------------------------- a kiosk admin's own staff */
-
-export async function kioskStaff(ctx: Ctx) {
-  kioskOf(ctx);
-  return listStaff(ctx, {});
-}
-
-export async function saveKioskStaff(ctx: Ctx, p: Record<string, string | undefined>) {
-  const k = kioskOf(ctx);
-  // Always placed at this kiosk; the only role a kiosk admin grants is kiosk agent (checked again by the grant rules).
-  return saveStaffByMode(ctx, { ...p, vendorId: k.vendorId, branchId: k.branchId, role: p.role ?? (p.mode === 'CREATE' ? ROLES.KIOSK_AGENT : undefined) });
-}
-
-export async function setKioskStaffPassword(ctx: Ctx, p: { userId?: string; password?: string }) {
-  kioskOf(ctx);
-  const target = (await ctx.db.query<{ id: string; role: string | null; vendor_id: string | null; branch_id: string | null }>(
-    'select id, role, vendor_id, branch_id from public.app_users where id = $1', [trim(p.userId)])).rows[0];
-  if (!target) throw notFound('That person does not exist.');
-  requireCanAdministerTarget(ctx, target);
-  return adminSetStaffPassword(ctx, p);
 }

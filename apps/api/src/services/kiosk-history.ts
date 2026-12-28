@@ -3,7 +3,7 @@
  * serial number and see everything on it — trade-ins, screen protection (with the plan) and repairs — at every counter
  * of their partner, newest first. Read-only; each search is audited.
  */
-import { ACTIONS, CURRENCY, CUSTOMER_STATUS_TEXT, KIOSK_ROLES, type TradeInStatus } from '../../../../packages/domain/src/constants.js';
+import { ACTIONS, CURRENCY, CUSTOMER_STATUS_TEXT, COUNTER_ROLES, type TradeInStatus } from '../../../../packages/domain/src/constants.js';
 import { centsToNumber, toCentsOrNull } from '../../../../packages/shared/src/money.js';
 import { fail, forbidden } from '../../../../packages/shared/src/errors.js';
 import { formatPhone, normalizePhone, statusLabel, trim } from '../../../../packages/shared/src/text.js';
@@ -35,7 +35,7 @@ export function historyQuery(raw: unknown): { phone: string } | { imei: string }
 }
 
 export async function kioskHistory(ctx: Ctx, p: { query?: string }) {
-  if (!KIOSK_ROLES.includes(ctx.p.role) || !ctx.p.vendorId || !ctx.p.branchId) throw forbidden();
+  if (!COUNTER_ROLES.includes(ctx.p.role) || !ctx.p.vendorId || !ctx.p.branchId) throw forbidden();
   const vendorId = ctx.p.vendorId; const own = ctx.p.branchId;
   const q = historyQuery(p.query);
   const phone8 = 'phone' in q ? q.phone : null;

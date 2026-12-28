@@ -30,13 +30,13 @@ describe.skipIf(!HAS_DB)('staff sign-in with a username', () => {
   afterAll(async () => { await t?.close(); });
 
   it('the owner adds a technician with a username and no email, sets the password; the technician signs in with the username', async () => {
-    const base = { mode: 'CREATE', phone: '55000411', fullName: 'Rauf Technician', role: 'TECHNICIAN' };
+    const base = { mode: 'CREATE', phone: '55000411', fullName: 'Rauf Technician', role: 'TECHNICIAN', branchId: 'BR-0001' };
     expect((await t.call('admin.updateStaff', admin, { ...base, username: 'R' }, idemKey())).body.message).toMatch(/3 to 32/);
     const created = await t.call('admin.updateStaff', admin, { ...base, username: 'Rauf' }, idemKey());
     expect(created.status, JSON.stringify(created.body)).toBe(200);
     expect(String(created.body.message)).toMatch(/username rauf/);
     const id = String(created.body.userId);
-    expect((await t.call('admin.updateStaff', admin, { mode: 'CREATE', phone: '55000412', fullName: 'Second Rauf', role: 'TECHNICIAN', username: 'rauf' }, idemKey())).body.message).toMatch(/already taken/);
+    expect((await t.call('admin.updateStaff', admin, { mode: 'CREATE', phone: '55000412', fullName: 'Second Rauf', role: 'TECHNICIAN', branchId: 'BR-0001', username: 'rauf' }, idemKey())).body.message).toMatch(/already taken/);
 
     const set = await t.call('admin.setStaffPassword', admin, { userId: id, password: TECH_PW });
     expect(set.status, JSON.stringify(set.body)).toBe(200);

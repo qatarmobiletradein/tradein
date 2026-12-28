@@ -3,7 +3,7 @@
  * on one catalogue that is configured, not coded.
  *
  *   kiosk.serviceItems       the items this kiosk offers (for every kiosk, or for this kiosk only)
- *   kiosk.saveServiceItem    a kiosk admin adds or changes the items of their own kiosk
+ *   kiosk.saveServiceItem    a store manager adds or changes the items of their own kiosk
  *   admin.kioskServiceItems / admin.saveKioskServiceItem   a platform admin, for every kiosk or one kiosk
  *   kiosk.createOrder        a repair job card (RECEIVED: the customer's problem) or a screen-protection sale
  *                            (COMPLETED, paid at once)
@@ -15,7 +15,7 @@
  * Every price is the item's price at the time of the order, frozen on the order line; an item marked
  * price_editable takes the price the staff member enters at the counter (a quote).
  */
-import { ACTIONS, ADMIN_ONLY, CURRENCY, KIOSK_ROLES, ROLES, STOCK_MANAGERS } from '../../../../packages/domain/src/constants.js';
+import { ACTIONS, ADMIN_ONLY, CURRENCY, COUNTER_ROLES, ROLES, STOCK_MANAGERS } from '../../../../packages/domain/src/constants.js';
 import { centsToDecimal, centsToNumber, toCents, toCentsOrNull } from '../../../../packages/shared/src/money.js';
 import { fail, forbidden, invalid, notFound } from '../../../../packages/shared/src/errors.js';
 import { deny } from '../../../../packages/auth/src/authz.js';
@@ -61,7 +61,7 @@ interface OrderRow {
 }
 
 function kioskOf(ctx: Ctx): { vendorId: string; branchId: string } {
-  if (!KIOSK_ROLES.includes(ctx.p.role) || !ctx.p.vendorId || !ctx.p.branchId) throw forbidden();
+  if (!COUNTER_ROLES.includes(ctx.p.role) || !ctx.p.vendorId || !ctx.p.branchId) throw forbidden();
   return { vendorId: ctx.p.vendorId, branchId: ctx.p.branchId };
 }
 
@@ -87,12 +87,12 @@ function itemView(r: ItemRow) {
 export async function kioskServiceItems(ctx: Ctx, p: { service?: string; includeInactive?: boolean }) {
   const k = kioskOf(ctx);
   const service = p.service ? serviceOf(p.service) : null;
-  const all = truthy(p.includeInactive) && ctx.p.role === ROLES.KIOSK_ADMIN;
+  const all = truthy(p.includeInactive) && ctx.p.role === ROLES.STORE_MANAGER;
   const rows = (await ctx.db.query<ItemRow>(
     `select i.*, b.name as branch_name, st.name as stock_name from public.kiosk_service_items i left join public.branches b on b.id = i.branch_id left join public.kiosk_stock_items st on st.id = i.stock_item_id
       where (i.branch_id is null or i.branch_id = $1) and ($2::text is null or i.service = $2) and ($3 or i.active)
       order by i.service, i.display_order, i.name`, [k.branchId, service, all])).rows;
-  return { ok: true, currency: CURRENCY, items: rows.map(itemView), canManage: ctx.p.role === ROLES.KIOSK_ADMIN };
+  return { ok: true, currency: CURRENCY, items: rows.map(itemView), canManage: ctx.p.role === ROLES.STORE_MANAGER };
 }
 
 /** admin.kioskServiceItems: every item, for every kiosk and each kiosk. */
@@ -116,13 +116,13 @@ interface SaveItem {
 }
 
 /**
- * kiosk.saveServiceItem / admin.saveKioskServiceItem. A kiosk admin creates and changes only the items of their own
+ * kiosk.saveServiceItem / admin.saveKioskServiceItem. A store manager creates and changes only the items of their own
  * kiosk (an item for every kiosk is the platform admin's); a platform admin chooses: every kiosk (no branch) or one.
  */
 export async function saveServiceItem(ctx: Ctx, p: SaveItem) {
   const isPlatform = ADMIN_ONLY.includes(ctx.p.role);
   const k = isPlatform ? null : kioskOf(ctx);
-  if (!isPlatform && ctx.p.role !== ROLES.KIOSK_ADMIN) { deny(ctx, 'kiosk.saveServiceItem', ctx.p.role); throw forbidden(); }
+  if (!isPlatform && ctx.p.role !== ROLES.STORE_MANAGER) { deny(ctx, 'kiosk.saveServiceItem', ctx.p.role); throw forbidden(); }
 
   let existing: ItemRow | undefined;
   if (trim(p.itemId)) {
@@ -154,7 +154,7 @@ export async function saveServiceItem(ctx: Ctx, p: SaveItem) {
   const order = p.displayOrder !== undefined && p.displayOrder !== '' ? Number(p.displayOrder) : existing?.display_order ?? 10;
   if (!Number.isInteger(order) || order < 0 || order > 9999) throw fail('Display order is a whole number.');
 
-  // Where it applies: a kiosk admin's items are always their own branch's.
+  // Where it applies: a store manager's items are always their own branch's.
   let branchId: string | null; let vendorId: string | null;
   if (k) { branchId = k.branchId; vendorId = k.vendorId; }
   else if (p.branchId !== undefined) {
@@ -541,9 +541,9 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
   const allowed = o.service === 'REPAIR' ? REPAIR_FLOW[o.status] ?? []
     : o.status === 'AWAITING_PAYMENT' ? ['COMPLETED', 'CANCELLED'] : o.status === 'COMPLETED' ? ['CANCELLED'] : [];
   if (!allowed.includes(to)) throw fail(`This order is "${STATUS_LABEL[o.status] ?? o.status}" and cannot move to "${STATUS_LABEL[to] ?? to}".`);
-  if (to === 'CANCELLED' && o.service === 'SCREEN_PROTECTION' && o.status === 'COMPLETED' && ctx.p.role !== ROLES.KIOSK_ADMIN) {
+  if (to === 'CANCELLED' && o.service === 'SCREEN_PROTECTION' && o.status === 'COMPLETED' && ctx.p.role !== ROLES.STORE_MANAGER) {
     deny(ctx, 'kiosk.order.refund', o.id);
-    throw fail('Only the branch admin can cancel a completed sale.');
+    throw fail('Only a store manager can cancel a completed sale.');
   }
   const note = trim(p.note);
   if (to === 'CANCELLED' && !note) throw fail('Say why the order is cancelled.');
@@ -588,7 +588,7 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
       if (f < 0) throw fail('The price cannot be negative.');
       if (f !== total) {
         const editable = (await ctx.db.query('select 1 from public.kiosk_order_lines l join public.kiosk_service_items i on i.id = l.item_id where l.order_id = $1 and i.price_editable limit 1', [o.id])).rowCount;
-        if (!editable && ctx.p.role !== ROLES.KIOSK_ADMIN) { deny(ctx, 'kiosk.order.finalPrice', o.id); throw fail('Only the branch admin can change the price of this repair.'); }
+        if (!editable && ctx.p.role !== ROLES.STORE_MANAGER) { deny(ctx, 'kiosk.order.finalPrice', o.id); throw fail('Only a store manager can change the price of this repair.'); }
         if (!note) throw fail('Say why the final price is different.');
         total = f;
       }

@@ -7,7 +7,7 @@
  * The technician never receives the submitted IMEI or the rule impacts.
  */
 import {
-  ACTIONS, ADMIN_ONLY, CURRENCY, KIOSK_ROLES, INSPECTION_GROUPS, INPUT_TYPE, MEDIA, PHOTO_CATEGORIES, STATUS, TRADEIN_CONFIG,
+  ACTIONS, ADMIN_ONLY, COUNTER_ROLES, CURRENCY, INSPECTION_GROUPS, INPUT_TYPE, MEDIA, PHOTO_CATEGORIES, STATUS, TRADEIN_CONFIG,
 } from '../../../../packages/domain/src/constants.js';
 import { canTransition } from '../../../../packages/domain/src/workflow.js';
 import { computeGrade, technicianRuleView, type GradeResult, type GradeRule, type InspectionRule } from '../../../../packages/domain/src/grading.js';
@@ -48,7 +48,7 @@ const now = (): Date => new Date();
  */
 async function loadForInspection(ctx: Ctx, tradeInId: string, opts: { lock?: boolean } = {}): Promise<TradeInRow> {
   const t = await loadTradeInScoped<TradeInRow>(ctx, tradeInId, opts);
-  if ((KIOSK_ROLES as readonly string[]).includes(ctx.p.role) && (t as TradeInRow & { channel?: string }).channel !== 'KIOSK') {
+  if (COUNTER_ROLES.includes(ctx.p.role) && (t as TradeInRow & { channel?: string }).channel !== 'KIOSK') {
     deny(ctx, 'inspection.kiosk.channel', t.id);
     throw notFound('Trade-in not found.');
   }
@@ -297,11 +297,11 @@ export async function submitFinalOffer(ctx: Ctx, tradeInId: string, d: { manualA
   let adjustment = 0; let adjustmentReason = ''; let adjustedBy = '';
   const rawAdj = d.manualAdjustment;
   if (rawAdj !== undefined && rawAdj !== '' && rawAdj !== null && Number(rawAdj) !== 0) {
-    // At a kiosk, the kiosk admin may change the value with a reason (owner decision 2026-12-17).
-    const mayAdjust = ADMIN_ONLY.includes(ctx.p.role) || (opts.kiosk === true && ctx.p.role === 'KIOSK_ADMIN');
+    // At a kiosk, the store manager may change the value with a reason (owner decision 2026-12-28).
+    const mayAdjust = ADMIN_ONLY.includes(ctx.p.role) || (opts.kiosk === true && ctx.p.role === 'STORE_MANAGER');
     if (!mayAdjust) {
       deny(ctx, 'tradein.manualAdjustment', t.id);
-      throw fail(opts.kiosk ? 'Only the branch admin can change the value.' : 'Only a Qatar Mobile administrator can adjust an offer.');
+      throw fail(opts.kiosk ? 'Only a store manager can change the value.' : 'Only a Qatar Mobile administrator can adjust an offer.');
     }
     try { adjustment = toCents(rawAdj); } catch { throw invalid('Enter an adjustment amount.'); }
     adjustmentReason = trim(d.manualAdjustmentReason);
