@@ -227,7 +227,7 @@ describe.skipIf(!HAS_DB)('staff sign-in with email and password', () => {
   });
 
   it('admin: creating staff needs a valid, unused work email; the reply says how they start', async () => {
-    const base = { mode: 'CREATE', phone: '55000301', fullName: 'Demo New Staff', role: 'TECHNICIAN' };
+    const base = { mode: 'CREATE', phone: '55000301', fullName: 'Demo New Staff', role: 'TECHNICIAN', branchId: 'BR-0001' };
     expect((await t.call('admin.updateStaff', admin, base, idemKey())).body.message).toMatch(/work email/);
     expect((await t.call('admin.updateStaff', admin, { ...base, email: 'not-an-email' }, idemKey())).body.message).toBe('Enter a valid email address.');
     expect((await t.call('admin.updateStaff', admin, { ...base, email: 'USR-00002@staff.example.test' }, idemKey())).body.message).toMatch(/already used/);
@@ -259,7 +259,7 @@ describe.skipIf(!HAS_DB)('staff sign-in with email and password', () => {
     expect(done.body).toMatchObject({ ok: true, pending: true });
     const id = String((await t.deps.pool.query(`select id from public.app_users where phone = '+97455000302'`)).rows[0].id);
     const before = (await t.deps.pool.query(`select auth_user_id from public.app_users where id = $1`, [id])).rows[0].auth_user_id;
-    expect((await t.call('admin.approveStaff', admin, { userId: id, role: 'TECHNICIAN' }, idemKey())).body.message).toMatch(/Set or reset password/);
+    expect((await t.call('admin.approveStaff', admin, { userId: id, role: 'TECHNICIAN', branchId: 'BR-0001' }, idemKey())).body.message).toMatch(/Set or reset password/);
     const tok = await setUp('applicant@staff.example.test');
     expect((await t.call('me.context', tok)).body.role).toBe('TECHNICIAN');
     const after = (await t.deps.pool.query(`select u.auth_user_id, a.phone, a.email from public.app_users u join auth.users a on a.id = u.auth_user_id where u.id = $1`, [id])).rows[0];

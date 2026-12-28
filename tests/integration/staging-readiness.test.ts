@@ -55,7 +55,6 @@ const PROTECTED: [string, string, Record<string, unknown>][] = [
   ['kiosk.cancelTradeIn', 'sa', { tradeInId: 'TI-0001' }],
   ['kiosk.createOrder', 'sa', { service: 'REPAIR', customerId: 'CUS-00001', complaint: 'x' }],
   ['kiosk.updateOrder', 'sa', { orderId: 'KSO-000001', status: 'READY' }],
-  ['kiosk.saveStaff', 'sa', { mode: 'CREATE', fullName: 'Agent', phone: '55000998', username: 'agent.x' }],
 ];
 
 describe.skipIf(!HAS_DB)('staging readiness', () => {
@@ -86,7 +85,7 @@ describe.skipIf(!HAS_DB)('staging readiness', () => {
 
   it('migration ledger: every migration recorded with a checksum; a re-run applies nothing; an edited file is refused', async () => {
     const rows = (await t.deps.pool.query(`select version, checksum from app.schema_migrations order by version`)).rows;
-    expect(rows.length).toBe(26);
+    expect(rows.length).toBe(27);
     const pool = createPool({ connectionString: t.deps.config.DATABASE_URL, max: 1, ssl: 'disable' });
     try {
       const again = await migrate(pool, resolve('supabase/migrations'), () => undefined);

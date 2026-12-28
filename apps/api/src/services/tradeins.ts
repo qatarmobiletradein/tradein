@@ -484,11 +484,13 @@ export async function customerVoucher(ctx: Ctx, p: { tradeInId: string }) {
 
 const TECH_COLUMNS = '*';
 
+/** Every branch, or the technician's own branch when they are placed at one (owner decision 2026-12-28). */
 export async function technicianQueues(ctx: Ctx) {
   const r = await ctx.db.query<TradeInRow>(
     `select ${TECH_COLUMNS} from public.trade_ins
       where status in ('PENDING_TECHNICIAN','INSPECTION_IN_PROGRESS','INSPECTION_COMPLETED','AWAITING_OWNER_APPROVAL','FINAL_OFFER_READY','CUSTOMER_ACCEPTED','RETURN_PENDING')
-      order by created_at desc limit 2000`);
+        and ($1 = '' or vendor_id = $1) and ($2 = '' or branch_id = $2)
+      order by created_at desc limit 2000`, [ctx.p.vendorId, ctx.p.branchId]);
   const L = new Lookups(ctx.db);
   const pick = async (s: string[]) => {
     const out = [];
@@ -513,7 +515,7 @@ export async function technicianQueues(ctx: Ctx) {
 async function awaitingAckForTechnician(ctx: Ctx, L: Lookups) {
   const rows = (await ctx.db.query<TradeInRow>(
     `select * from public.trade_ins where voucher_id is not null and customer_ack_status in ('PENDING','NOT_RECEIVED')
-        and status = any($1::text[]) order by updated_at desc limit 100`, [VOUCHER_DONE_STATUSES])).rows;
+        and status = any($1::text[]) and ($2 = '' or vendor_id = $2) and ($3 = '' or branch_id = $3) order by updated_at desc limit 100`, [VOUCHER_DONE_STATUSES, ctx.p.vendorId, ctx.p.branchId])).rows;
   const out = [];
   for (const t of rows) {
     const ack = (t as PayoutRow).customer_ack_status;
@@ -525,8 +527,8 @@ async function awaitingAckForTechnician(ctx: Ctx, L: Lookups) {
 async function completedForTechnician(ctx: Ctx, L: Lookups) {
   const rows = (await ctx.db.query<TradeInRow>(
     `select * from public.trade_ins where voucher_id is not null and status = any($1::text[])
-        and customer_ack_status in ('CONFIRMED','NOT_REQUIRED') order by updated_at desc limit 50`,
-    [VOUCHER_DONE_STATUSES])).rows;
+        and customer_ack_status in ('CONFIRMED','NOT_REQUIRED') and ($2 = '' or vendor_id = $2) and ($3 = '' or branch_id = $3) order by updated_at desc limit 50`,
+    [VOUCHER_DONE_STATUSES, ctx.p.vendorId, ctx.p.branchId])).rows;
   const out = [];
   for (const t of rows) out.push({ ...(await technicianQueueView(L, t)), statusLabel: 'Completed', completed: true, actions: [] });
   return out;

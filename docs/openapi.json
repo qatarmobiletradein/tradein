@@ -6924,9 +6924,12 @@
         ],
         "operationId": "admin_setStaffPassword",
         "summary": "admin.setStaffPassword",
-        "description": "Roles: SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, STORE_MANAGER, STOCK_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "STORE_MANAGER",
+          "STOCK_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -7237,10 +7240,12 @@
         ],
         "operationId": "admin_staff",
         "summary": "admin.staff (read)",
-        "description": "Roles: SUPER_ADMIN, QM_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, STORE_MANAGER, STOCK_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "SUPER_ADMIN",
-          "QM_ADMIN"
+          "QM_ADMIN",
+          "STORE_MANAGER",
+          "STOCK_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -7683,10 +7688,12 @@
         ],
         "operationId": "admin_updateStaff",
         "summary": "admin.updateStaff",
-        "description": "Roles: SUPER_ADMIN, QM_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: mode, userId, phone. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, STORE_MANAGER, STOCK_MANAGER. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: mode, userId, phone. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "SUPER_ADMIN",
-          "QM_ADMIN"
+          "QM_ADMIN",
+          "STORE_MANAGER",
+          "STOCK_MANAGER"
         ],
         "x-idempotent": true,
         "x-read-only": false,
@@ -9557,7 +9564,7 @@
         ],
         "operationId": "docs_get",
         "summary": "docs.get",
-        "description": "Roles: SUPER_ADMIN, QM_ADMIN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF, ACCOUNTANT, TECHNICIAN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF, ACCOUNTANT, TECHNICIAN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "SUPER_ADMIN",
           "QM_ADMIN",
@@ -9567,7 +9574,8 @@
           "ACCOUNTANT",
           "TECHNICIAN",
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -10162,10 +10170,11 @@
         ],
         "operationId": "kiosk_cancelTradeIn",
         "summary": "kiosk.cancelTradeIn",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: tradeInId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: tradeInId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": true,
         "x-read-only": false,
@@ -10251,6 +10260,90 @@
         }
       }
     },
+    "/v1/actions/kiosk.chooseBranch": {
+      "post": {
+        "tags": [
+          "kiosk"
+        ],
+        "operationId": "kiosk_chooseBranch",
+        "summary": "kiosk.chooseBranch",
+        "description": "Roles: STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "STORE_MANAGER"
+        ],
+        "x-idempotent": false,
+        "x-read-only": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "branchId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "branchId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/actions/kiosk.context": {
       "post": {
         "tags": [
@@ -10258,10 +10351,11 @@
         ],
         "operationId": "kiosk_context",
         "summary": "kiosk.context (read)",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -10334,10 +10428,11 @@
         ],
         "operationId": "kiosk_createOrder",
         "summary": "kiosk.createOrder",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: customerId, service. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: customerId, service. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": true,
         "x-read-only": false,
@@ -10505,10 +10600,11 @@
         ],
         "operationId": "kiosk_diagnoseOrder",
         "summary": "kiosk.diagnoseOrder",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -10678,10 +10774,11 @@
         ],
         "operationId": "kiosk_findCustomer",
         "summary": "kiosk.findCustomer",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -10762,10 +10859,11 @@
         ],
         "operationId": "kiosk_finishTradeIn",
         "summary": "kiosk.finishTradeIn",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: tradeInId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: tradeInId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": true,
         "x-read-only": false,
@@ -10876,10 +10974,11 @@
         ],
         "operationId": "kiosk_history",
         "summary": "kiosk.history",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -10960,10 +11059,11 @@
         ],
         "operationId": "kiosk_inspectionDone",
         "summary": "kiosk.inspectionDone",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: tradeInId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: tradeInId. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": true,
         "x-read-only": false,
@@ -11052,10 +11152,11 @@
         ],
         "operationId": "kiosk_order",
         "summary": "kiosk.order (read)",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -11137,10 +11238,11 @@
         ],
         "operationId": "kiosk_orders",
         "summary": "kiosk.orders (read)",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -11218,10 +11320,11 @@
         ],
         "operationId": "kiosk_protectionQuote",
         "summary": "kiosk.protectionQuote (read)",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -11303,10 +11406,11 @@
         ],
         "operationId": "kiosk_registerCustomer",
         "summary": "kiosk.registerCustomer",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: phone. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: phone. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": true,
         "x-read-only": false,
@@ -11403,9 +11507,9 @@
         ],
         "operationId": "kiosk_saveServiceItem",
         "summary": "kiosk.saveServiceItem",
-        "description": "Roles: KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
-          "KIOSK_ADMIN"
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -11617,141 +11721,6 @@
         }
       }
     },
-    "/v1/actions/kiosk.saveStaff": {
-      "post": {
-        "tags": [
-          "kiosk"
-        ],
-        "operationId": "kiosk_saveStaff",
-        "summary": "kiosk.saveStaff",
-        "description": "Roles: KIOSK_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: mode, userId, phone. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
-        "x-roles": [
-          "KIOSK_ADMIN"
-        ],
-        "x-idempotent": true,
-        "x-read-only": false,
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "params"
-                ],
-                "properties": {
-                  "params": {
-                    "type": "object",
-                    "properties": {
-                      "mode": {
-                        "type": "string",
-                        "maxLength": 20
-                      },
-                      "userId": {
-                        "type": "string",
-                        "maxLength": 64
-                      },
-                      "phone": {
-                        "type": "string",
-                        "maxLength": 32
-                      },
-                      "fullName": {
-                        "type": "string",
-                        "maxLength": 120
-                      },
-                      "role": {
-                        "type": "string",
-                        "maxLength": 30
-                      },
-                      "vendorId": {
-                        "type": "string",
-                        "maxLength": 64
-                      },
-                      "branchId": {
-                        "type": "string",
-                        "maxLength": 64
-                      },
-                      "status": {
-                        "type": "string",
-                        "maxLength": 30
-                      },
-                      "email": {
-                        "type": "string",
-                        "maxLength": 200
-                      },
-                      "username": {
-                        "type": "string",
-                        "maxLength": 40
-                      },
-                      "notes": {
-                        "type": "string",
-                        "maxLength": 1000
-                      },
-                      "reason": {
-                        "type": "string",
-                        "maxLength": 500
-                      },
-                      "decision": {
-                        "type": "string",
-                        "maxLength": 20
-                      }
-                    },
-                    "additionalProperties": false
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Ok"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "422": {
-            "$ref": "#/components/responses/Error"
-          },
-          "428": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/actions/kiosk.serviceItems": {
       "post": {
         "tags": [
@@ -11759,10 +11728,11 @@
         ],
         "operationId": "kiosk_serviceItems",
         "summary": "kiosk.serviceItems (read)",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -11873,171 +11843,6 @@
         }
       }
     },
-    "/v1/actions/kiosk.setStaffPassword": {
-      "post": {
-        "tags": [
-          "kiosk"
-        ],
-        "operationId": "kiosk_setStaffPassword",
-        "summary": "kiosk.setStaffPassword",
-        "description": "Roles: KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
-        "x-roles": [
-          "KIOSK_ADMIN"
-        ],
-        "x-idempotent": false,
-        "x-read-only": false,
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "params"
-                ],
-                "properties": {
-                  "params": {
-                    "type": "object",
-                    "properties": {
-                      "userId": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64
-                      },
-                      "password": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 256
-                      }
-                    },
-                    "required": [
-                      "userId",
-                      "password"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Ok"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "422": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/actions/kiosk.staff": {
-      "post": {
-        "tags": [
-          "kiosk"
-        ],
-        "operationId": "kiosk_staff",
-        "summary": "kiosk.staff (read)",
-        "description": "Roles: KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
-        "x-roles": [
-          "KIOSK_ADMIN"
-        ],
-        "x-idempotent": false,
-        "x-read-only": true,
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "params"
-                ],
-                "properties": {
-                  "params": {
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": true
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Ok"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "422": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/actions/kiosk.stock": {
       "post": {
         "tags": [
@@ -12045,10 +11850,11 @@
         ],
         "operationId": "kiosk_stock",
         "summary": "kiosk.stock (read)",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -12126,10 +11932,11 @@
         ],
         "operationId": "kiosk_stockMoves",
         "summary": "kiosk.stockMoves (read)",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -12207,10 +12014,11 @@
         ],
         "operationId": "kiosk_submitTradeIn",
         "summary": "kiosk.submitTradeIn",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: imei. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: imei. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": true,
         "x-read-only": false,
@@ -12370,10 +12178,11 @@
         ],
         "operationId": "kiosk_takeOnline",
         "summary": "kiosk.takeOnline",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -12455,10 +12264,11 @@
         ],
         "operationId": "kiosk_tradeIns",
         "summary": "kiosk.tradeIns (read)",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -12531,10 +12341,11 @@
         ],
         "operationId": "kiosk_updateOrder",
         "summary": "kiosk.updateOrder",
-        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: orderId, status. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Idempotent: send an Idempotency-Key (required in staging/production; missing → 428). Key scope: orderId, status. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": true,
         "x-read-only": false,
@@ -16705,13 +16516,14 @@
         ],
         "operationId": "tech_checkImei",
         "summary": "tech.checkImei",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
           "SUPER_ADMIN",
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -16891,13 +16703,14 @@
         ],
         "operationId": "tech_openInspection",
         "summary": "tech.openInspection",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
           "SUPER_ADMIN",
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -16979,13 +16792,14 @@
         ],
         "operationId": "tech_previewOffer",
         "summary": "tech.previewOffer (read)",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
           "SUPER_ADMIN",
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -17355,13 +17169,14 @@
         ],
         "operationId": "tech_saveInspection",
         "summary": "tech.saveInspection",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
           "SUPER_ADMIN",
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -17594,13 +17409,14 @@
         ],
         "operationId": "tech_summary",
         "summary": "tech.summary (read)",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
           "SUPER_ADMIN",
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -17682,13 +17498,14 @@
         ],
         "operationId": "tech_uploadPhotos",
         "summary": "tech.uploadPhotos",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
           "SUPER_ADMIN",
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -17796,13 +17613,14 @@
         ],
         "operationId": "tech_viewPhoto",
         "summary": "tech.viewPhoto (read)",
-        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "TECHNICIAN",
           "QM_ADMIN",
           "SUPER_ADMIN",
           "KIOSK_AGENT",
-          "KIOSK_ADMIN"
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -20827,7 +20645,7 @@
         ],
         "operationId": "rest_post_tech_trade_ins_tradeInId_inspection",
         "summary": "→ tech.openInspection",
-        "description": "Same code path as POST /v1/actions/tech.openInspection. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.openInspection. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER.",
         "parameters": [
           {
             "name": "tradeInId",
@@ -20907,7 +20725,7 @@
         ],
         "operationId": "rest_post_tech_trade_ins_tradeInId_inspection_answers",
         "summary": "→ tech.saveInspection",
-        "description": "Same code path as POST /v1/actions/tech.saveInspection. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.saveInspection. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER.",
         "parameters": [
           {
             "name": "tradeInId",
@@ -21031,7 +20849,7 @@
         ],
         "operationId": "rest_post_tech_trade_ins_tradeInId_imei_check",
         "summary": "→ tech.checkImei",
-        "description": "Same code path as POST /v1/actions/tech.checkImei. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.checkImei. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER.",
         "parameters": [
           {
             "name": "tradeInId",
@@ -21116,7 +20934,7 @@
         ],
         "operationId": "rest_post_tech_trade_ins_tradeInId_photos",
         "summary": "→ tech.uploadPhotos",
-        "description": "Same code path as POST /v1/actions/tech.uploadPhotos. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.uploadPhotos. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER.",
         "parameters": [
           {
             "name": "tradeInId",
@@ -21222,7 +21040,7 @@
         ],
         "operationId": "rest_get_tech_trade_ins_tradeInId_photos_fileId",
         "summary": "→ tech.viewPhoto",
-        "description": "Same code path as POST /v1/actions/tech.viewPhoto. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.viewPhoto. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER.",
         "parameters": [
           {
             "name": "tradeInId",
@@ -21289,7 +21107,7 @@
         ],
         "operationId": "rest_get_tech_trade_ins_tradeInId_summary",
         "summary": "→ tech.summary",
-        "description": "Same code path as POST /v1/actions/tech.summary. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.summary. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER.",
         "parameters": [
           {
             "name": "tradeInId",
@@ -21348,7 +21166,7 @@
         ],
         "operationId": "rest_get_tech_trade_ins_tradeInId_offer_preview",
         "summary": "→ tech.previewOffer",
-        "description": "Same code path as POST /v1/actions/tech.previewOffer. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN.",
+        "description": "Same code path as POST /v1/actions/tech.previewOffer. Roles: TECHNICIAN, QM_ADMIN, SUPER_ADMIN, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER.",
         "parameters": [
           {
             "name": "tradeInId",

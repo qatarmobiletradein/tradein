@@ -160,6 +160,15 @@ export function visibleNotificationsWhere(p: Principal, start = 1): { sql: strin
       params: [p.principalId],
     };
   }
+  // A technician placed at a branch: the trade-in rows a technician sees, for that branch only.
+  if (p.role === 'TECHNICIAN' && p.vendorId) {
+    return {
+      sql: `((n.audience_type = 'USER' and n.audience_id = ${$(0)})
+             or (n.audience_type in ('PLATFORM','VENDOR') and n.entity_type = 'TRADEIN' and n.kind not like 'FINANCE\\_%' and n.kind <> 'OWNER_APPROVAL_NEEDED'
+                 and exists (select 1 from public.trade_ins t where t.id = n.entity_id and t.vendor_id = ${$(1)} and (${$(2)} = '' or t.branch_id = ${$(2)}))))`,
+      params: [p.principalId, p.vendorId, p.branchId],
+    };
+  }
   if (!p.branchId) {
     return {
       sql: `((n.audience_type = 'USER' and n.audience_id = ${$(0)})

@@ -141,7 +141,7 @@ describe.skipIf(!HAS_DB)('authorization and isolation', () => {
   });
 
   it('role/status changes revoke existing sessions immediately', async () => {
-    const created = await ok(t.call('admin.updateStaff', a.sa, { mode: 'CREATE', phone: '33000051', fullName: 'Revocable Tech', role: 'TECHNICIAN' }, idemKey()));
+    const created = await ok(t.call('admin.updateStaff', a.sa, { mode: 'CREATE', phone: '33000051', fullName: 'Revocable Tech', role: 'TECHNICIAN', branchId: 'BR-0001' }, idemKey()));
     const tok = await t.tokenFor(String(created.userId));
     expect((await t.call('tech.queues', tok, {})).status).toBe(200);
     await new Promise((r) => setTimeout(r, 1100)); // iat has second resolution

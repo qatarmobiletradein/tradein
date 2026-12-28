@@ -35,7 +35,7 @@
  *             sign-in, as in "phone" mode.
  */
 import type { Queryable } from '../../database/src/db.js';
-import { ASSIGNABLE_ROLES, KIOSK_ROLES, PLATFORM_ROLES, VENDOR_ROLES, type Role } from '../../domain/src/constants.js';
+import { ASSIGNABLE_ROLES, KIOSK_ROLES, PLATFORM_ROLES, ROLES, VENDOR_ROLES, type Role } from '../../domain/src/constants.js';
 import { normalizePhone, staffLoginEmail } from '../../shared/src/text.js';
 import type { AccessClaims } from './jwt.js';
 
@@ -56,7 +56,7 @@ export interface Principal {
 
 interface StaffRow {
   id: string; auth_user_id: string | null; full_name: string; phone: string; email: string | null; username?: string | null; role: string | null;
-  vendor_id: string | null; branch_id: string | null; status: string; auth_valid_after: Date;
+  vendor_id: string | null; branch_id: string | null; working_branch_id?: string | null; status: string; auth_valid_after: Date;
   vendor_status: string | null; branch_active: boolean | null; branch_vendor_id: string | null;
 }
 interface CustomerRow {
@@ -110,10 +110,10 @@ const sameEmail = (a: string | null | undefined, b: string | null | undefined) =
 
 const STAFF_SQL = `
   select u.id, u.auth_user_id, u.full_name, u.phone, u.email, u.username, u.role, u.vendor_id, u.branch_id, u.status,
-         u.auth_valid_after, v.status as vendor_status, b.active as branch_active, b.vendor_id as branch_vendor_id
+         u.working_branch_id, u.auth_valid_after, v.status as vendor_status, b.active as branch_active, b.vendor_id as branch_vendor_id
     from public.app_users u
-    left join public.vendors v on v.id = u.vendor_id
-    left join public.branches b on b.id = u.branch_id`;
+    left join public.branches b on b.id = case when u.role = 'STORE_MANAGER' then u.working_branch_id else u.branch_id end
+    left join public.vendors v on v.id = case when u.role = 'STORE_MANAGER' then b.vendor_id else u.vendor_id end`;
 
 /** Supabase stores phones as E.164 without "+": "97455123456". */
 export function phoneFromClaims(c: AccessClaims): string {
@@ -125,6 +125,14 @@ export function staffPrincipal(u: StaffRow, authUserId: string): Principal | nul
   if (u.status !== 'ACTIVE') return null;
   const role = (u.role ?? '') as Role;
   if (!role || !(ASSIGNABLE_ROLES as readonly string[]).includes(role)) return null;
+  if (role === ROLES.STORE_MANAGER) {
+    // Every branch, working at the one they chose. A closed branch only means "choose again", never a locked account.
+    const open = !!u.working_branch_id && u.branch_active === true && u.vendor_status === 'ACTIVE';
+    return {
+      principalType: 'STAFF', principalId: u.id, authUserId, phone: u.phone, name: u.full_name, role,
+      vendorId: open ? u.branch_vendor_id ?? '' : '', branchId: open ? u.working_branch_id ?? '' : '', isPlatform: false, isVendorScoped: false,
+    };
+  }
   const vendorId = u.vendor_id ?? '';
   const branchId = u.branch_id ?? '';
   if (VENDOR_ROLES.includes(role) && !vendorId) return null;
@@ -137,7 +145,8 @@ export function staffPrincipal(u: StaffRow, authUserId: string): Principal | nul
   }
   return {
     principalType: 'STAFF', principalId: u.id, authUserId, phone: u.phone, name: u.full_name, role,
-    vendorId, branchId, isPlatform: PLATFORM_ROLES.includes(role), isVendorScoped: VENDOR_ROLES.includes(role),
+    // A technician placed at a partner or a branch is confined to it like any scoped person (owner decision 2026-12-28).
+    vendorId, branchId, isPlatform: PLATFORM_ROLES.includes(role) && !(role === ROLES.TECHNICIAN && vendorId), isVendorScoped: VENDOR_ROLES.includes(role),
   };
 }
 

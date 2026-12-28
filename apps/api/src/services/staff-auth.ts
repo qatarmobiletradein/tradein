@@ -38,7 +38,8 @@ import type pg from 'pg';
 import { advisoryXactLock, withTransaction } from '../../../../packages/database/src/db.js';
 import { ACTIONS } from '../../../../packages/domain/src/constants.js';
 import { REFUSAL_MESSAGES, resolvePrincipal } from '../../../../packages/auth/src/principal.js';
-import { AppError, fail } from '../../../../packages/shared/src/errors.js';
+import { canGrantRole, deny, requireCanAdministerTarget } from '../../../../packages/auth/src/authz.js';
+import { AppError, fail, forbidden } from '../../../../packages/shared/src/errors.js';
 import { STAFF_USERNAME_DOMAIN, maskEmail, normalizeEmail, normalizeUsername, sha256Hex, staffLoginEmail, trim } from '../../../../packages/shared/src/text.js';
 import type { Ctx, Deps, RequestMeta } from '../context.js';
 import { audit, writeAudit } from '../lib/audit.js';
@@ -284,10 +285,17 @@ async function ensureStaffIdentity(deps: Deps, meta: RequestMeta, s: StaffRow): 
  */
 export async function adminSetStaffPassword(ctx: Ctx, p: { userId?: string; password?: string }) {
   const deps = ctx.deps;
-  const s = (await ctx.db.query<StaffRow & { full_name: string; username: string | null }>(
-    'select id, email, status, auth_user_id, full_name, username from public.app_users where id = $1', [trim(p.userId)])).rows[0];
+  const s = (await ctx.db.query<StaffRow & { full_name: string; username: string | null; role: string | null; vendor_id: string | null; branch_id: string | null }>(
+    'select id, email, status, auth_user_id, full_name, username, role, vendor_id, branch_id from public.app_users where id = $1', [trim(p.userId)])).rows[0];
   if (!s) throw fail('That user does not exist.');
   if (s.id === ctx.p.principalId) throw fail('Change your own password with "Set or reset password" on Staff sign-in.');
+  // Managers set passwords too (owner decision 2026-12-28), only for people below them: knowing somebody's password
+  // is being them, so never for an equal and never for a role they could not have created.
+  requireCanAdministerTarget(ctx, s);
+  if (ctx.p.role !== 'SUPER_ADMIN' && (s.role === ctx.p.role || !canGrantRole(ctx.p, s.role ?? ''))) {
+    deny(ctx, 'staff.password.rank', s.id);
+    throw forbidden('Only a platform owner can set the password of this account.');
+  }
   // A work email, or a username for staff without one (owner request 2026-12-16).
   const email = normalizeEmail(s.email) || staffLoginEmail(null, s.username);
   if (!email) throw fail('This person has no work email or username yet. Add one first — staff sign in with it and a password.');

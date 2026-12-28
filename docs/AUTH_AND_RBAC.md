@@ -99,13 +99,20 @@ Sign-in actions are served **only** by `/v1/auth/*` (stricter rate limit). Per-I
 
 **Rule that matters most:** partner, branch and role always come from the principal (database, via a verified token). The only ids taken from a request are the object being acted on, and that object is loaded with scope. A branch user submitting another branch's id gets "not found" (tested).
 
-### ROLE_GRANTS (who may assign what; from 3.1 `00_Config.gs`)
+### ROLE_GRANTS (who may create or assign what)
 | Actor | May assign |
 |---|---|
-| SUPER_ADMIN | all staff roles |
-| QM_ADMIN | QM_ADMIN, TECHNICIAN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF |
+| SUPER_ADMIN | all staff roles except the retired KIOSK_ADMIN |
+| QM_ADMIN | QM_ADMIN, TECHNICIAN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF, KIOSK_AGENT (Staff), STORE_MANAGER |
+| STORE_MANAGER, STOCK_MANAGER | KIOSK_AGENT (Staff), at any open branch; they see and change nobody else |
 | VENDOR_ADMIN | VENDOR_MANAGER, VENDOR_STAFF (own partner) |
 | VENDOR_MANAGER | VENDOR_STAFF (own partner, own branch if bound) |
+
+### Staff by branch (owner decision 2026-12-28)
+- **No admin per branch.** `KIOSK_ADMIN` is retired: nobody can grant it, and migration `20261228000200` turned the existing accounts into normal staff at the same branch.
+- **A branch is required** when counter staff or a technician is created. A technician with a branch sees that branch only (API and RLS); one from before keeps every branch until assigned.
+- **STORE_MANAGER** covers every branch and works at the one they choose (`app_users.working_branch_id`, `kiosk.chooseBranch`). Only they do the manager work at a counter: change a value, enter an unlisted device, change a repair price, cancel a completed sale, edit the branch's services.
+- **Passwords.** The people above may set the password of somebody they could have created, never of an equal; only SUPER_ADMIN sets anyone else's.
 
 ## RLS (defence in depth)
 

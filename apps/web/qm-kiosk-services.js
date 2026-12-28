@@ -870,7 +870,7 @@
   }
   QM.route('a-kiosk', function () {
     var wrap = el('div');
-    wrap.appendChild(el('p', 'soft', 'The branches\u2019 repairs, screen-protection products and store items. An item for "Every branch" is offered at all branches; a branch admin adds their own branch\u2019s items.'));
+    wrap.appendChild(el('p', 'soft', 'The branches\u2019 repairs, screen-protection products and store items. An item for "Every branch" is offered at all branches; a store manager adds their branch\u2019s items.'));
     var bar = el('div', 'kq-actions'); wrap.appendChild(bar);
     var h1 = el('h3', null, 'Services & prices'); wrap.appendChild(h1);
     var t1 = el('div'); wrap.appendChild(t1);

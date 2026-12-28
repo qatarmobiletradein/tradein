@@ -13,9 +13,14 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     t = await createTestApp(); a = await actors(t);
     const mk = async (phone: string, role: string, branchId: string, username: string) =>
       String((await ok(t.call('admin.updateStaff', a.sa, { mode: 'CREATE', phone, fullName: `Kiosk ${username}`, role, vendorId: 'VND-001', branchId, username }, idemKey()))).userId);
-    admin = await t.tokenFor(await mk('55000701', 'KIOSK_ADMIN', 'BR-0001', 'ks.admin'));
+    const manager = async (phone: string, branchId: string, username: string) => {
+      const token = await t.tokenFor(await mk(phone, 'STORE_MANAGER', '', username));
+      await ok(t.call('kiosk.chooseBranch', token, { branchId }));
+      return token;
+    };
+    admin = await manager('55000701', 'BR-0001', 'ks.admin');
     agent = await t.tokenFor(await mk('55000702', 'KIOSK_AGENT', 'BR-0001', 'ks.agent'));
-    other = await t.tokenFor(await mk('55000703', 'KIOSK_ADMIN', 'BR-0002', 'ks.other'));
+    other = await manager('55000703', 'BR-0002', 'ks.other');
     cid = ((await ok(t.call('kiosk.registerCustomer', agent, { fullName: 'Service Customer', phone: '55000799' }, idemKey()))).customer as { customerId: string }).customerId;
   });
   afterAll(async () => { await t?.close(); });

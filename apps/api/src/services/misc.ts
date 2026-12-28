@@ -40,21 +40,21 @@ export async function globalSearch(ctx: Ctx, p: { query?: string }) {
       : { sql: `${alias}vendor_id = $1`, params: [ctx.p.vendorId] };
   };
   const full = canSeeFullImei(ctx.p);
-  const technician = ctx.p.isPlatform && !isPlatformAdmin(ctx.p);
+  const technician = ctx.p.role === 'TECHNICIAN' || (ctx.p.isPlatform && !isPlatformAdmin(ctx.p));
 
   const s = scope();
   const trades = (await ctx.db.query<TradeInRow>(`select * from public.trade_ins where ${s.sql} order by created_at desc limit 20000`, s.params)).rows.filter((t) => {
     if (t.id.toLowerCase().includes(q) || (t.customer_name ?? '').toLowerCase().includes(q) || (t.model_snapshot ?? '').toLowerCase().includes(q)) return true;
     if (digits.length >= 4) {
       // Only somebody allowed to see an IMEI may search by one (technicians may not).
-      if ((full || !ctx.p.isPlatform) && digitsOnly(t.imei).includes(digits)) return true;
+      if ((full || !technician) && digitsOnly(t.imei).includes(digits)) return true;
       if (phoneKey(t.customer_phone).includes(digits.slice(-8))) return true;
     }
     return false;
   });
   add('Trade-ins', 'TRADEIN', trades.map((t) => ({
     id: t.id, title: t.id, subtitle: [t.brand_snapshot, t.model_snapshot, t.storage_snapshot].filter(Boolean).join(' '),
-    detail: t.customer_name ?? '', status: t.status, extra: full ? (t.imei ?? '') : (ctx.p.isPlatform ? '' : maskImei(t.imei)),
+    detail: t.customer_name ?? '', status: t.status, extra: full ? (t.imei ?? '') : (technician ? '' : maskImei(t.imei)),
   })));
 
   if (!technician) {
