@@ -503,4 +503,27 @@
       return card;
     };
   }
+
+  /* ---------------------------------------------------------------- technician: a trade-in found by search (owner 2026-12-28)
+     The search opened the admin's trade-in page, which a technician may not see ("no permission"). A technician now goes
+     where the trade-in is in their own work: the inspection (start or continue), or the queue that holds it. */
+  if (typeof window.openSearchResult === 'function' && !window.openSearchResult._qmTech) {
+    var baseOpen = window.openSearchResult;
+    window.openSearchResult = function (kind, id) {
+      var me = (QM.state && QM.state.me) || {};
+      if (kind !== 'TRADEIN' || me.role !== 'TECHNICIAN') return baseOpen.apply(this, arguments);
+      QM.call('tech.queues', {}).then(function (res) {
+        if (!res || !res.ok) { QM.toast((res && res.message) || 'Could not open the trade-in.', 'danger'); return; }
+        function has(list) { return (res[list] || []).some(function (t) { return t.tradeInId === id; }); }
+        if (has('waiting') || has('inProgress')) {
+          if (typeof window.openInspection === 'function') { window.openInspection(id); return; }
+        }
+        var where = has('readyToReceive') ? ['t-receive', 'Ready to receive'] : has('awaitingCustomer') ? ['t-offers', 'Waiting for the customer'] :
+          has('returns') ? ['t-returns', 'Returns'] : has('awaitingOwner') ? ['t-owner', 'With the owner'] : has('awaitingCustomerAck') ? ['t-ack', 'Awaiting customer'] : null;
+        if (where) { QM.go(where[0]); QM.toast(id + ' is in \u201c' + where[1] + '\u201d.', 'ok'); return; }
+        QM.toast(id + ': nothing for the technician to do on this trade-in now.', 'ok');
+      });
+    };
+    window.openSearchResult._qmTech = true;
+  }
 })();

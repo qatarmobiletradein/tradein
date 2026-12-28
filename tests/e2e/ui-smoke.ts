@@ -82,7 +82,7 @@ async function main(): Promise<void> {
   }
   for (const r of results) console.log(r);
   if (errors.length) { console.log('BROWSER ERRORS:'); for (const e of errors) console.log(`  ${e}`); process.exitCode = 1; }
-  if (results.length !== 32) process.exitCode = 1;
+  if (results.length !== 33) process.exitCode = 1;
 }
 
 async function runPhoneMode(browser: PwBrowser): Promise<void> {
@@ -595,8 +595,13 @@ async function runImeiMode(browser: PwBrowser): Promise<void> {
     await tp.locator('input.code-input').fill(t.sms.lastCodeFor('+97430000003')!);
     await tp.getByRole('button', { name: 'Sign in' }).click({ timeout: 1500 }).catch(() => undefined);
     await tp.locator(STAFF_PORTAL).first().waitFor({ timeout: 15_000 });
-    await tp.evaluate(`openInspection(${JSON.stringify(pending.tradeInId)})`);
+    // A trade-in found with the search opens the technician's inspection, not the admin page (owner 2026-12-28).
+    const found = await tp.evaluate<{ groups: { kind: string; results: { id: string }[] }[] }>(`QM.call('search.global', { query: ${JSON.stringify(pending.tradeInId)} })`);
+    if (!found.groups.some((g) => g.kind === 'TRADEIN' && g.results.some((r) => r.id === pending.tradeInId))) throw new Error('technician search did not find the trade-in');
+    await tp.evaluate(`openSearchResult('TRADEIN', ${JSON.stringify(pending.tradeInId)})`);
     await tp.locator('[data-qm=imei-manual]').waitFor({ timeout: 10_000 });
+    if (/permission/i.test((await tp.locator('#content').textContent()) ?? '')) throw new Error('technician: no permission from the search');
+    results.push('PASS technician: a trade-in found with the search opens its inspection');
     const checkDisabled = () => tp.evaluate<boolean>(`[...document.querySelectorAll('button')].find(b => /Check IMEI/.test(b.textContent)).disabled`);
     if (!(await checkDisabled())) throw new Error('Check IMEI should wait for a confirmed IMEI');
     await tp.locator('input[data-qm-imei]').fill(pending.imei);
