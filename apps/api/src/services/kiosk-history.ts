@@ -47,7 +47,7 @@ export async function kioskHistory(ctx: Ctx, p: { query?: string }) {
     `select t.id, t.branch_id, b.name as branch_name, t.customer_name, t.customer_phone, t.brand_snapshot, t.model_snapshot, t.storage_snapshot, t.imei,
             t.serial_number, t.status, t.grade_code, t.estimated_value, t.final_customer_value, t.created_at, t.channel
        from public.trade_ins t join public.branches b on b.id = t.branch_id
-      where t.vendor_id = $1
+      where (t.vendor_id = $1 or (t.channel = 'ONLINE' and t.status = 'PENDING_TECHNICIAN'))
         and (($2::text is not null and right(regexp_replace(coalesce(t.customer_phone, ''), '\\D', '', 'g'), 8) = $2)
           or ($3::text is not null and (upper(t.imei) = $3 or upper(coalesce(t.serial_number, '')) = $3)))
       order by t.created_at desc limit 100`, [vendorId, phone8, imei])).rows;
@@ -75,7 +75,8 @@ export async function kioskHistory(ctx: Ctx, p: { query?: string }) {
         device: [t.brand_snapshot, t.model_snapshot, t.storage_snapshot].filter(Boolean).join(' '),
         status: t.status, statusLabel: CUSTOMER_STATUS_TEXT[t.status as TradeInStatus]?.label ?? statusLabel(t.status), amount: value === null ? null : centsToNumber(value),
         detail: [t.channel === 'ONLINE' ? 'Ordered online' : '', t.grade_code ? `Grade ${t.grade_code}` : '', t.final_customer_value === null && value !== null ? 'estimate' : ''].filter(Boolean).join(' · '),
-        resumable: t.branch_id === own && (t.channel === 'ONLINE' ? ['PENDING_TECHNICIAN', 'INSPECTION_IN_PROGRESS'] : TRADE_IN_OPEN).includes(t.status),
+        resumable: t.channel === 'ONLINE' ? (t.branch_id === own ? ['PENDING_TECHNICIAN', 'INSPECTION_IN_PROGRESS'].includes(t.status) : t.status === 'PENDING_TECHNICIAN')
+          : t.branch_id === own && TRADE_IN_OPEN.includes(t.status),
         online: t.channel === 'ONLINE',
       };
     }),

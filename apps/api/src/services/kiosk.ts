@@ -71,7 +71,7 @@ export async function findCustomer(ctx: Ctx, p: { phone?: string }) {
     ok: true, found: true,
     customer: { customerId: c.id, name: c.full_name, phone: formatPhone(c.phone), email: c.email ? maskEmail(c.email) : '' },
     // The customer's online trade-ins waiting at this branch (owner request 2026-12-28): the counter inspects them.
-    onlineTradeIns: (await onlineWaiting(ctx, ctx.p.branchId as string, c.id)).map(onlineView),
+    onlineTradeIns: (await onlineWaiting(ctx, ctx.p.branchId as string, c.id)).map((r) => onlineView(r, ctx.p.branchId as string)),
   };
 }
 
@@ -137,15 +137,20 @@ async function counterTradeIn(ctx: Ctx, k: { vendorId: string; branchId: string 
  */
 const ONLINE_WAITING = ['PENDING_TECHNICIAN', 'INSPECTION_IN_PROGRESS'];
 interface OnlineRow { id: string; customer_name: string; customer_phone: string; brand_snapshot: string | null; model_snapshot: string | null; storage_snapshot: string | null;
-  imei: string | null; status: string; estimated_value: string | null; created_at: Date }
+  imei: string | null; status: string; estimated_value: string | null; created_at: Date; branch_id?: string; branch_name?: string | null }
 async function onlineWaiting(ctx: Ctx, branchId: string, customerId?: string): Promise<OnlineRow[]> {
+  // With a customer: their online orders at any branch (owner 2026-12-28: the customer may come to another counter);
+  // an order of another branch only while nobody has started inspecting it. Without: this branch's waiting orders.
   return (await ctx.db.query<OnlineRow>(
-    `select id, customer_name, customer_phone, brand_snapshot, model_snapshot, storage_snapshot, imei, status, estimated_value, created_at
-       from public.trade_ins where branch_id = $1 and channel = 'ONLINE' and status = any($2::text[]) and ($3::text is null or customer_id = $3)
-      order by created_at desc limit 100`, [branchId, ONLINE_WAITING, customerId ?? null])).rows;
+    `select t.id, t.customer_name, t.customer_phone, t.brand_snapshot, t.model_snapshot, t.storage_snapshot, t.imei, t.status, t.estimated_value, t.created_at,
+            t.branch_id, b.name as branch_name
+       from public.trade_ins t left join public.branches b on b.id = t.branch_id
+      where t.channel = 'ONLINE' and t.status = any($2::text[])
+        and (($3::text is null and t.branch_id = $1) or ($3::text is not null and t.customer_id = $3 and (t.branch_id = $1 or t.status = 'PENDING_TECHNICIAN')))
+      order by t.created_at desc limit 100`, [branchId, ONLINE_WAITING, customerId ?? null])).rows;
 }
-function onlineView(r: OnlineRow) {
-  return { tradeInId: r.id, customer: r.customer_name, phone: maskPhone(r.customer_phone), imei: r.imei ? maskImei(r.imei) : '',
+function onlineView(r: OnlineRow, here?: string) {
+  return { here: !here || r.branch_id === here, branchName: r.branch_name ?? '', tradeInId: r.id, customer: r.customer_name, phone: maskPhone(r.customer_phone), imei: r.imei ? maskImei(r.imei) : '',
     device: [r.brand_snapshot, r.model_snapshot, r.storage_snapshot].filter(Boolean).join(' '), status: r.status,
     estimate: r.estimated_value === null ? null : centsToNumber(toCentsOrNull(r.estimated_value) ?? 0), createdAt: fmtDateTime(r.created_at) };
 }
@@ -157,13 +162,17 @@ export async function takeOnline(ctx: Ctx, p: { tradeInId?: string }) {
     brand_snapshot: string | null; model_snapshot: string | null; storage_snapshot: string | null; imei: string | null }>(
     `select id, branch_id, channel, status, customer_name, customer_phone, brand_snapshot, model_snapshot, storage_snapshot, imei
        from public.trade_ins where id = $1 for update`, [trim(p.tradeInId)])).rows[0];
-  if (!t || t.branch_id !== k.branchId) { if (t) deny(ctx, 'kiosk.takeOnline.branch', t.id); throw notFound('Trade-in not found at this branch.'); }
+  if (!t) throw notFound('Trade-in not found.');
   const device = [t.brand_snapshot, t.model_snapshot, t.storage_snapshot].filter(Boolean).join(' ');
+  // An online order of another branch moves to this counter, but only before anyone has started inspecting it.
+  const moved = t.branch_id !== k.branchId;
+  if (moved && (t.channel !== 'ONLINE' || t.status !== 'PENDING_TECHNICIAN')) { deny(ctx, 'kiosk.takeOnline.branch', t.id); throw notFound('Trade-in not found at this branch.'); }
   if (t.channel === 'KIOSK') return { ok: true, tradeInId: t.id, customer: t.customer_name, phone: maskPhone(t.customer_phone), device, imei: t.imei ?? '' };
   if (!ONLINE_WAITING.includes(t.status)) throw fail(`This online trade-in is "${statusLabel(t.status)}" and cannot be inspected at the counter.`);
-  await ctx.db.query(`update public.trade_ins set channel = 'KIOSK', created_by_staff = coalesce(created_by_staff, $2), updated_at = now() where id = $1`, [t.id, ctx.p.principalId]);
+  await ctx.db.query(`update public.trade_ins set channel = 'KIOSK', created_by_staff = coalesce(created_by_staff, $2), vendor_id = $3, branch_id = $4, updated_at = now() where id = $1`,
+    [t.id, ctx.p.principalId, k.vendorId, k.branchId]);
   await audit(ctx, ACTIONS.KIOSK_ONLINE_TAKEN, 'TRADEIN', t.id, { oldValue: 'ONLINE', newValue: 'KIOSK', vendorId: k.vendorId, branchId: k.branchId,
-    details: { note: 'Online trade-in taken over at the counter for inspection', status: t.status } });
+    details: { note: 'Online trade-in taken over at the counter for inspection', status: t.status, ...(moved ? { movedFromBranch: t.branch_id } : {}) } });
   return { ok: true, tradeInId: t.id, customer: t.customer_name, phone: maskPhone(t.customer_phone), device, imei: t.imei ?? '', message: 'The online trade-in is now at the counter. Inspect the device.' };
 }
 
@@ -190,8 +199,8 @@ async function refuseOpenTradeIn(ctx: Ctx, k: { branchId: string }, typed: strin
       device: [t.brand_snapshot, t.model_snapshot, t.storage_snapshot].filter(Boolean).join(' '),
     });
   }
-  if (t.branch_id === k.branchId && t.channel === 'ONLINE' && ONLINE_WAITING.includes(t.status)) {
-    throw fail(`This device has an online trade-in for this branch (${t.id}). Inspect it at the counter.`, {
+  if (t.channel === 'ONLINE' && (t.branch_id === k.branchId ? ONLINE_WAITING.includes(t.status) : t.status === 'PENDING_TECHNICIAN')) {
+    throw fail(`This device has an online trade-in (${t.id}). Start its inspection here.`, {
       openTradeInId: t.id, canTakeOnline: true, customer: t.customer_name, phone: maskPhone(t.customer_phone),
       device: [t.brand_snapshot, t.model_snapshot, t.storage_snapshot].filter(Boolean).join(' '),
     });
@@ -211,7 +220,7 @@ export async function kioskTradeIns(ctx: Ctx) {
        where branch_id = $1 and channel = 'KIOSK' and (created_at > now() - interval '30 days' or status = any($2::text[]))
        order by created_at desc limit 200`, [k.branchId, RESUMABLE])).rows;
   return {
-    ok: true, currency: CURRENCY, online: (await onlineWaiting(ctx, k.branchId)).map(onlineView),
+    ok: true, currency: CURRENCY, online: (await onlineWaiting(ctx, k.branchId)).map((r) => onlineView(r)),
     tradeIns: rows.map((r) => ({
       tradeInId: r.id, customer: r.customer_name, phone: maskPhone(r.customer_phone),
       device: [r.brand_snapshot, r.model_snapshot, r.storage_snapshot].filter(Boolean).join(' '),

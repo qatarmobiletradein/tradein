@@ -206,9 +206,15 @@ describe.skipIf(!HAS_DB)('kiosk admin and the whole trade-in at the counter', ()
     await ok(t.call('kiosk.inspectionDone', agent, { tradeInId: online.tradeInId }, idemKey()));
     const res = await ok(t.call('kiosk.finishTradeIn', agent, { tradeInId: online.tradeInId, customerAgreed: true }, idemKey()));
     expect(res.tradeInId).toBe(online.tradeInId);
-    // Another branch's online order is not the counter's.
+    // The customer ordered for another branch but came to this counter: the order shows here and moves to this counter.
     const elsewhere = await submit(t, a.customer, { branchId: 'BR-0002' });
-    expect((await t.call('kiosk.takeOnline', agent, { tradeInId: elsewhere.tradeInId })).status).toBe(404);
+    const again = await ok(t.call('kiosk.findCustomer', agent, { phone }));
+    expect((again.onlineTradeIns as { tradeInId: string; here: boolean }[]).find((x) => x.tradeInId === elsewhere.tradeInId)).toMatchObject({ here: false });
+    await ok(t.call('kiosk.takeOnline', agent, { tradeInId: elsewhere.tradeInId }));
+    expect((await t.deps.pool.query('select branch_id, channel from public.trade_ins where id = $1', [elsewhere.tradeInId])).rows[0]).toEqual({ branch_id: 'BR-0001', channel: 'KIOSK' });
+    // A counter trade-in of another branch is never taken.
+    const other = (await t.deps.pool.query(`select id from public.trade_ins where channel = 'KIOSK' and branch_id <> 'BR-0001' limit 1`)).rows[0];
+    if (other) expect((await t.call('kiosk.takeOnline', agent, { tradeInId: other.id })).status).toBe(404);
   });
 
   it('a device that is not in the list: the kiosk admin writes it and its base price; graded and valued as usual', async () => {
