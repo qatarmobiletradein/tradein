@@ -600,7 +600,7 @@ async function runImeiMode(browser: PwBrowser): Promise<void> {
     if (!found.groups.some((g) => g.kind === 'TRADEIN' && g.results.some((r) => r.id === pending.tradeInId))) throw new Error('technician search did not find the trade-in');
     await tp.evaluate(`openSearchResult('TRADEIN', ${JSON.stringify(pending.tradeInId)})`);
     await tp.locator('[data-qm=imei-manual]').waitFor({ timeout: 10_000 });
-    if (/permission/i.test((await tp.locator('#content').textContent()) ?? '')) throw new Error('technician: no permission from the search');
+    if (/permission/i.test(await tp.evaluate<string>(`(document.querySelector('#content') || document.body).textContent || ''`))) throw new Error('technician: no permission from the search');
     results.push('PASS technician: a trade-in found with the search opens its inspection');
     const checkDisabled = () => tp.evaluate<boolean>(`[...document.querySelectorAll('button')].find(b => /Check IMEI/.test(b.textContent)).disabled`);
     if (!(await checkDisabled())) throw new Error('Check IMEI should wait for a confirmed IMEI');

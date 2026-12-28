@@ -1058,7 +1058,7 @@
               if (!u.email && !u.username) { QM.toast('Give this person a work email or a username first — staff sign in with it and a password.', 'danger'); return; }
               var body = el('div');
               body.appendChild(el('p', null, 'New password for ' + u.name + ' (' + (u.email || 'username ' + u.username) + '). Tell them this password; every earlier sign-in of theirs ends.'));
-              var pw = QM.input('password', '', 'At least 12 characters, letters and a number');
+              var pw = QM.input('password', '', 'At least 6 characters');
               pw.setAttribute('autocomplete', 'new-password'); pw.setAttribute('data-qm', 'staff-new-password');
               var pw2 = QM.input('password', '', 'Repeat the password');
               pw2.setAttribute('autocomplete', 'new-password');
@@ -1068,7 +1068,7 @@
               body.appendChild(QM.field('New password', pw)); body.appendChild(QM.field('Repeat', pw2)); body.appendChild(show);
               QM.modal({ title: 'Set password', body: body, confirmLabel: 'Set password', collect: function () {
                 var v = pw.value;
-                if (v.length < 12 || !/[A-Za-z]/.test(v) || !/\d/.test(v)) { QM.toast('At least 12 characters, with letters and at least one number.', 'danger'); return false; }
+                if (v.length < 6) { QM.toast('At least 6 characters.', 'danger'); return false; }
                 if (v !== pw2.value) { QM.toast('The two passwords are not the same.', 'danger'); return false; }
                 return v;
               } }).then(function (v) {

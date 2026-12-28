@@ -693,10 +693,10 @@
   function setPassword(u) {
     var body = el('div');
     body.appendChild(el('p', null, 'New password for ' + u.name + ' (' + (u.username || u.email) + '). Tell them this password; every earlier sign-in of theirs ends.'));
-    var pw = QM.input('password', '', 'At least 12 characters, letters and a number'); pw.setAttribute('data-qm', 'kiosk-staff-newpw');
+    var pw = QM.input('password', '', 'At least 6 characters'); pw.setAttribute('data-qm', 'kiosk-staff-newpw');
     body.appendChild(QM.field('New password', pw));
     QM.modal({ title: 'Set password', body: body, confirmLabel: 'Set password', collect: function () {
-      if (pw.value.length < 12) { QM.toast('At least 12 characters, with letters and a number.', 'danger'); return false; }
+      if (pw.value.length < 6) { QM.toast('At least 6 characters.', 'danger'); return false; }
       return { password: pw.value };
     } }).then(function (x) {
       if (!x) return;

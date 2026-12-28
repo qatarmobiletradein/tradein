@@ -81,14 +81,14 @@ function requirePasswordMode(deps: Deps) {
   if (deps.config.STAFF_SIGN_IN === 'phone') throw fail(NOT_ENABLED);
 }
 
-/** The password rules the API enforces (Supabase Auth's own policy should be set at least as strict). */
-export function passwordProblem(password: string, email: string, minLength: number): string | null {
-  const rule = `Choose a password of at least ${minLength} characters, with letters and at least one number.`;
-  if (password.length < minLength || !/[A-Za-z]/.test(password) || !/\d/.test(password)) return rule;
+/**
+ * The password rules the API enforces. Owner request 2026-12-28: accept any password — only
+ * Supabase Auth's own floor (6 characters) and bcrypt's 72-byte limit remain.
+ */
+export function passwordProblem(password: string, _email: string, minLength: number): string | null {
+  if (password.length < minLength) return `Choose a password of at least ${minLength} characters.`;
   // Supabase Auth stores passwords with bcrypt, which reads at most 72 bytes.
   if (Buffer.byteLength(password, 'utf8') > 72) return 'Choose a password of at most 72 characters.';
-  const local = email.split('@')[0] ?? '';
-  if (local.length >= 3 && password.toLowerCase().includes(local.toLowerCase())) return 'Do not use your email address in your password.';
   return null;
 }
 

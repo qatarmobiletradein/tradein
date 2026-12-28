@@ -68,7 +68,7 @@ describe.skipIf(!HAS_DB)('customer accounts without SMS', () => {
     const oldSession = await t.tokenFor('CUS-00001');
     await new Promise((r) => setTimeout(r, 1100));
     expect((await post('/v1/auth/customer/login', { identifier: phone, password: PW })).status).toBeGreaterThanOrEqual(400);
-    expect((await t.call('admin.setCustomerPassword', a.sa, { customerId: 'CUS-00001', password: 'short' })).body.message).toMatch(/at least 8/);
+    expect((await t.call('admin.setCustomerPassword', a.sa, { customerId: 'CUS-00001', password: 'abc' })).body.message).toMatch(/at least 6/);
     expect((await t.call('admin.setCustomerPassword', a.staffSouq, { customerId: 'CUS-00001', password: PW })).status).toBeGreaterThanOrEqual(400);
     const set = await t.call('admin.setCustomerPassword', a.sa, { customerId: 'CUS-00001', password: PW });
     expect(set.status, JSON.stringify(set.body)).toBe(200);

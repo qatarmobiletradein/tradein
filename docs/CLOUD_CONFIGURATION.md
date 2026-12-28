@@ -50,7 +50,7 @@ The following must never reach a browser: the service-role / secret key, the dat
 | `CUSTOM_SMS_URL` / `CUSTOM_SMS_KEY` | if `custom` | key **SECRET** | URL must be https. |
 | `IDEMPOTENCY_KEY_REQUIRED` | leave unset (= `true`) | no | `false` is refused in staging/production. |
 | `STAFF_SIGN_IN` | leave unset (= `password` in staging/production) | no | Owner decision: staff sign in with work email + password; customers keep SMS codes. `phone` is refused in production. |
-| `STAFF_PASSWORD_MIN_LENGTH` | `12` (default) | no | API rule; set Supabase's minimum at least as high (§2). |
+| `STAFF_PASSWORD_MIN_LENGTH` | `6` (default) | no | API rule (owner 2026-12-28: any password of 6+ characters). Supabase minimum must not be higher. |
 | `STAFF_LOGIN_MAX_FAILURES` | `5` (default) | no | Wrong passwords per address per 15 minutes before sign-in for that address pauses. |
 | `STAFF_RESET_EMAILS_PER_HOUR` | `25` (default) | no | Reset e-mails per hour for **all** staff together; keep it below the project's Supabase e-mail limit (§2). Raise both together if you have many staff. |
 | `SUPABASE_AUTH_FORWARD_CLIENT_IP` | `true` **after** switching on Supabase's IP forwarding (§2); otherwise unset | no | Sends the person's IP to Supabase Auth (`Sb-Forwarded-For`) with the new secret key, so Supabase's per-IP limits apply per person instead of to the API's single IP. Refused with a legacy key. *Not verified on Supabase Cloud — test on staging (sign-in still works; Supabase Auth logs show client IPs).* |

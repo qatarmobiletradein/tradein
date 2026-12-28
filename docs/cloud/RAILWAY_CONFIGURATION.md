@@ -36,7 +36,7 @@
 | `SUPABASE_JWT_AUDIENCE` | `authenticated` | no |
 | `IDEMPOTENCY_KEY_REQUIRED` | `true` | no |
 | `STAFF_SIGN_IN` | `password` | no |
-| `STAFF_PASSWORD_MIN_LENGTH` | `12` | no |
+| `STAFF_PASSWORD_MIN_LENGTH` | `6` | no |
 | `STAFF_LOGIN_MAX_FAILURES` | `5` | no |
 | `STAFF_RESET_EMAILS_PER_HOUR` | `25` | no |
 | `SMS_PROVIDER` | `none` (allowed in staging only; production refuses it) | no |

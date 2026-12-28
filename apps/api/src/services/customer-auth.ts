@@ -38,9 +38,8 @@ function requirePasswordMode(deps: Deps) {
 
 /** The customer password rule (Supabase Auth's own policy should be set no stricter than this). */
 export function customerPasswordProblem(password: string, minLength: number): string | null {
-  if (password.length < minLength || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-    return `Choose a password of at least ${minLength} characters, with letters and at least one number.`;
-  }
+  // Owner request 2026-12-28: any password of at least the minimum length.
+  if (password.length < minLength) return `Choose a password of at least ${minLength} characters.`;
   // Supabase Auth stores passwords with bcrypt, which reads at most 72 bytes.
   if (Buffer.byteLength(password, 'utf8') > 72) return 'Choose a password of at most 72 characters.';
   return null;

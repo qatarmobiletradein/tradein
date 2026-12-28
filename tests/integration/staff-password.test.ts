@@ -121,10 +121,9 @@ describe.skipIf(!HAS_DB)('staff sign-in with email and password', () => {
     const again = await resetStart(email);
     expect(again.status).toBe(429);
     const code = lastMail(email)!;
-    const weak = await resetFinish(email, code, 'short1');
+    const weak = await resetFinish(email, code, 'abc12');
     expect(weak.status).toBe(422);
-    expect(weak.body.message).toMatch(/at least 12 characters/);
-    expect((await resetFinish(email, code, 'usr-00003-Long-Password1')).body.message).toMatch(/email address/);
+    expect(weak.body.message).toMatch(/at least 6 characters/);
     const ok = await resetFinish(email, code, GOOD);
     expect(ok.status).toBe(200);
     expect(ok.body.portal).toBe('technician');
@@ -196,7 +195,7 @@ describe.skipIf(!HAS_DB)('staff sign-in with email and password', () => {
   it('the owner sets a staff password from User management: the person signs in with it; earlier sessions end; not for oneself or other roles', async () => {
     const email = 'usr-00004@staff.example.test';
     const pw = 'Owner-Set-2026q';
-    expect((await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: 'short1' })).body.message).toMatch(/12/);
+    expect((await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: 'abc' })).body.message).toMatch(/at least 6/);
     const set = await t.call('admin.setStaffPassword', admin, { userId: 'USR-00004', password: pw });
     expect(set.status, JSON.stringify(set.body)).toBe(200);
     expect(String(set.body.message)).toContain(email);
@@ -362,11 +361,14 @@ describe('staff sign-in configuration and password rules', () => {
     expect(() => loadConfig({ ...base, APP_ENV: 'production', STAFF_SIGN_IN: 'phone' })).toThrow(/STAFF_SIGN_IN=phone is refused in production/);
   });
   it('password rules', () => {
-    expect(passwordProblem('Staging-Demo-2026x', 'a@b.qa', 12)).toBeNull();
-    expect(passwordProblem('short1A', 'a@b.qa', 12)).toMatch(/at least 12/);
-    expect(passwordProblem('onlyletterslong', 'a@b.qa', 12)).toMatch(/number/);
-    expect(passwordProblem('ali.hassan-2026-x', 'ali.hassan@qm.qa', 12)).toMatch(/email address/);
-    expect(passwordProblem(`a${'é'.repeat(40)}1`, 'a@b.qa', 12)).toMatch(/at most 72/);
+    // Owner request 2026-12-28: any password of at least 6 characters.
+    expect(passwordProblem('Staging-Demo-2026x', 'a@b.qa', 6)).toBeNull();
+    expect(passwordProblem('123456', 'a@b.qa', 6)).toBeNull();
+    expect(passwordProblem('abcdef', 'a@b.qa', 6)).toBeNull();
+    expect(passwordProblem('ali.hassan', 'ali.hassan@qm.qa', 6)).toBeNull();
+    expect(passwordProblem('abc12', 'a@b.qa', 6)).toMatch(/at least 6/);
+    expect(passwordProblem(`a${'é'.repeat(40)}1`, 'a@b.qa', 6)).toMatch(/at most 72/);
+    expect(loadConfig({ ...base, APP_ENV: 'staging' }).STAFF_PASSWORD_MIN_LENGTH).toBe(6);
   });
   it('sign-in addresses are ASCII only (no case-folding tricks), one @, a dotted domain', () => {
     expect(normalizeEmail(' Ali.Hassan@QM.qa ')).toBe('ali.hassan@qm.qa');

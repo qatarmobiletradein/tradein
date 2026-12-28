@@ -274,12 +274,12 @@
   function setCustomerPassword(r) {
     var box = document.createElement('div');
     box.appendChild(QM.el('p', null, 'New password for ' + r.name + ' (' + r.phone + '). Tell the customer this password; every earlier sign-in of this customer ends.'));
-    var pw = QM.input('text', '', 'At least 8 characters, letters and a number');
+    var pw = QM.input('text', '', 'At least 6 characters');
     pw.setAttribute('autocomplete', 'off');
     pw.setAttribute('data-qm', 'cust-new-password');
     box.appendChild(QM.field('New password', pw));
     QM.modal({ title: 'Set customer password', body: box, confirmLabel: 'Set password',
-      collect: function () { var v = pw.value; if (v.length < 8 || !/[A-Za-z]/.test(v) || !/\d/.test(v)) { QM.toast('At least 8 characters, with letters and at least one number.', 'danger'); return false; } return v; }
+      collect: function () { var v = pw.value; if (v.length < 6) { QM.toast('At least 6 characters.', 'danger'); return false; } return v; }
     }).then(function (v) {
       if (!v) return;
       QM.call('admin.setCustomerPassword', { customerId: r.customerId, password: v }).then(function (res) { QM.report(res); });

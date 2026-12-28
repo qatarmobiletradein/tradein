@@ -125,8 +125,8 @@ const EnvSchema = z.object({
    * staging/production, code in development/test.
    */
   CUSTOMER_SIGN_IN: z.enum(['password', 'code']).optional(),
-  CUSTOMER_PASSWORD_MIN_LENGTH: boundedInt(8, 6, 64),
-  STAFF_PASSWORD_MIN_LENGTH: boundedInt(12, 8, 64),
+  CUSTOMER_PASSWORD_MIN_LENGTH: boundedInt(6, 6, 64),
+  STAFF_PASSWORD_MIN_LENGTH: boundedInt(6, 6, 64),
   /** Wrong passwords per staff email in 15 minutes before sign-in is paused for that email. */
   STAFF_LOGIN_MAX_FAILURES: boundedInt(5, 3, 20),
   /** Reset e-mails sent per hour across ALL staff — keep below the project's Supabase e-mail limit. */
