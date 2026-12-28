@@ -149,7 +149,7 @@
   style.textContent = 'input[type=password]{width:100%;min-height:44px;padding:.55rem .7rem;border:1px solid var(--line);' +
     'border-radius:var(--radius);font-size:16px;font-family:inherit;color:var(--ink);background:var(--surface);}';
   document.head.appendChild(style);
-  var PASSWORD_HINT = 'At least 12 characters, with letters and at least one number. Do not reuse your email address.';
+  var PASSWORD_HINT = 'At least 8 characters, with letters and at least one number. Do not reuse your email address.';
 
   window.buildAuthScreen = function (mode) {
     legacyBuild(mode);

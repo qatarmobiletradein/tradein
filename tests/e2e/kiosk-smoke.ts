@@ -13,6 +13,7 @@
  *   QM_PLAYWRIGHT=playwright bash tests/scripts/with-local-postgres.sh npx tsx tests/e2e/kiosk-smoke.ts
  */
 import { execFileSync } from 'node:child_process';
+import ExcelJS from 'exceljs';
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -443,7 +444,7 @@ async function main() {
     await p.locator('[data-qm="user-phone"]').fill('55000612');
     await p.locator('[data-qm="user-branch"]').selectOption('BR-0001');
     await p.locator('[data-qm="user-username"]').fill('counter.agent');
-    await p.locator('[data-qm="user-password"]').fill('Counter-Agent-2026');
+    await p.locator('[data-qm="user-password"]').fill('Count-88');
     await p.screenshot({ path: `${OUT}/user-add.png` });
     await p.getByRole('button', { name: 'Add user', exact: true }).click();
     await p.locator('tr:has-text("Counter Agent")').first().waitFor({ timeout: 10_000 });
@@ -456,7 +457,7 @@ async function main() {
     await p.locator('[data-qm="kiosk-signin"]').waitFor({ timeout: 10_000 });
     check(true, 'sign-out returns to the kiosk sign-in');
     await p.locator('[data-qm="staff-login-id"]').fill('counter.agent');
-    await p.locator('input[type=password]').fill('Counter-Agent-2026');
+    await p.locator('input[type=password]').fill('Count-88');
     await p.getByRole('button', { name: 'Sign in' }).click();
     await p.locator('[data-qm="kiosk-tradein"]').waitFor({ timeout: 10_000 });
     check(await p.locator('[data-qm="kiosk-users"]').count() === 0, 'the agent signs in; no Users screen for an agent');
@@ -556,9 +557,49 @@ async function main() {
     await s.locator('[data-qm="buy-price"]').first().fill('160');
     await s.screenshot({ path: `${OUT}/purchase-new-barcode.png`, fullPage: true });
     await s.locator('[data-qm="purchase-save"]').click();
+    await s.getByRole('button', { name: 'Yes, add and receive' }).click();
     await s.waitForTimeout(1200);
     const nb = (await t.deps.pool.query(`select i.sell_price, l.quantity from public.kiosk_stock_items i join public.kiosk_stock_levels l on l.stock_item_id = i.id where i.sku = 'NEW-E2E-001'`)).rows[0];
     check(Number(nb?.sell_price) === 160 && nb?.quantity === 2, `purchase: a new barcode becomes a product with its price and stock (${JSON.stringify(nb)})`);
+    // Goods receipt (owner request 2026-12-28): the item popup while typing, serial numbers, the Excel sample filled in and uploaded.
+    await s.evaluate("QM.go('s-purchase')");
+    await s.locator('[data-qm="purchase-store"]').selectOption('BR-0001');
+    await s.locator('[data-qm="buy-name"]').first().pressSequentially('batt s22');
+    await s.locator('[data-qm="item-suggest"] [role=option]').first().waitFor({ timeout: 5_000 });
+    const popup = String(await s.locator('[data-qm="item-suggest"]').innerText()).replace(/\s+/g, ' ');
+    check(/Galaxy S22 battery/.test(popup) && /SP-S22-BAT/.test(popup) && /Stock 7/.test(popup) && !/Pixel/.test(popup), `goods receipt: typing words in the description pops up the matching item (${popup})`);
+    await s.screenshot({ path: `${OUT}/grpo-popup.png` });
+    await s.locator('[data-qm="buy-name"]').first().press('ArrowDown'); await s.locator('[data-qm="buy-name"]').first().press('Enter');
+    check(await s.locator('[data-qm="buy-sku"]').first().inputValue() === 'SP-S22-BAT', 'goods receipt: Enter fills the part no. and the description');
+    await s.locator('[data-qm="buy-serial"]').first().fill('SN1 SN2');
+    check(await s.locator('[data-qm="line-qty"]').first().inputValue() === '2', 'goods receipt: the qty is counted from the serial numbers');
+    await s.locator('[data-qm="buy-sku"]').nth(1).pressSequentially('new-e');
+    await s.locator('[data-qm="item-suggest"] [role=option]').first().click();
+    check(await s.locator('[data-qm="buy-name"]').nth(1).inputValue() === 'Pixel 8 battery', 'goods receipt: a tap in the part no. popup fills the line');
+    await s.locator('[data-qm="line-qty"]').nth(1).fill('1');
+    const [dl] = await Promise.all([s.waitForEvent('download'), s.locator('[data-qm="gr-sample"]').click()]);
+    const sample = `${OUT}/${dl.suggestedFilename()}`; await dl.saveAs(sample);
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(sample);
+    check(wb.worksheets.map((x) => x.name).join() === 'Goods receipt,Example,Item list', `the Excel sample: ${wb.worksheets.map((x) => x.name).join()}`);
+    wb.worksheets[0]!.addRow(['SP-S22-BAT', '', '', 5]); wb.worksheets[0]!.addRow(['XL-001', 'Excel camera lens', '', 3, 10, 25]);
+    await wb.xlsx.writeFile(sample);
+    await s.locator('[data-qm="gr-file"]').setInputFiles(sample);
+    await s.locator('[data-qm="gr-new"]:visible').first().waitFor({ timeout: 10_000 });
+    const sumText = String(await s.locator('[data-qm="gr-sum"]').innerText());
+    check(/^4 line\(s\) • 3 part no\(s\) • Total qty: 11/.test(sumText), `the uploaded rows join the typed ones for checking (${sumText})`);
+    await s.waitForTimeout(300);
+    await s.screenshot({ path: `${OUT}/grpo-form.png`, fullPage: true });
+    for (const w of [360, 1280]) {
+      await s.setViewportSize({ width: w, height: 860 }); await s.waitForTimeout(150);
+      const over = await s.evaluate('document.documentElement.scrollWidth - innerWidth') as number;
+      check(over <= 0, `${w}px: no sideways scroll on the goods receipt (${over})`);
+      if (w === 360) await s.screenshot({ path: `${OUT}/grpo-360.png`, fullPage: true });
+    }
+    await s.locator('[data-qm="purchase-save"]').click();
+    await s.getByRole('button', { name: 'Yes, add and receive' }).click();
+    await s.waitForTimeout(1200);
+    const gr = (await t.deps.pool.query(`select i.sku, l.quantity from public.kiosk_stock_items i join public.kiosk_stock_levels l on l.stock_item_id = i.id where i.sku in ('SP-S22-BAT','NEW-E2E-001','XL-001') order by 1`)).rows;
+    check(JSON.stringify(gr.map((x: { quantity: number }) => x.quantity)) === '[3,14,3]', `goods received: typed, tapped and uploaded lines are all in the store (${JSON.stringify(gr)})`);
     await s.evaluate("QM.go('s-speed')");
     await s.locator('[data-qm="speed-export"]').waitFor({ timeout: 10_000 });
     await s.screenshot({ path: `${OUT}/fast-slow.png`, fullPage: true });

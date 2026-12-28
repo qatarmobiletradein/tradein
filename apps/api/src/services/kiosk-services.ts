@@ -961,47 +961,77 @@ export async function bulkStockItems(ctx: Ctx, p: { section?: string; branchId?:
 }
 
 async function purchaseInto(ctx: Ctx, st: { branchId: string; vendorId: string; name: string }, supplier: string | null, reference: string | null, note: string,
-  lines: { id: string; name: string; qty: number; costC: number | null }[], poId: string | null = null) {
+  lines: { id: string; name: string; qty: number; costC: number | null; serials?: string[] }[], poId: string | null = null) {
   const pid = await nextId(ctx.db, 'KPU');
   const total = lines.reduce((a, l) => a + (l.costC ?? 0) * l.qty, 0);
   await ctx.db.query(`insert into public.kiosk_purchases (id, branch_id, supplier, reference, note, total_cost, lines, created_by, po_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
     [pid, st.branchId, supplier, reference, note || null, centsToDecimal(total),
-      JSON.stringify(lines.map((l) => ({ stockItemId: l.id, name: l.name, quantity: l.qty, unitCost: l.costC === null ? null : centsToNumber(l.costC) }))), ctx.p.name, poId]);
-  for (const l of lines) await moveStock(ctx, st.branchId, l.id, l.qty, 'PURCHASE', { refId: pid, note: [poId, supplier, reference, note].filter(Boolean).join(' · ') || undefined });
+      JSON.stringify(lines.map((l) => ({ stockItemId: l.id, name: l.name, quantity: l.qty, unitCost: l.costC === null ? null : centsToNumber(l.costC),
+        ...(l.serials?.length ? { serials: l.serials } : {}) }))), ctx.p.name, poId]);
+  for (const l of lines) {
+    const sn = l.serials?.length ? `S/N ${l.serials.slice(0, 10).join(', ')}${l.serials.length > 10 ? ` +${l.serials.length - 10} more` : ''}` : '';
+    await moveStock(ctx, st.branchId, l.id, l.qty, 'PURCHASE', { refId: pid, note: [poId, supplier, reference, note, sn].filter(Boolean).join(' · ') || undefined });
+  }
   await audit(ctx, ACTIONS.KIOSK_PURCHASE, 'KIOSK_PURCHASE', pid, { newValue: centsToNumber(total), vendorId: st.vendorId, branchId: st.branchId,
     details: { supplier: supplier ?? undefined, lines: lines.map((l) => `${l.qty} x ${l.name}`) } });
   return pid;
 }
 
-/** stock.purchase: stock bought into one store. A cost given updates the item's unit cost. */
-export async function stockPurchase(ctx: Ctx, p: { branchId?: string; supplier?: string; reference?: string; note?: string; section?: string;
-  lines?: { stockItemId?: string; sku?: string; name?: string; quantity?: unknown; unitCost?: unknown; sellPrice?: unknown }[] }) {
+/** Serial numbers typed or scanned into one box: separated by spaces, commas, semicolons or new lines. */
+export const serialsOf = (v: unknown): string[] => trim(String(v ?? '')).split(/[\s,;]+/).filter(Boolean);
+
+/**
+ * stock.purchase: the goods receipt (GRPO, owner request 2026-12-28) — stock bought into one store. A cost given updates the
+ * item's unit cost. Serial numbers are optional; where given, the quantity is their number. They are kept on the receipt.
+ */
+export async function stockPurchase(ctx: Ctx, p: { branchId?: string; supplier?: string; reference?: string; note?: string; section?: string; brandId?: string;
+  lines?: { stockItemId?: string; sku?: string; name?: string; serials?: string; quantity?: unknown; unitCost?: unknown; sellPrice?: unknown }[] }) {
   const st = await storeOf(ctx, p.branchId);
   // Each line: barcode, name, quantity, cost (optional), selling price (owner request 2026-12-20). A barcode that is not in the
   // stock catalogue is a new product: it is added (in the chosen section, no stock yet) when the order is saved.
   const want = (p.lines ?? []).filter((l) => trim(l.stockItemId) || trim(l.sku) || trim(l.name));
   if (!want.length) throw fail('Add at least one item.');
-  const lines: { id: string; name: string; qty: number; costC: number | null; sellC: number | null }[] = [];
+  const lines: { id: string; name: string; qty: number; costC: number | null; sellC: number | null; serials: string[] }[] = [];
+  const seen = new Set<string>();
   for (const [n, l] of want.entries()) {
     const at = `Line ${n + 1}: `;
     let it = trim(l.stockItemId) ? (await ctx.db.query<{ id: string; name: string; unit_cost: string | null }>('select id, name, unit_cost from public.kiosk_stock_items where id = $1', [trim(l.stockItemId)])).rows[0] : undefined;
     if (!it && trim(l.sku)) it = (await ctx.db.query<{ id: string; name: string; unit_cost: string | null }>('select id, name, unit_cost from public.kiosk_stock_items where lower(sku) = lower($1)', [trim(l.sku)])).rows[0];
-    const qty = (() => { try { return qtyOf(l.quantity); } catch (e) { throw fail(at + (e as Error).message); } })();
+    const serials = serialsOf(l.serials);
+    if (serials.some((s) => s.length > 60)) throw fail(at + 'a serial number is at most 60 characters.');
+    const qty = serials.length || (() => { try { return qtyOf(l.quantity); } catch (e) { throw fail(at + (e as Error).message); } })();
     const costC = (() => { try { return moneyOrNull(l.unitCost, 'cost'); } catch (e) { throw fail(at + (e as Error).message); } })();
     const sellC = (() => { try { return moneyOrNull(l.sellPrice, 'selling price'); } catch (e) { throw fail(at + (e as Error).message); } })();
     if (!it) {
       const name = trim(l.name).replace(/\s+/g, ' ');
       if (name.length < 2) throw fail(at + 'a new barcode needs the product name.');
-      const made = await saveStockItem(ctx, { section: trim(p.section) || 'SPARE_PARTS', name, sku: trim(l.sku) || undefined,
+      const made = await saveStockItem(ctx, { section: trim(p.section) || 'SPARE_PARTS', name, sku: trim(l.sku) || undefined, brandId: trim(p.brandId) || undefined,
         sellPrice: sellC === null ? 0 : centsToNumber(sellC), unitCost: costC === null ? '' : centsToNumber(costC) });
       it = { id: String(made.stockItemId), name, unit_cost: costC === null ? null : centsToDecimal(costC) };
     }
-    lines.push({ id: it.id, name: it.name, qty, costC: costC ?? toCentsOrNull(it.unit_cost), sellC });
+    for (const s of serials) {
+      const k = `${it.id}|${s.toLowerCase()}`;
+      if (seen.has(k)) throw fail(`${at}the serial number ${s} is on this receipt twice.`);
+      seen.add(k);
+    }
+    // The same part on several rows is one line (kept apart where the cost differs, or only some pieces have a serial number).
+    const cost = costC ?? toCentsOrNull(it.unit_cost);
+    const same = lines.find((x) => x.id === it!.id && x.costC === cost && (x.serials.length > 0) === (serials.length > 0));
+    if (same) { same.qty += qty; same.serials.push(...serials); if (sellC !== null) same.sellC = sellC; }
+    else lines.push({ id: it.id, name: it.name, qty, costC: cost, sellC, serials });
+  }
+  // A piece is received once: the same serial number of the same part on an earlier receipt is a mistake.
+  for (const l of lines.filter((x) => x.serials.length)) {
+    const dup = (await ctx.db.query<{ id: string; serial: string }>(
+      `select p.id, s.serial from public.kiosk_purchases p, jsonb_array_elements(p.lines) x, jsonb_array_elements_text(x -> 'serials') s(serial)
+        where jsonb_typeof(x -> 'serials') = 'array' and x ->> 'stockItemId' = $1 and lower(s.serial) = any($2::text[]) limit 1`,
+      [l.id, l.serials.map((s) => s.toLowerCase())])).rows[0];
+    if (dup) throw fail(`${l.name}: the serial number ${dup.serial} was already received (${dup.id}).`);
   }
   for (const l of lines) if (l.costC !== null) await ctx.db.query('update public.kiosk_stock_items set unit_cost = $2, updated_at = now() where id = $1', [l.id, centsToDecimal(l.costC)]);
   for (const l of lines) if (l.sellC !== null) await ctx.db.query('update public.kiosk_stock_items set sell_price = $2, updated_at = now() where id = $1', [l.id, centsToDecimal(l.sellC)]);
   const pid = await purchaseInto(ctx, st, trim(p.supplier) || null, trim(p.reference) || null, trim(p.note), lines);
-  return { ok: true, purchaseId: pid, message: `Purchase ${pid}: ${lines.reduce((a, l) => a + l.qty, 0)} item(s) into ${st.name}.` };
+  return { ok: true, purchaseId: pid, message: `Goods receipt ${pid}: ${lines.reduce((a, l) => a + l.qty, 0)} item(s) into ${st.name}.` };
 }
 
 /** stock.transfer: stock moved from one store to another. */

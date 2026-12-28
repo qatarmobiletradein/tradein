@@ -22,7 +22,7 @@ Settings and variable names: `CLOUD_CONFIGURATION.md`. Placeholders look like `<
 4. API keys → create a **publishable** and a **secret** key *(verify the screen name)*.
 5. Auth → signing keys → note the **JWKS URL** `https://<staging-ref>.supabase.co/auth/v1/.well-known/jwks.json`.
 6. Auth → Phone → enable. OTP length 6, expiry 300 s. Turn off anonymous sign-ins and unused providers.
-7. Auth → Email → enable, "Confirm email" on. Password: minimum 12, letters + digits, leaked-password protection if your plan has it, **"Require current password when changing password" off**. Email OTP expiry 900 s.
+7. Auth → Email → enable, "Confirm email" on. Password: minimum 8, letters + digits, leaked-password protection if your plan has it, **"Require current password when changing password" off**. Email OTP expiry 900 s.
 8. Auth → SMTP → your SMTP server (sender on your domain). Auth → Rate Limits → raise the e-mail limit above Supabase's starting 30/hour if many staff will reset at once.
 9. Auth → Email templates → **Reset password** → the subject and body in `CLOUD_CONFIGURATION.md` ("Reset password e-mail template") — it must contain `{{ .Token }}`.
 10. Leave the Send SMS hook for step 5 (it needs the Railway URL).
