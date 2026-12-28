@@ -34,8 +34,8 @@ interface PwLocator { first(): PwLocator; last(): PwLocator; nth(i: number): PwL
 interface PwPage {
   on(ev: 'pageerror', fn: (e: Error) => void): void; on(ev: 'console', fn: (m: { type(): string; text(): string }) => void): void;
   on(ev: 'request', fn: (r: { url(): string }) => void): void; addInitScript(script: string): Promise<void>;
-  evaluate<T = unknown>(fn: string): Promise<T>;
-  goto(url: string): Promise<unknown>; locator(sel: string, o?: never): PwLocator; getByRole(role: string, o: { name: string }): PwLocator;
+  evaluate<T = unknown>(fn: string): Promise<T>; waitForFunction(fn: string, o?: { timeout?: number }): Promise<unknown>;
+  goto(url: string): Promise<unknown>; locator(sel: string, o?: never): PwLocator; getByRole(role: string, o: { name: string; exact?: boolean }): PwLocator;
   waitForTimeout(ms: number): Promise<void>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
 }
 interface PwBrowser { newContext(): Promise<{ newPage(): Promise<PwPage>; close(): Promise<void> }>; close(): Promise<void> }
@@ -82,7 +82,7 @@ async function main(): Promise<void> {
   }
   for (const r of results) console.log(r);
   if (errors.length) { console.log('BROWSER ERRORS:'); for (const e of errors) console.log(`  ${e}`); process.exitCode = 1; }
-  if (results.length !== 33) process.exitCode = 1;
+  if (results.length !== 34) process.exitCode = 1;
 }
 
 async function runPhoneMode(browser: PwBrowser): Promise<void> {
@@ -228,6 +228,37 @@ async function runPasswordMode(browser: PwBrowser): Promise<void> {
       await p.screenshot({ path: 'tests/e2e/artifacts/admin-commission-rule.png', fullPage: false });
       if (!/1578\.95/.test(ex) || !/78\.95/.test(ex)) throw new Error(`commission example: ${ex}`);
       results.push('PASS admin commission: share-of-invoice rule with the 1500 -> 1578.95 example');
+      // Staff: a technician is placed at a partner and a branch, or "All partners" / "All branches" (owner 2026-12-28).
+      {
+        const sel = (l: PwLocator, v: string) => (l as unknown as { selectOption(v: string): Promise<unknown> }).selectOption(v);
+        const firstOpt = (q: string) => p.evaluate<string>(`(document.querySelector(${JSON.stringify(q)}).options[0] || {}).textContent || ''`);
+        await p.getByRole('button', { name: 'Cancel' }).click(); // the commission rule dialog from the step above
+        await p.evaluate(`QM.go('a-users')`); // the menu link is the Super Admin's; a Qatar Mobile admin manages staff too
+        await p.locator('[data-qm="user-add"]').click();
+        await sel(p.locator('[data-qm="add-role"]'), 'TECHNICIAN');
+        await p.waitForFunction(`!!document.querySelector('[data-qm="add-vendor"] option[value="VND-001"]')`, { timeout: 10_000 });
+        if ((await firstOpt('[data-qm="add-vendor"]')) !== 'All partners') throw new Error('technician: no "All partners" choice');
+        await sel(p.locator('[data-qm="add-vendor"]'), 'VND-001');
+        if ((await firstOpt('[data-qm="add-branch"]')) !== 'All branches') throw new Error('technician: no "All branches" choice');
+        await sel(p.locator('[data-qm="add-branch"]'), 'BR-0001');
+        await p.locator('[data-qm="add-name"]').fill('Placed Smoke Technician');
+        await p.locator('[data-qm="add-phone"]').fill('3300 0071');
+        await p.locator('[data-qm="add-username"]').fill('placedsmoke');
+        await p.screenshot({ path: 'tests/e2e/artifacts/admin-add-technician-scope.png', fullPage: false });
+        await p.getByRole('button', { name: 'Add', exact: true }).click();
+        await p.waitForFunction(`[...document.querySelectorAll('[data-qm="user-tech-where"]')].some(e => /Mall|BR-0001|·/.test(e.textContent) && !/All partners/.test(e.textContent))`, { timeout: 10_000 });
+        const placed = (await t.deps.pool.query(`select id, vendor_id, branch_id from public.app_users where username = 'placedsmoke'`)).rows[0];
+        if (!placed || placed.vendor_id !== 'VND-001' || placed.branch_id !== 'BR-0001') throw new Error(`technician placed: ${JSON.stringify(placed)}`);
+        // An existing technician: "Partner & branch" on their row, back to all partners.
+        await p.evaluate(`(() => { const r = [...document.querySelectorAll('tr')].find(tr => /placedsmoke/.test(tr.textContent)); r.querySelector('[data-qm="user-tech-scope"]').click(); })()`);
+        await p.waitForFunction(`!!document.querySelector('[data-qm="tech-scope-vendor"] option[value="VND-001"]') && document.querySelector('[data-qm="tech-scope-vendor"]').value === 'VND-001'`, { timeout: 10_000 });
+        await sel(p.locator('[data-qm="tech-scope-vendor"]'), '');
+        await p.getByRole('button', { name: 'Save', exact: true }).click();
+        await p.waitForFunction(`[...document.querySelectorAll('tr')].some(tr => /placedsmoke/.test(tr.textContent) && /All partners/.test(tr.textContent))`, { timeout: 10_000 });
+        const after = (await t.deps.pool.query(`select vendor_id, branch_id from public.app_users where username = 'placedsmoke'`)).rows[0];
+        if (after.vendor_id !== null || after.branch_id !== null) throw new Error(`technician all partners: ${JSON.stringify(after)}`);
+        results.push('PASS admin staff: technician placed at a partner and branch (All partners / All branches), and changed later on their row');
+      }
       await ctx.close();
     }
     // Branch manager: password set through the API, then email + password in the browser; a wrong password first.

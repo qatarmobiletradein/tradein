@@ -54,6 +54,24 @@ export function requireRole(ctx: AuthzCtx, roles: readonly Role[], what = 'role'
 export const isPlatformAdmin = (p: Principal | null): boolean =>
   !!p && p.principalType === 'STAFF' && ADMIN_ONLY.includes(p.role);
 
+/**
+ * A technician an administrator placed at one partner, and maybe one branch of it (owner request
+ * 2026-12-28). No partner = all partners; a partner with no branch = all its branches. A technician
+ * stays platform staff for every technician screen; only the records they reach are narrowed.
+ */
+export const techLimit = (p: Principal): { vendorId: string; branchId: string } | null =>
+  p.principalType === 'STAFF' && p.role === 'TECHNICIAN' && !!p.vendorId ? { vendorId: p.vendorId, branchId: p.branchId } : null;
+
+/** " and vendor_id = $n [and branch_id = $m]" for a placed technician (pushes onto params); '' otherwise. */
+export function techWhere(p: Principal, params: unknown[], alias = ''): string {
+  const lim = techLimit(p);
+  if (!lim) return '';
+  params.push(lim.vendorId);
+  let sql = ` and ${alias}vendor_id = $${params.length}`;
+  if (lim.branchId) { params.push(lim.branchId); sql += ` and ${alias}branch_id = $${params.length}`; }
+  return sql;
+}
+
 export const isBranchScoped = (p: Principal): boolean =>
   p.principalType === 'STAFF' && !p.isPlatform && !!p.branchId;
 
@@ -75,6 +93,11 @@ export function requirePlatform(ctx: AuthzCtx): void {
  */
 export function scopeVendor(ctx: AuthzCtx, requested: string | null | undefined): string | null {
   const wanted = (requested ?? '').trim();
+  const lim = techLimit(ctx.p);
+  if (lim) {
+    if (wanted && wanted !== lim.vendorId) { deny(ctx, 'scope.vendor', `requested ${wanted}`); throw forbidden(); }
+    return lim.vendorId;
+  }
   if (ctx.p.isPlatform) return wanted || null;
   if (!ctx.p.vendorId) throw forbidden('Your account is not linked to a vendor.');
   if (wanted && wanted !== ctx.p.vendorId) {
@@ -92,7 +115,7 @@ export function scopeVendor(ctx: AuthzCtx, requested: string | null | undefined)
  */
 export async function scopeBranch(ctx: AuthzCtx, requested: string | null | undefined): Promise<string | null> {
   const wanted = (requested ?? '').trim();
-  if (ctx.p.isPlatform) return wanted || null;
+  if (ctx.p.isPlatform && !techLimit(ctx.p)) return wanted || null;
   if (wanted) {
     const r = await ctx.db.query<{ vendor_id: string }>('select vendor_id from public.branches where id = $1', [wanted]);
     if (!r.rows[0] || r.rows[0].vendor_id !== ctx.p.vendorId) {
@@ -120,7 +143,7 @@ export async function assertBranchBelongsTo(db: Queryable, branchId: string, ven
 
 /** The record-level rule shared by trade-ins, vouchers and collection notes. */
 function inScope(ctx: AuthzCtx, row: { vendor_id: string; branch_id: string | null }, what: string, id: string, message: string): void {
-  if (ctx.p.isPlatform) return;
+  if (ctx.p.isPlatform && !techLimit(ctx.p)) return;
   if (row.vendor_id !== ctx.p.vendorId) {
     deny(ctx, `object.${what}`, id);
     throw notFound(message);
@@ -332,6 +355,18 @@ export async function resolveAssignableScope(
     if (!isPlatformAdmin(ctx.p)) {
       deny(ctx, 'staff.scope.platformRole', role);
       throw forbidden('You cannot assign that role.');
+    }
+    // A technician may be placed at one partner, and one branch of it; blank = all (owner 2026-12-28).
+    if (role === 'TECHNICIAN') {
+      const tv = (requestedVendorId ?? '').trim();
+      const tb = (requestedBranchId ?? '').trim();
+      if (!tv) {
+        if (tb) throw new AppError('BUSINESS_RULE', 'Choose the partner of that branch.');
+        return { vendorId: '', branchId: '' };
+      }
+      const v = await ctx.db.query<{ status: string }>('select status from public.vendors where id = $1', [tv]);
+      if (!v.rows[0] || v.rows[0].status !== 'ACTIVE') throw new AppError('BUSINESS_RULE', 'That vendor is not active.');
+      return { vendorId: tv, branchId: tb ? (await assertBranchBelongsTo(ctx.db, tb, tv)).id : '' };
     }
     return { vendorId: '', branchId: '' };
   }

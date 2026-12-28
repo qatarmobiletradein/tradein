@@ -5,7 +5,7 @@
  */
 import { CURRENCY, PHOTO_CATEGORIES, ROLE_LABELS } from '../../../../packages/domain/src/constants.js';
 import { assessmentComparison, customerAnswerSummary } from '../../../../packages/domain/src/questionnaire.js';
-import { canSeeFullImei, isBranchScoped, isPlatformAdmin, loadTradeInScoped, requirePlatform, settlementVisibleTo } from '../../../../packages/auth/src/authz.js';
+import { canSeeFullImei, isBranchScoped, isPlatformAdmin, loadTradeInScoped, requirePlatform, settlementVisibleTo, techLimit } from '../../../../packages/auth/src/authz.js';
 import { formatMoney, toCentsOrNull } from '../../../../packages/shared/src/money.js';
 import { digitsOnly, formatPhone, maskImei, phoneKey, trim, truthy } from '../../../../packages/shared/src/text.js';
 import { fmtDateTime, inDateRange } from '../../../../packages/shared/src/time.js';
@@ -34,7 +34,7 @@ export async function globalSearch(ctx: Ctx, p: { query?: string }) {
   };
   const L = new Lookups(ctx.db);
   const scope = (alias = '') => {
-    if (ctx.p.isPlatform) return { sql: 'true', params: [] as unknown[] };
+    if (ctx.p.isPlatform && !techLimit(ctx.p)) return { sql: 'true', params: [] as unknown[] };
     return ctx.p.branchId
       ? { sql: `${alias}vendor_id = $1 and ${alias}branch_id = $2`, params: [ctx.p.vendorId, ctx.p.branchId] }
       : { sql: `${alias}vendor_id = $1`, params: [ctx.p.vendorId] };

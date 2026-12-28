@@ -986,30 +986,62 @@
   /* ================================================================ user management (Super Admin) */
 
   // A member of staff with a username (and an email when they have one of their own), owner request 2026-12-16.
+  /**
+   * Partner + branch pickers. allMode() true (a technician): blank = "All partners" / "All branches"
+   * (owner request 2026-12-28); otherwise blank asks for a choice.
+   */
+  function scopePickers(vendorId, branchId, allMode) {
+    var vendor = select([{ value: '', label: '' }], '');
+    var branch = select([{ value: '', label: '' }], '');
+    var byId = {};
+    function fillBranches(keep) {
+      while (branch.options.length) branch.remove(0);
+      var o0 = document.createElement('option'); o0.value = ''; branch.appendChild(o0);
+      ((byId[vendor.value] || {}).branches || []).forEach(function (b) { var o = document.createElement('option'); o.value = b.branchId; o.textContent = b.name; branch.appendChild(o); });
+      branch.value = keep || '';
+      relabel();
+    }
+    function relabel() {
+      var all = allMode();
+      vendor.options[0].textContent = all ? 'All partners' : 'Not a partner role';
+      branch.options[0].textContent = all ? (vendor.value ? 'All branches' : 'All branches of all partners') : (vendor.value ? 'Choose the branch' : 'Choose the store first');
+      branch.disabled = all && !vendor.value;
+    }
+    QM.call('public.vendorContext', {}).then(function (v) {
+      ((v && v.vendors) || []).forEach(function (x) { byId[x.vendorId] = x; var o = document.createElement('option'); o.value = x.vendorId; o.textContent = x.name; vendor.appendChild(o); });
+      vendor.value = vendorId || '';
+      fillBranches(branchId);
+    });
+    vendor.addEventListener('change', function () { fillBranches(''); });
+    relabel();
+    return { vendor: vendor, branch: branch, relabel: relabel };
+  }
+
   function addStaffMember() {
     var body = el('div');
     var name = QM.input('text', '', 'Full name'); name.setAttribute('data-qm', 'add-name');
     var phone = QM.input('tel', '', '3312 3456'); phone.setAttribute('data-qm', 'add-phone');
     var roles = [['TECHNICIAN', 'Technician'], ['KIOSK_ADMIN', 'Branch admin'], ['KIOSK_AGENT', 'Staff'], ['VENDOR_STAFF', 'Partner staff'], ['VENDOR_MANAGER', 'Partner manager'], ['VENDOR_ADMIN', 'Partner admin'], ['ACCOUNTANT', 'Accountant'], ['QM_ADMIN', 'Qatar Mobile admin']];
     var role = select(roles.map(function (r) { return { value: r[0], label: r[1] }; }), 'TECHNICIAN'); role.setAttribute('data-qm', 'add-role');
-    var vendor = select([{ value: '', label: 'Not a partner role' }], ''); vendor.setAttribute('data-qm', 'add-vendor');
     // A kiosk agent works at one kiosk: the store and the branch that host it (2026-12-17).
-    var branch = select([{ value: '', label: 'Choose the store first' }], ''); branch.setAttribute('data-qm', 'add-branch');
-    var vendorsById = {};
-    QM.call('public.vendorContext', {}).then(function (v) { ((v && v.vendors) || []).forEach(function (x) { vendorsById[x.vendorId] = x; var o = document.createElement('option'); o.value = x.vendorId; o.textContent = x.name; vendor.appendChild(o); }); });
-    vendor.addEventListener('change', function () {
-      while (branch.options.length) branch.remove(0);
-      var o0 = document.createElement('option'); o0.value = ''; o0.textContent = vendor.value ? 'Choose the branch' : 'Choose the store first'; branch.appendChild(o0);
-      ((vendorsById[vendor.value] || {}).branches || []).forEach(function (b) { var o = document.createElement('option'); o.value = b.branchId; o.textContent = b.name; branch.appendChild(o); });
-    });
-    var branchField = QM.field('Branch', branch, 'The store branch where the counter is.');
+    // A technician: one partner and one branch, or all partners / all branches (owner 2026-12-28).
     function isKioskRole() { return role.value === 'KIOSK_AGENT' || role.value === 'KIOSK_ADMIN'; }
-    function showBranch() { branchField.style.display = isKioskRole() ? '' : 'none'; }
+    function isTech() { return role.value === 'TECHNICIAN'; }
+    var sp = scopePickers('', '', function () { return isTech(); });
+    var vendor = sp.vendor, branch = sp.branch; vendor.setAttribute('data-qm', 'add-vendor'); branch.setAttribute('data-qm', 'add-branch');
+    var vendorField = QM.field('Partner', vendor);
+    var branchField = QM.field('Branch', branch);
+    function showBranch() {
+      var noPartner = role.value === 'ACCOUNTANT' || role.value === 'QM_ADMIN';
+      vendorField.style.display = noPartner ? 'none' : '';
+      branchField.style.display = isKioskRole() || isTech() ? '' : 'none';
+      sp.relabel();
+    }
     role.addEventListener('change', showBranch);
     var username = QM.input('text', '', 'e.g. rauf'); username.setAttribute('data-qm', 'add-username'); username.setAttribute('autocapitalize', 'none');
     var email = QM.input('email', '', 'Only if they have their own'); email.setAttribute('data-qm', 'add-email');
     body.appendChild(QM.field('Full name', name)); body.appendChild(QM.field('Mobile number', phone));
-    body.appendChild(QM.field('Role', role)); body.appendChild(QM.field('Partner (partner and branch roles)', vendor));
+    body.appendChild(QM.field('Role', role)); body.appendChild(vendorField);
     body.appendChild(branchField); showBranch();
     body.appendChild(QM.field('Username', username, 'They sign in with it. 3 to 32 characters: lower-case letters, digits, dot, dash or underscore.'));
     body.appendChild(QM.field('Work email (optional)', email));
@@ -1018,8 +1050,9 @@
       if (name.value.trim().length < 3) { QM.toast('Enter their full name.', 'danger'); return false; }
       if (!username.value.trim() && !email.value.trim()) { QM.toast('Give a username or a work email.', 'danger'); return false; }
       if (isKioskRole() && (!vendor.value || !branch.value)) { QM.toast('Choose the store and the branch.', 'danger'); return false; }
-      return { mode: 'CREATE', fullName: name.value.trim(), phone: phone.value.trim(), role: role.value, vendorId: vendor.value,
-        branchId: isKioskRole() ? branch.value : '', username: username.value.trim().toLowerCase(), email: email.value.trim() };
+      var noPartner = role.value === 'ACCOUNTANT' || role.value === 'QM_ADMIN';
+      return { mode: 'CREATE', fullName: name.value.trim(), phone: phone.value.trim(), role: role.value, vendorId: noPartner ? '' : vendor.value,
+        branchId: isKioskRole() || isTech() ? branch.value : '', username: username.value.trim().toLowerCase(), email: email.value.trim() };
     } }).then(function (x) {
       if (!x) return;
       x.idempotencyKey = key();
@@ -1038,7 +1071,11 @@
       addBtn.setAttribute('data-qm', 'user-add'); wrap.appendChild(row([addBtn], 'qmp-actions'));
       wrap.appendChild(QM.card('User accounts (' + staff.length + ')', QM.table([
         { key: 'name', label: 'Name', render: function (u) { var d = el('div'); d.appendChild(el('div', 'strong', u.name)); d.appendChild(el('div', 'small muted mono', u.userId)); return d; } },
-        { key: 'roleLabel', label: 'Role', render: function (u) { var d = el('div'); d.appendChild(el('div', null, u.roleLabel)); d.appendChild(el('div', 'small muted', [u.vendorName, u.branchName].filter(Boolean).join(' · '))); return d; } },
+        { key: 'roleLabel', label: 'Role', render: function (u) {
+          var d = el('div'); d.appendChild(el('div', null, u.roleLabel));
+          var where = [u.vendorName, u.branchName].filter(Boolean).join(' · ');
+          if (u.role === 'TECHNICIAN') where = !u.vendorName ? 'All partners' : u.vendorName + ' · ' + (u.branchName || 'All branches');
+          var w = el('div', 'small muted', where); if (u.role === 'TECHNICIAN') w.setAttribute('data-qm', 'user-tech-where'); d.appendChild(w); return d; } },
         { key: 'contact', label: 'Sign-in · contact', render: function (u) { var d = el('div'); d.appendChild(el('div', null, u.email || '')); if (u.username) d.appendChild(el('div', 'small mono', 'Username: ' + u.username)); d.appendChild(el('div', 'small muted', u.phone)); return d; } },
         { key: 'status', label: 'Status', render: function (u) { return pill(u.status === 'ACTIVE' ? 'Active' : u.status === 'DISABLED' ? 'Deactivated' : u.status, u.status === 'ACTIVE' ? 'ok' : u.status === 'DISABLED' ? 'danger' : 'warn'); } },
         { key: 'x', label: '', render: function (u) {
@@ -1087,6 +1124,19 @@
                 .then(function (x) { if (!x) return; QM.call('admin.updateStaff', { userId: u.userId, username: x.username, idempotencyKey: key() }).then(function (r) { if (QM.report(r)) QM.go('a-users'); }); });
             });
             bu.setAttribute('data-qm', 'user-edit-username'); d.appendChild(bu);
+            // Where a technician works: one partner / branch, or all (owner request 2026-12-28).
+            if (u.role === 'TECHNICIAN' && u.userId !== meId) {
+              var bt = small('Partner & branch', function () {
+                var body = el('div');
+                body.appendChild(el('p', null, u.name + ' inspects and receives the trade-ins of this partner and branch only. Choose "All partners" or "All branches" for everything. Saving ends their sign-in; they sign in again.'));
+                var p2 = scopePickers(u.vendorId, u.branchId, function () { return true; });
+                p2.vendor.setAttribute('data-qm', 'tech-scope-vendor'); p2.branch.setAttribute('data-qm', 'tech-scope-branch');
+                body.appendChild(QM.field('Partner', p2.vendor)); body.appendChild(QM.field('Branch', p2.branch));
+                QM.modal({ title: 'Partner & branch for ' + u.name, body: body, confirmLabel: 'Save', collect: function () { return { vendorId: p2.vendor.value, branchId: p2.vendor.value ? p2.branch.value : '' }; } })
+                  .then(function (x) { if (!x) return; QM.call('admin.updateStaff', { userId: u.userId, vendorId: x.vendorId, branchId: x.branchId, idempotencyKey: key() }).then(function (r) { if (QM.report(r)) QM.go('a-users'); }); });
+              });
+              bt.setAttribute('data-qm', 'user-tech-scope'); d.appendChild(bt);
+            }
           }
           if (u.userId !== meId) {
             var bd = small('Delete', function () {

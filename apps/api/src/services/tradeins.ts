@@ -13,7 +13,7 @@ import {
 import { canTransition, inCustody } from '../../../../packages/domain/src/workflow.js';
 import { applyDeviceDefaults, customerAnswersComplete, gradeCustomerAnswers, normalizeCustomerAnswers } from '../../../../packages/domain/src/questionnaire.js';
 import { topGrade } from '../../../../packages/domain/src/grading.js';
-import { assertBranchBelongsTo, deny, loadTradeInScoped, scopeBranch } from '../../../../packages/auth/src/authz.js';
+import { assertBranchBelongsTo, deny, loadTradeInScoped, scopeBranch, techWhere } from '../../../../packages/auth/src/authz.js';
 import { AppError, fail, forbidden, notFound } from '../../../../packages/shared/src/errors.js';
 import {
   centsToDecimal, centsToNumber, clampCents, formatMoney, microToDecimal, toCents, toCentsOrNull, variance, fraction4ToDecimal,
@@ -485,10 +485,11 @@ export async function customerVoucher(ctx: Ctx, p: { tradeInId: string }) {
 const TECH_COLUMNS = '*';
 
 export async function technicianQueues(ctx: Ctx) {
+  const tp: unknown[] = [];
   const r = await ctx.db.query<TradeInRow>(
     `select ${TECH_COLUMNS} from public.trade_ins
-      where status in ('PENDING_TECHNICIAN','INSPECTION_IN_PROGRESS','INSPECTION_COMPLETED','AWAITING_OWNER_APPROVAL','FINAL_OFFER_READY','CUSTOMER_ACCEPTED','RETURN_PENDING')
-      order by created_at desc limit 2000`);
+      where status in ('PENDING_TECHNICIAN','INSPECTION_IN_PROGRESS','INSPECTION_COMPLETED','AWAITING_OWNER_APPROVAL','FINAL_OFFER_READY','CUSTOMER_ACCEPTED','RETURN_PENDING')${techWhere(ctx.p, tp)}
+      order by created_at desc limit 2000`, tp);
   const L = new Lookups(ctx.db);
   const pick = async (s: string[]) => {
     const out = [];
@@ -511,9 +512,10 @@ export async function technicianQueues(ctx: Ctx) {
 }
 
 async function awaitingAckForTechnician(ctx: Ctx, L: Lookups) {
+  const ap: unknown[] = [VOUCHER_DONE_STATUSES];
   const rows = (await ctx.db.query<TradeInRow>(
     `select * from public.trade_ins where voucher_id is not null and customer_ack_status in ('PENDING','NOT_RECEIVED')
-        and status = any($1::text[]) order by updated_at desc limit 100`, [VOUCHER_DONE_STATUSES])).rows;
+        and status = any($1::text[])${techWhere(ctx.p, ap)} order by updated_at desc limit 100`, ap)).rows;
   const out = [];
   for (const t of rows) {
     const ack = (t as PayoutRow).customer_ack_status;
@@ -523,10 +525,11 @@ async function awaitingAckForTechnician(ctx: Ctx, L: Lookups) {
 }
 
 async function completedForTechnician(ctx: Ctx, L: Lookups) {
+  const cp: unknown[] = [VOUCHER_DONE_STATUSES];
   const rows = (await ctx.db.query<TradeInRow>(
     `select * from public.trade_ins where voucher_id is not null and status = any($1::text[])
-        and customer_ack_status in ('CONFIRMED','NOT_REQUIRED') order by updated_at desc limit 50`,
-    [VOUCHER_DONE_STATUSES])).rows;
+        and customer_ack_status in ('CONFIRMED','NOT_REQUIRED')${techWhere(ctx.p, cp)} order by updated_at desc limit 50`,
+    cp)).rows;
   const out = [];
   for (const t of rows) out.push({ ...(await technicianQueueView(L, t)), statusLabel: 'Completed', completed: true, actions: [] });
   return out;

@@ -140,6 +140,33 @@ describe.skipIf(!HAS_DB)('authorization and isolation', () => {
     expect(up.status).toBe(403);
   });
 
+  it('technician placed at one partner and branch (owner 2026-12-28): sees and inspects only there; "all" widens again', async () => {
+    const created = await ok(t.call('admin.updateStaff', a.sa, { mode: 'CREATE', phone: '33000061', fullName: 'Placed Technician', role: 'TECHNICIAN', vendorId: 'VND-001', branchId: 'BR-0001' }, idemKey()));
+    const row = (await t.deps.pool.query('select vendor_id, branch_id from public.app_users where id = $1', [created.userId])).rows[0];
+    expect(row).toEqual({ vendor_id: 'VND-001', branch_id: 'BR-0001' });
+    const mall = await submit(t, a.customer, { branchId: 'BR-0001' });
+    const souq = await submit(t, a.customer, { branchId: 'BR-0002' });
+    const ids = async (tok: string) => ((await ok(t.call('tech.queues', tok, {}))).waiting as { tradeInId: string }[]).map((r) => r.tradeInId);
+    let tok = await t.tokenFor(String(created.userId));
+    expect(await ids(tok)).toContain(mall.tradeInId);
+    expect(await ids(tok)).not.toContain(souq.tradeInId);
+    expect((await t.call('tech.openInspection', tok, { tradeInId: souq.tradeInId }, idemKey())).status).toBe(404);
+    expect((await t.call('tech.openInspection', tok, { tradeInId: mall.tradeInId }, idemKey())).status).toBe(200);
+    const found = await ok(t.call('search.global', tok, { query: souq.tradeInId }));
+    expect(JSON.stringify(found.groups ?? [])).not.toContain(souq.tradeInId);
+    // All branches of the partner.
+    await ok(t.call('admin.updateStaff', a.sa, { userId: created.userId, vendorId: 'VND-001', branchId: '' }, idemKey()));
+    await new Promise((r) => setTimeout(r, 1100)); // the change ended the old sign-in; a new one is issued a second later
+    tok = await t.tokenFor(String(created.userId));
+    expect(await ids(tok)).toContain(souq.tradeInId);
+    // All partners again.
+    await ok(t.call('admin.updateStaff', a.sa, { userId: created.userId, vendorId: '', branchId: '' }, idemKey()));
+    expect((await t.deps.pool.query('select vendor_id, branch_id from public.app_users where id = $1', [created.userId])).rows[0]).toEqual({ vendor_id: null, branch_id: null });
+    // A branch needs its partner.
+    const bad = await t.call('admin.updateStaff', a.sa, { mode: 'CREATE', phone: '33000062', fullName: 'Branch Only Tech', role: 'TECHNICIAN', branchId: 'BR-0001' }, idemKey());
+    expect(bad.status).toBe(422);
+  });
+
   it('role/status changes revoke existing sessions immediately', async () => {
     const created = await ok(t.call('admin.updateStaff', a.sa, { mode: 'CREATE', phone: '33000051', fullName: 'Revocable Tech', role: 'TECHNICIAN' }, idemKey()));
     const tok = await t.tokenFor(String(created.userId));
