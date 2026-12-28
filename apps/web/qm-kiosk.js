@@ -190,7 +190,10 @@
         c.appendChild(el('div', 'soft', r.customerName + (r.customerPhone ? ' \u00b7 ' + r.customerPhone : '')));
         var st = el('div', 'kq-hst'); st.appendChild(el('b', null, r.statusLabel)); if (r.detail) st.appendChild(el('span', 'soft', ' \u00b7 ' + r.detail)); c.appendChild(st);
         var act = null;
-        if (r.kind === 'TRADE_IN' && r.resumable) {
+        if (r.kind === 'TRADE_IN' && r.resumable && r.online) {
+          act = QM.button('Inspect online order', function () { inspectOnline(r.ref); }, 'small');
+          act.setAttribute('data-qm', 'history-inspect-online');
+        } else if (r.kind === 'TRADE_IN' && r.resumable) {
           act = QM.button('Continue', function () { K.customer = { name: r.customerName, phone: r.customerPhone }; startInspection(r.ref, null, r.device); }, 'small');
           act.setAttribute('data-qm', 'history-continue');
         } else if (r.kind !== 'TRADE_IN' && r.ownBranch && S && S.openOrder) {
@@ -232,6 +235,8 @@
     // Open trade-ins first, whatever their age (owner request 2026-12-19): the staff carry on where they stopped.
     var openCard = el('div', 'kq-card'); openCard.setAttribute('data-qm', 'kiosk-open-tradeins'); openCard.hidden = true;
     m.appendChild(openCard);
+    var onlineCard = el('div', 'kq-card'); onlineCard.setAttribute('data-qm', 'kiosk-online-tradeins'); onlineCard.hidden = true;
+    m.appendChild(onlineCard);
     var card = el('div', 'kq-card');
     card.appendChild(el('h2', 'kq-h2', 'Trade-ins at this branch (last 30 days)'));
     var list = el('div'); list.appendChild(QM.loadingBlock ? QM.loadingBlock() : el('p', 'soft', 'Loading…'));
@@ -239,6 +244,12 @@
     QM.call('kiosk.tradeIns', {}).then(function (res) {
       QM.clear(list);
       if (!res || !res.ok) { list.appendChild(el('p', 'soft', (res && res.message) || 'The list could not be loaded.')); return; }
+      if (res.online && res.online.length) {
+        onlineCard.hidden = false;
+        onlineCard.appendChild(el('h2', 'kq-h2', 'Online orders for this branch \u00b7 ' + res.online.length + ' waiting for inspection'));
+        onlineCard.appendChild(el('p', 'soft', 'The customer ordered on the website. When they bring the device, press Inspect.'));
+        onlineCard.appendChild(onlineTable(res.online, 'kiosk-online-inspect'));
+      }
       var open = res.tradeIns.filter(function (r) { return /^(PENDING_TECHNICIAN|INSPECTION_IN_PROGRESS|INSPECTION_COMPLETED)$/.test(r.status); });
       if (open.length) {
         openCard.hidden = false;
@@ -295,11 +306,33 @@
   // A device that already has an open trade-in at this kiosk (owner request 2026-12-19): carry on with it.
   function refused(host, res, fallback, imei) {
     message(host, (res && res.message) || fallback);
+    if (res && res.canTakeOnline && res.openTradeInId) {
+      var bo = QM.button('Inspect online order ' + res.openTradeInId, function () { inspectOnline(res.openTradeInId); });
+      bo.setAttribute('data-qm', 'kiosk-take-online'); bo.style.marginTop = '10px'; host.appendChild(bo); return;
+    }
     if (!res || !res.canContinue || !res.openTradeInId) return;
     var b = QM.button('Continue trade-in ' + res.openTradeInId, function () {
       K.customer = { name: res.customer, phone: res.phone }; startInspection(res.openTradeInId, imei || null, res.device);
     });
     b.setAttribute('data-qm', 'kiosk-continue-open'); b.style.marginTop = '10px'; host.appendChild(b);
+  }
+
+  // An online trade-in of this branch (owner request 2026-12-28): the counter takes it over and inspects it now.
+  function inspectOnline(tradeInId) {
+    QM.call('kiosk.takeOnline', { tradeInId: tradeInId }).then(function (res) {
+      if (!res || !res.ok) { QM.toast((res && res.message) || 'The online order could not be opened.', 'danger'); return; }
+      K.customer = { name: res.customer, phone: res.phone }; startInspection(res.tradeInId, null, res.device);
+    });
+  }
+  function onlineTable(rows, tag) {
+    var sc = el('div', 'kq-scroll');
+    sc.appendChild(QM.table([
+      { key: 'tradeInId', label: 'Reference' }, { key: 'createdAt', label: 'Ordered' }, { key: 'customer', label: 'Customer', render: function (r) { return r.customer + (r.phone ? ' \u00b7 ' + r.phone : ''); } },
+      { key: 'device', label: 'Device', render: function (r) { return r.device + (r.imei ? ' \u00b7 ' + r.imei : ''); } },
+      { key: 'estimate', label: 'Online estimate', render: function (r) { return r.estimate == null ? '\u2014' : QM.money(r.estimate) + ' QAR'; } },
+      { key: 'x', label: '', render: function (r) { var b = QM.button('Inspect', function () { inspectOnline(r.tradeInId); }, 'small'); b.setAttribute('data-qm', tag); return b; } }
+    ], rows));
+    return sc;
   }
 
   function renderCustomerStep(next, title) {
@@ -326,7 +359,7 @@
       QM.call('kiosk.findCustomer', { phone: phone.value }).then(function (res) {
         find.disabled = false;
         if (!res || !res.ok) { message(msg, (res && res.message) || 'Could not search.'); return; }
-        if (res.found) showFound(result, res.customer); else showRegister(result, res.phone, msg);
+        if (res.found) showFound(result, res.customer, res.onlineTradeIns); else showRegister(result, res.phone, msg);
       });
     }
   }
@@ -337,9 +370,15 @@
     return d;
   }
 
-  function showFound(host, c) {
+  function showFound(host, c, online) {
     host.appendChild(el('h3', null, 'Customer found'));
     host.appendChild(kv([['Name', c.name], ['Mobile', c.phone], ['Email', c.email]]));
+    if (online && online.length) {
+      var box = el('div', 'notice warn'); box.setAttribute('data-qm', 'kiosk-customer-online');
+      box.appendChild(el('strong', null, c.name + ' ordered online for this branch: ' + online.length + ' trade-in' + (online.length === 1 ? '' : 's') + ' waiting for inspection'));
+      box.appendChild(onlineTable(online, 'kiosk-customer-online-inspect'));
+      host.appendChild(box);
+    }
     var a = el('div', 'kq-actions');
     var go = QM.button('Continue with ' + c.name, function () { K.customer = c; K.next(c); }); go.setAttribute('data-qm', 'kiosk-continue');
     a.appendChild(go);
