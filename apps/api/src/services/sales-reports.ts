@@ -161,7 +161,7 @@ async function buildStock(ctx: Ctx, p: StockQuery) {
   const section = trim(p.section);
   const status = trim(p.status).toUpperCase() || 'ALL';
   if (!STOCK_STATUS[status]) throw fail('Choose which items to show.');
-  const sections = (await ctx.db.query<{ id: string; name: string }>('select id, name from public.kiosk_stock_sections where active order by display_order, name')).rows;
+  const sections = (await ctx.db.query<{ id: string; name: string }>(`select id, name from public.kiosk_stock_sections where active and kind <> 'SERVICE' order by display_order, name`)).rows;
   const stores = (await ctx.db.query<{ id: string; name: string }>(
     `select s.branch_id as id, s.name from public.kiosk_stores s
       where ($1::text is null or s.branch_id = $1) and (s.active or exists (select 1 from public.kiosk_stock_levels l where l.branch_id = s.branch_id and l.quantity <> 0)) order by s.name`, [branch])).rows;
@@ -186,7 +186,7 @@ async function buildStock(ctx: Ctx, p: StockQuery) {
     `select s.id, s.sku, s.name, br.name as brand, s.model, coalesce(sec.name, s.section) as section, s.low_stock_level as low, s.unit_cost as cost, s.sell_price as sell, s.branch_id as only, s.active,
             (select jsonb_object_agg(l.branch_id, l.quantity) from public.kiosk_stock_levels l where l.stock_item_id = s.id) as levels
        from public.kiosk_stock_items s left join public.kiosk_stock_sections sec on sec.id = s.section left join public.brands br on br.id = s.brand_id
-      where ($1::text is null or s.section = $1) and ($2::text is null or s.branch_id is null or s.branch_id = $2)
+      where sec.kind is distinct from 'SERVICE' and ($1::text is null or s.section = $1) and ($2::text is null or s.branch_id is null or s.branch_id = $2)
       order by sec.display_order, br.name nulls first, s.name`, [section || null, branch])).rows;
   const wide = stores.length > 1;
   let rows: Row[] = [];

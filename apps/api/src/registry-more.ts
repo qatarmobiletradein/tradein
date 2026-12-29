@@ -313,14 +313,14 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
   'admin.saveKioskServiceItem': { roles: ADMIN_ONLY, schema: serviceItemSchema, run: (ctx, p) => ksvc.saveServiceItem(ctx, p) },
   'kiosk.createOrder': {
     roles: KIOSK, idem: ['customerId', 'service'],
-    schema: loose({ service: optText(30), customerId: id, device: optText(160), imei: optText(40), notes: optText(1000), paymentMethod: optText(20), paymentReference: optText(60), complaint: optText(2000), stockItemId: optId, productId: optId, replacement: z.boolean().optional(),
+    schema: loose({ service: optText(30), customerId: id, device: optText(160), imei: optText(40), notes: optText(1000), remark: optText(1000), paymentMethod: optText(20), paymentReference: optText(60), complaint: optText(2000), stockItemId: optId, productId: optId, replacement: z.boolean().optional(),
       lines: z.array(loose({ itemId: id, quantity: z.union([z.number(), z.string().max(20)]).optional(), price: z.union([z.number(), z.string().max(20)]).optional() })).max(20).optional() }),
     run: (ctx, p) => ksvc.createOrder(ctx, p),
   },
+  'kiosk.repairItems': { roles: KIOSK, schema: loose({}), readOnly: true, run: (ctx) => ksvc.repairItems(ctx) },
   'kiosk.diagnoseOrder': {
-    roles: KIOSK, schema: loose({ orderId: id, diagnosis: optText(2000), labourDescription: optText(200), labourPrice: z.union([z.number(), z.string().max(20)]).optional(),
-      parts: z.array(loose({ stockItemId: id, quantity: z.union([z.number(), z.string().max(20)]).optional() })).max(30).optional(),
-      items: z.array(loose({ itemId: id, quantity: z.union([z.number(), z.string().max(20)]).optional(), price: z.union([z.number(), z.string().max(20)]).optional() })).max(20).optional() }),
+    roles: KIOSK, schema: loose({ orderId: id, diagnosis: optText(2000), remark: optText(1000),
+      lines: z.array(loose({ stockItemId: optId, itemId: optId, quantity: z.union([z.number(), z.string().max(20)]).optional(), amount: z.union([z.number(), z.string().max(20)]).optional() })).max(30).optional() }),
     run: (ctx, p) => ksvc.diagnoseOrder(ctx, p),
   },
   'kiosk.orders': { roles: KIOSK, schema: loose({ service: optText(30) }), readOnly: true, run: (ctx, p) => ksvc.kioskOrders(ctx, p) },

@@ -1,8 +1,8 @@
 /*
  * qm-kiosk-services.js — the kiosk's other services (Kiosk Management System; owner requests 2026-12-18/19).
  *
- *   Repair             a manual job card: the customer's problem → the technician's diagnosis, the labour price and
- *                      the spare parts from the kiosk's store → the customer agrees (the parts leave the store) →
+ *   Repair             a job card: the customer's problem → the technician's diagnosis and the items chosen from the
+ *                      list ("Service", parts of the store, the price list) with their amounts → the customer agrees (the parts leave the store) →
  *                      ready → the payment slip: the customer pays at the Carrefour POS, the slip comes back stamped,
  *                      the staff record the POS receipt number and hand the device over.
  *   Screen protection  1. the product (from this kiosk's store) 2. the customer's device from the trade-in catalogue,
@@ -182,6 +182,8 @@
     return o.service === 'REPAIR' ? 'Carrefour POS stamp \u2014 confirms the repair amount has been received from the customer'
       : 'Carrefour POS stamp \u2014 confirms the amount of this slip has been received from the customer';
   }
+  // A part included in the service (amount 0) is for the store only; whatever has an amount is printed.
+  function printed(l) { return l.kind !== 'PART' || l.lineTotal > 0; }
   function printOrderNow(o) {
     var ctx = Q.ctx() || {};
     var qr = orderQr(o.orderId);
@@ -189,8 +191,8 @@
     var paid = !!o.paymentReference;
     var payable = !paid && o.status !== 'CANCELLED' && (!repair || o.status === 'READY');
     var place = [ctx.vendorName, ctx.branchName].filter(Boolean).join(' · ');
-    var rows = (o.lines || []).filter(function (l) { return l.kind !== 'PART'; }).map(function (l) {
-      return '<tr><td>' + esc(l.name) + (l.kind === 'PART' ? ' <span class="tag">part</span>' : '') +
+    var rows = (o.lines || []).filter(printed).map(function (l) {
+      return '<tr><td>' + esc(l.name) +
         (l.warrantyDays ? '<div class="sub">Warranty ' + esc(l.warrantyDays) + ' days</div>' : '') +
         '</td><td class="n">' + esc(l.quantity) + '</td><td class="n">' + esc(QM.money(l.unitPrice)) + '</td><td class="n">' + esc(QM.money(l.lineTotal)) + '</td></tr>';
     }).join('');
@@ -287,7 +289,7 @@
     var paid = !!o.paymentReference;
     var payable = !paid && o.status !== 'CANCELLED' && (!repair || o.status === 'READY');
     var kv = function (k, v) { return v ? '<div class="kv"><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>' : ''; };
-    var lines = (o.lines || []).filter(function (l) { return l.kind !== 'PART'; }).map(function (l) {
+    var lines = (o.lines || []).filter(printed).map(function (l) {
       return '<div class="kv"><span>' + esc(l.quantity + ' x ' + l.name) + '</span><b>' + esc(QM.money(l.lineTotal)) + '</b></div>';
     }).join('');
     var A = window.QM_ACK && QM_ACK.data;
@@ -399,7 +401,7 @@
     var b = el('tbody');
     (o.lines || []).forEach(function (l) {
       var r = el('tr');
-      r.appendChild(el('td', null, l.name + (l.kind === 'PART' ? ' (part \u00b7 not printed)' : '')));
+      r.appendChild(el('td', null, l.name + (printed(l) ? '' : ' (included \u00b7 not printed)')));
       r.appendChild(el('td', 'num', String(l.quantity))); r.appendChild(el('td', 'num', QM.money(l.unitPrice))); r.appendChild(el('td', 'num', QM.money(l.lineTotal)));
       b.appendChild(r);
     });
@@ -422,6 +424,7 @@
     if (o.complaint) { card.appendChild(el('h3', null, 'The customer\u2019s problem')); card.appendChild(el('p', null, o.complaint)); }
     if (o.diagnosis) { card.appendChild(el('h3', null, 'Diagnosis')); card.appendChild(el('p', null, o.diagnosis)); }
     if (o.lines && o.lines.length) card.appendChild(linesTable(o));
+    if (o.remark) { var rk = el('p', 'soft', 'Remark (internal, not printed): ' + o.remark); rk.setAttribute('data-qm', 'order-remark'); card.appendChild(rk); }
     if (o.statusNote) card.appendChild(el('p', 'soft', 'Note: ' + o.statusNote));
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
     var a = el('div', 'kq-actions');
@@ -481,79 +484,118 @@
     } }).then(function (x) { if (x) step('DELIVERED', x).then(function (n) { if (n) printOrder(n); }); });
   }
 
-  // The diagnosis prices the job as one repair service, all-inclusive (owner request 2026-12-20): a service from the list at
-  // its price, or another service written with its price. Spare parts are recorded for the store and never printed.
+  // Every line of a repair is an item chosen from the list, never free text (owner request 2026-12-29): "Service" for a service
+  // or a diagnosis only (no quantity, no stock), a part of the store, or a repair of the price list. The staff enter the amount.
+  // The remark under the lines is internal: it is never printed.
   function diagnose(o) {
     var m = Q.screen('Diagnose ' + o.orderId, (o.device || '') + ' · ' + (o.complaint || ''), back('Job card', function () { openOrder(o.orderId); }));
     var card = el('div', 'kq-card'); m.appendChild(card);
     var dx = ta(o.diagnosis, 'What you found'); dx.setAttribute('data-qm', 'repair-diagnosis');
     card.appendChild(QM.field('Diagnosis', dx));
-    card.appendChild(el('h3', null, 'Repair service'));
-    var prevItem = (o.lines || []).filter(function (l) { return l.kind === 'ITEM'; })[0];
-    var prevLab = (o.lines || []).filter(function (l) { return l.kind === 'LABOUR'; })[0];
-    var svc = QM.select([{ value: '', label: 'Loading the services…' }], ''); svc.setAttribute('data-qm', 'repair-service');
-    card.appendChild(QM.field('Service', svc));
-    var ld = QM.input('text', prevLab ? prevLab.name : '', 'e.g. Motherboard repair'); ld.setAttribute('data-qm', 'repair-other-name');
-    var lp = QM.input('number', prevLab ? String(prevLab.unitPrice) : '', 'Price'); lp.setAttribute('data-qm', 'repair-labour');
-    var other = el('div', 'kq-row'); other.appendChild(QM.field('Service not in the list', ld)); other.appendChild(QM.field('Price (' + CUR + ')', lp)); card.appendChild(other);
-    var total = el('div', 'ks-total'); card.appendChild(total);
-    var items = [];
-    function current() { return items.filter(function (x) { return x.itemId === svc.value; })[0]; }
-    function recalc() {
-      var manual = svc.value === 'OTHER'; other.style.display = manual ? '' : 'none';
-      var it = current();
-      var t = manual ? Number(lp.value || 0) : it ? it.price : 0;
-      total.textContent = svc.value ? 'Price to the customer: ' + money(t) : '';
-    }
-    svc.onchange = recalc; lp.oninput = recalc;
-    QM.call('kiosk.serviceItems', { service: 'REPAIR' }).then(function (res) {
-      items = (res && res.ok && res.items) || [];
-      QM.clear(svc);
-      svc.appendChild(new Option('Choose the repair service', ''));
-      items.forEach(function (i) { svc.appendChild(new Option(i.name + ' \u2014 ' + money(i.price), i.itemId)); });
-      svc.appendChild(new Option('Other service (write it and set the price)', 'OTHER'));
-      svc.value = prevItem ? prevItem.itemId : prevLab ? 'OTHER' : '';
-      recalc();
-    });
+    card.appendChild(el('h3', null, 'Items and amount'));
+    card.appendChild(el('p', 'soft', 'Choose every item from the list. For a service or a diagnosis only, choose "Service". A part with amount 0 is included in the service: it leaves the store and is not printed.'));
+    var box = el('div'); card.appendChild(box);
+    var add = QM.button('+ Add another item', function () { addLine().focus(); }, 'secondary small'); add.setAttribute('data-qm', 'repair-add-item'); card.appendChild(add);
+    var total = el('div', 'ks-total'); total.setAttribute('data-qm', 'repair-total'); card.appendChild(total);
+    var rm = remarkField(card, o.remark, 'repair-remark');
+    var items = []; var lines = [];
 
-    card.appendChild(el('h3', null, 'Spare parts used'));
-    card.appendChild(el('p', 'soft', 'For the store only: the parts leave the store when the customer agrees. They are included in the service price and are not printed on the receipt.'));
-    var partsBox = el('div'); card.appendChild(partsBox);
-    var stock = [];
-    var picked = (o.lines || []).filter(function (l) { return l.kind === 'PART'; }).map(function (l) { return { stockItemId: l.stockItemId, quantity: l.quantity }; });
-    function drawParts() {
-      QM.clear(partsBox);
-      picked.forEach(function (p, i) {
-        var r = el('div', 'ks-line');
-        var sel = QM.select([{ value: '', label: 'Choose a part' }].concat(stock.map(function (s) {
-          return { value: s.stockItemId, label: s.name + (s.sku ? ' \u00b7 ' + s.sku : '') + ' (' + s.quantity + ' in store)' };
-        })), p.stockItemId || '');
-        sel.setAttribute('data-qm', 'repair-part'); sel.onchange = function () { p.stockItemId = sel.value; };
-        var q = QM.input('number', String(p.quantity || 1)); q.min = 1; q.oninput = function () { p.quantity = q.value; };
-        var rm = QM.button('\u2715', function () { picked.splice(i, 1); drawParts(); }, 'secondary small');
-        r.appendChild(QM.field('Part', sel)); r.appendChild(QM.field('Qty', q)); r.appendChild(el('div')); r.appendChild(rm);
-        partsBox.appendChild(r);
-      });
-      var add = QM.button('+ Add a part', function () { picked.push({ stockItemId: '', quantity: 1 }); drawParts(); }, 'secondary small');
-      add.setAttribute('data-qm', 'repair-add-part'); partsBox.appendChild(add);
-      if (!stock.length) partsBox.appendChild(el('p', 'soft', 'No spare parts in this branch\u2019s store yet.'));
+    function recalc() {
+      var t = 0; lines.forEach(function (l) { if (l.item) t += (Number(l.amount.value) || 0) * (l.item.type === 'PART' ? Number(l.qty.value) || 0 : 1); });
+      total.textContent = 'Price to the customer: ' + money(t);
+      lines.forEach(function (l) { if (l.label) l.label.textContent = (l.item && l.item.type === 'PART' && Number(l.qty.value) > 1 ? 'Amount each (' : 'Amount (') + CUR + ')'; l.remove.style.visibility = lines.length > 1 ? '' : 'hidden'; });
     }
-    QM.call('kiosk.stock', { section: 'SPARE_PARTS' }).then(function (res) { stock = (res && res.ok && res.items) || []; drawParts(); });
+    function addLine(v) {
+      var l = { item: null, row: el('div', 'ks-line') };
+      l.name = QM.input('search', '', 'Choose or type to search'); l.name.setAttribute('data-qm', 'repair-item'); l.name.setAttribute('aria-label', 'Item');
+      l.name.setAttribute('autocomplete', 'off'); l.name.setAttribute('role', 'combobox'); l.name.setAttribute('aria-expanded', 'false');
+      var combo = el('div', 'ks-combo'); combo.appendChild(l.name);
+      var pop = el('div', 'ks-pop'); pop.setAttribute('role', 'listbox'); pop.setAttribute('data-qm', 'repair-item-list'); pop.hidden = true; combo.appendChild(pop);
+      l.qty = QM.input('number', String((v && v.quantity) || 1)); l.qty.min = 1; l.qty.step = 1; l.qty.setAttribute('data-qm', 'repair-qty');
+      l.amount = QM.input('number', v ? String(v.unitPrice) : '', '0.00'); l.amount.min = 0; l.amount.step = '0.01'; l.amount.setAttribute('data-qm', 'repair-amount');
+      l.remove = QM.button('\u2715', function () { lines.splice(lines.indexOf(l), 1); l.row.remove(); recalc(); }, 'secondary small'); l.remove.setAttribute('aria-label', 'Remove this item');
+      var qf = QM.field('Qty', l.qty); var af = QM.field('Amount (' + CUR + ')', l.amount); af.classList.add('ks-price'); l.label = af.querySelector('label');
+      l.row.appendChild(QM.field('Item', combo)); l.row.appendChild(qf); l.row.appendChild(af); l.row.appendChild(l.remove);
+      function show() {
+        // A service has no quantity.
+        qf.style.visibility = l.item && l.item.type !== 'PART' ? 'hidden' : '';
+        l.amount.readOnly = !!(l.item && l.item.fixed); l.amount.title = l.amount.readOnly ? 'The price is set by the price list' : '';
+        recalc();
+      }
+      l.pick = function (it, amount) {
+        l.item = it; l.name.value = it.name; close(); QM.clear(msg);
+        l.amount.value = it.fixed ? String(it.price) : amount !== undefined ? String(amount) : it.price ? String(it.price) : '';
+        show();
+      };
+      var shown = [], at = -1;
+      function close() { pop.hidden = true; at = -1; l.name.setAttribute('aria-expanded', 'false'); }
+      function mark() { Array.prototype.forEach.call(pop.children, function (c, n) { c.classList.toggle('on', n === at); }); var c = pop.children[at]; if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' }); }
+      function open() {
+        var words = l.item ? [] : l.name.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        shown = items.filter(function (i) { var hay = (i.name + ' ' + i.sku + ' ' + i.group).toLowerCase(); return words.every(function (w) { return hay.indexOf(w) > -1; }); }).slice(0, 80);
+        QM.clear(pop); at = -1;
+        shown.forEach(function (i) {
+          var d = el('div', 'ks-opt'); d.setAttribute('role', 'option'); d.setAttribute('data-qm', 'repair-item-option');
+          d.appendChild(el('b', null, i.name)); if (i.sku) d.appendChild(document.createTextNode(' \u00b7 ' + i.sku));
+          d.appendChild(el('div', 'soft', i.type === 'SERVICE' ? 'Service \u00b7 no quantity \u00b7 enter the amount' : i.type === 'REPAIR' ? i.group + ' \u00b7 ' + money(i.price) : i.group + ' \u00b7 ' + money(i.price) + ' \u00b7 ' + i.quantity + ' in store'));
+          d.onmousedown = function (e) { e.preventDefault(); l.pick(i); (l.amount.readOnly ? dx : l.amount).focus(); };
+          pop.appendChild(d);
+        });
+        if (!shown.length) pop.appendChild(el('div', 'ks-opt soft', 'Not in the item list. Choose "Service", or ask the stock manager to add the item.'));
+        pop.hidden = false; l.name.setAttribute('aria-expanded', 'true');
+      }
+      // Typing over a chosen item lets go of it: only an item of the list can be saved.
+      l.name.oninput = function () { l.item = null; show(); open(); };
+      l.name.onfocus = open; l.name.onclick = function () { if (pop.hidden) open(); };
+      l.name.onblur = function () { setTimeout(close, 150); };
+      l.name.onkeydown = function (e) {
+        if (e.key === 'Escape') { close(); return; }
+        if (pop.hidden) { if (e.key === 'ArrowDown') open(); return; }
+        if (e.key === 'ArrowDown') { e.preventDefault(); at = Math.min(shown.length - 1, at + 1); mark(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, at - 1); mark(); }
+        else if (e.key === 'Enter') { e.preventDefault(); var it = shown[at >= 0 ? at : shown.length === 1 ? 0 : -1]; if (it) { l.pick(it); l.amount.focus(); } }
+      };
+      l.qty.oninput = recalc; l.amount.oninput = recalc;
+      lines.push(l); box.appendChild(l.row); recalc();
+      return l.name;
+    }
+
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
     var a = el('div', 'kq-actions');
     var save = QM.button('Save diagnosis and price', function () {
-      if (!svc.value) { Q.message(msg, 'Choose the repair service, or "Other service" and write it with its price.'); return; }
-      if (svc.value === 'OTHER' && (ld.value.trim().length < 2 || !(Number(lp.value) > 0))) { Q.message(msg, 'Write the service and its price.'); return; }
+      if (dx.value.trim().length < 3) { Q.message(msg, 'Write the diagnosis.'); dx.focus(); return; }
+      var bad = lines.filter(function (l) { return !l.item; })[0];
+      if (bad) { Q.message(msg, 'Choose the item from the list. For a service or a diagnosis only, choose "Service".'); bad.name.focus(); return; }
+      bad = lines.filter(function (l) { return l.amount.value.trim() === '' || !(Number(l.amount.value) >= 0); })[0];
+      if (bad) { Q.message(msg, 'Enter the amount for "' + bad.item.name + '".'); bad.amount.focus(); return; }
       save.disabled = true;
-      var x = { orderId: o.orderId, diagnosis: dx.value, parts: picked.filter(function (p) { return p.stockItemId; }) };
-      if (svc.value === 'OTHER') { x.labourDescription = ld.value.trim(); x.labourPrice = lp.value; } else x.items = [{ itemId: svc.value, quantity: 1 }];
-      QM.call('kiosk.diagnoseOrder', x).then(function (res) {
+      QM.call('kiosk.diagnoseOrder', { orderId: o.orderId, diagnosis: dx.value, remark: rm.value.trim(), lines: lines.map(function (l) {
+        var x = l.item.stockItemId ? { stockItemId: l.item.stockItemId } : { itemId: l.item.itemId };
+        x.amount = l.amount.value; if (l.item.type === 'PART') x.quantity = l.qty.value; return x;
+      }) }).then(function (res) {
         save.disabled = false;
         if (!res || !res.ok) { Q.message(msg, (res && res.message) || 'Not saved.'); return; }
         QM.toast(res.message, 'ok'); renderOrder(res.order); printOrder(res.order);
       });
     });
     save.setAttribute('data-qm', 'repair-save-diagnosis'); a.appendChild(save); card.appendChild(a);
+    save.disabled = true; add.disabled = true; total.textContent = 'Loading the items\u2026';
+    QM.call('kiosk.repairItems', {}).then(function (res) {
+      if (!res || !res.ok) { QM.report(res); total.textContent = ''; return; }
+      items = res.items || []; save.disabled = false; add.disabled = false;
+      (o.lines || []).forEach(function (v) {
+        addLine(v); var l = lines[lines.length - 1];
+        var it = items.filter(function (i) { return v.itemId ? i.itemId === v.itemId : v.stockItemId && i.stockItemId === v.stockItemId; })[0];
+        if (it) l.pick(it, v.unitPrice);
+      });
+      if (!lines.length) addLine();
+    });
+  }
+
+  // Under the item and the amount: a note for Qatar Mobile only. No print reads it.
+  function remarkField(card, value, tag) {
+    var t = ta(value, 'For staff only'); t.style.minHeight = '60px'; t.maxLength = 1000; t.setAttribute('data-qm', tag);
+    card.appendChild(QM.field('Remark (internal, not printed)', t)); return t;
   }
 
   /* ================================================================ Screen protection */
@@ -612,6 +654,7 @@
     if (window.QMImei && QMImei.attach) QMImei.attach(imei);
     var planBox = el('div'); card.appendChild(planBox);
     var total = el('div', 'ks-total'); card.appendChild(total);
+    var rm = remarkField(card, '', 'protection-remark');
     var msg = el('div', 'kq-msg'); card.appendChild(msg);
 
     function item() { return st.items.filter(function (i) { return i.stockItemId === st.stockItemId; })[0]; }
@@ -725,7 +768,7 @@
       if (!imei.value.trim()) { Q.message(msg, 'Enter the IMEI of the customer\u2019s device (dial *#06#).'); imei.focus(); return; }
       go.disabled = true;
       QM.call('kiosk.createOrder', { service: 'SCREEN_PROTECTION', customerId: c.customerId, stockItemId: st.stockItemId,
-        productId: st.manual ? '' : st.productId, device: device, imei: imei.value.trim(), replacement: !!(st.replacement && st.plan),
+        productId: st.manual ? '' : st.productId, device: device, imei: imei.value.trim(), replacement: !!(st.replacement && st.plan), remark: rm.value.trim(),
         idempotencyKey: Q.key() }).then(function (res) {
         go.disabled = false;
         if (!res || !res.ok) { Q.message(msg, (res && res.message) || 'The order could not be opened.'); return; }

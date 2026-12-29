@@ -139,7 +139,7 @@ const RECEIPT_MAX = 1000;
 
 /** stock.receiptTemplate: the sheet to fill in, an example, and the item master to copy part numbers from. */
 export async function receiptTemplate(ctx: Ctx) {
-  const items = (await stockItems(ctx, {})).items.filter((i) => i.active);
+  const items = (await stockItems(ctx, {})).items.filter((i) => i.active && !i.isService);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Qatar Mobile Trade-In'; wb.created = new Date();
   const heads = ['Part no.', 'Description', 'Serial no. (optional)', 'Qty', 'Unit cost (optional)', 'Selling price (new items)'];
@@ -193,6 +193,7 @@ export async function readReceipt(ctx: Ctx, p: { file?: string; fileName?: strin
     if (o.sku) o.sku = o.sku.replace(/^'(?=[=+\-@])/, '');
     if (!o.sku) { bad('the part no. is missing'); continue; }
     const it = bySku.get(o.sku.toLowerCase());
+    if (it?.isService) { bad('this is a service, it is not purchased'); continue; }
     if (it && !it.active) { bad('this item is switched off in the item list'); continue; }
     if (!it && (o.name ?? '').length < 2) { bad('not in the item list, so it needs a description'); continue; }
     const serials = serialsOf(o.serials);
@@ -237,7 +238,7 @@ export async function salesSpeed(ctx: Ctx, p: { days?: unknown; branchId?: strin
             (select max(m.created_at) from public.kiosk_stock_moves m where m.stock_item_id = s.id and m.reason in ('SALE','REPAIR') and ($2::text is null or m.branch_id = $2)) as last_sale,
             coalesce((select sum(l.quantity) from public.kiosk_stock_levels l where l.stock_item_id = s.id and ($2::text is null or l.branch_id = $2)), 0)::int as stock
        from public.kiosk_stock_items s left join public.kiosk_stock_sections sec on sec.id = s.section
-      where s.active and s.section <> 'RECEIVED_DEVICES' and ($3::text is null or s.section = $3)`, [days, branch, section])).rows;
+      where s.active and s.section <> 'RECEIVED_DEVICES' and sec.kind is distinct from 'SERVICE' and ($3::text is null or s.section = $3)`, [days, branch, section])).rows;
   const sold = rows.filter((r) => r.sold > 0).sort((a, b) => b.sold - a.sold);
   const third = Math.max(1, Math.ceil(sold.length / 3));
   const speedOf = new Map<string, Speed>();
