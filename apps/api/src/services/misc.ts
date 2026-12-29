@@ -131,10 +131,13 @@ export async function queryAudit(ctx: Ctx, f: { vendorId?: string; action?: stri
   };
 }
 
+/** As tradeInTimeline: not the history of a cleared test order that had the same number. */
 async function auditTrailFor(db: Queryable, objectId: string) {
   const s = (v: unknown) => (v === null || v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v));
   return (await db.query<{ occurred_at: Date; actor_name: string | null; actor_role: string | null; action: string; old_value: unknown; new_value: unknown; details: unknown }>(
-    'select occurred_at, actor_name, actor_role, action, old_value, new_value, details from public.audit_logs where object_id = $1 order by occurred_at, id', [objectId])).rows
+    `select occurred_at, actor_name, actor_role, action, old_value, new_value, details from public.audit_logs where object_id = $1
+      and occurred_at >= coalesce((select t.created_at - interval '1 minute' from public.trade_ins t where t.id = $1), '-infinity'::timestamptz)
+      order by occurred_at, id`, [objectId])).rows
     .map((r) => ({ timestamp: fmtDateTime(r.occurred_at), actor: r.actor_name || 'system', role: ROLE_LABELS[r.actor_role as keyof typeof ROLE_LABELS] ?? r.actor_role ?? '',
       action: r.action, oldValue: s(r.old_value), newValue: s(r.new_value), details: s(r.details) }));
 }

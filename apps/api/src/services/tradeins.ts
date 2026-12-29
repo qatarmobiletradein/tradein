@@ -646,10 +646,16 @@ function timelineNote(d: Record<string, unknown> | null): string {
   return parts.join(' · ');
 }
 
+/**
+ * The numbers restarted from 1 after the test data was cleared (owner request 2026-12-29) and the audit log is never deleted: only
+ * what happened since this trade-in was opened is its history, not the test order that had the same number.
+ */
 export async function tradeInTimeline(ctx: Ctx, tradeInId: string) {
   const r = await ctx.db.query<{ occurred_at: Date; actor_name: string | null; actor_id: string | null; actor_role: string | null; action: string; old_value: unknown; new_value: unknown; details: Record<string, unknown> | null }>(
     `select occurred_at, actor_name, actor_id, actor_role, action, old_value, new_value, details
-       from public.audit_logs where object_id = $1 and action = any($2::text[]) order by occurred_at, id`, [tradeInId, TIMELINE_ACTIONS]);
+       from public.audit_logs where object_id = $1 and action = any($2::text[])
+       and occurred_at >= coalesce((select t.created_at - interval '1 minute' from public.trade_ins t where t.id = $1), '-infinity'::timestamptz)
+      order by occurred_at, id`, [tradeInId, TIMELINE_ACTIONS]);
   const s = (v: unknown) => (v === null || v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v));
   return r.rows.map((x) => ({
     date: fmtDateTime(x.occurred_at), user: x.actor_name || x.actor_id || 'system',
