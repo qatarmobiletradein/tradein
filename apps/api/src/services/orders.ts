@@ -254,7 +254,7 @@ export function toCsvText(d: TableData): string {
   return `﻿${lines.join('\r\n')}\r\n`;
 }
 
-async function fileReply(ctx: Ctx, d: TableData, format: string, baseName: string, details: Record<string, unknown>) {
+export async function fileReply(ctx: Ctx, d: TableData, format: string, baseName: string, details: Record<string, unknown>) {
   const fmt = trim(format).toLowerCase() === 'csv' ? 'csv' : 'xlsx';
   const stamp = businessDate(new Date()).replace(/-/g, '');
   const fileName = `${baseName}-${stamp}.${fmt}`;

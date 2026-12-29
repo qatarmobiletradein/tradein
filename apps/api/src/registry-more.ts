@@ -22,6 +22,7 @@ import * as customerAuth from './services/customer-auth.js';
 import * as staffAuth from './services/staff-auth.js';
 import * as kiosk from './services/kiosk.js';
 import * as sheets from './services/stock-sheets.js';
+import * as salesReports from './services/sales-reports.js';
 import * as khist from './services/kiosk-history.js';
 import * as ksvc from './services/kiosk-services.js';
 import { S } from '../../../packages/validation/src/index.js';
@@ -57,6 +58,10 @@ const orderFilters = {
   ackStatus: optText(20), settlementStatus: optText(30), search: optText(100), dateField: optText(20),
 };
 const ORDER_READERS = [...VENDOR_ANY, R.ACCOUNTANT] as const;
+/** The counter sales and the stores' stock: Qatar Mobile, and the counters (their staff: own branch only, in the service). */
+const SALES_READERS = [R.SUPER_ADMIN, R.QM_ADMIN, R.ACCOUNTANT, R.STOCK_MANAGER, ...COUNTER_ROLES] as const;
+const salesQuery = { period: optText(10), from: ymd, to: ymd, branchId: optId, service: optText(30), view: optText(10), format: optText(4) };
+const stockQuery = { branchId: optId, section: optText(30), status: optText(10), format: optText(4) };
 const REPORT_READERS = [R.SUPER_ADMIN, R.QM_ADMIN, R.ACCOUNTANT, R.VENDOR_ADMIN, R.VENDOR_MANAGER] as const;
 const KIOSK = COUNTER_ROLES;
 const DOC_READERS = [...VENDOR_ANY, R.ACCOUNTANT, R.TECHNICIAN, ...COUNTER_ROLES] as const;
@@ -329,6 +334,10 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
   // Stock is changed only from the stock manager's workspace (owner decision 2026-12-19); a kiosk sees its store.
   'admin.kioskStockItems': { roles: STOCK_MANAGERS, schema: loose({ section: optText(30) }), readOnly: true, run: (ctx, p) => ksvc.stockItems(ctx, p) },
   'admin.saveKioskStockItem': { roles: STOCK_MANAGERS, schema: stockItemSchema, run: (ctx, p) => ksvc.saveStockItem(ctx, p) },
+  'sales.report': { roles: SALES_READERS, schema: loose(salesQuery), readOnly: true, run: (ctx, p) => salesReports.salesReport(ctx, p) },
+  'sales.export': { roles: SALES_READERS, schema: loose(salesQuery), run: (ctx, p) => salesReports.salesExport(ctx, p) },
+  'stock.report': { roles: SALES_READERS, schema: loose(stockQuery), readOnly: true, run: (ctx, p) => salesReports.stockReport(ctx, p) },
+  'stock.reportExport': { roles: SALES_READERS, schema: loose(stockQuery), run: (ctx, p) => salesReports.stockReportExport(ctx, p) },
   'stock.dashboard': { roles: STOCK_MANAGERS, schema: empty, readOnly: true, run: (ctx) => ksvc.stockDashboard(ctx) },
   'stock.exportItems': { roles: STOCK_MANAGERS, schema: loose({ section: optText(30), format: optText(4) }), readOnly: true, run: (ctx, p) => sheets.exportItems(ctx, p) },
   'stock.importItems': { roles: STOCK_MANAGERS, schema: loose({ file: z.string().max(3_000_000), fileName: optText(200), section: optText(30), branchId: optId }), run: (ctx, p) => sheets.importItems(ctx, p) },

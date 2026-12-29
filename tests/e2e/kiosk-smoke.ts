@@ -90,7 +90,7 @@ async function main() {
     await p.locator('[data-qm="kiosk-tradein"]').waitFor({ timeout: 10_000 });
     await p.locator('.kq-place b', { hasText: 'City Center' } as never).waitFor({ timeout: 10_000 });
     const tiles = await p.locator('.kq-tile').count();
-    check(tiles === 4, `the kiosk home shows the four tiles (${tiles})`);
+    check(tiles === 5, `the kiosk home shows the five tiles (${tiles})`);
     await p.screenshot({ path: `${OUT}/home.png` });
 
     await p.locator('[data-qm="kiosk-tradein"]').click();
@@ -467,6 +467,30 @@ async function main() {
       check(await p.locator('[data-qm="who"]').isVisible() && /Counter Agent/.test(whoText) && /City Center/.test(whoText), `${w}px: the branch is beside the name at the top (${whoText.replace(/\s+/g, ' ')})`);
       await p.screenshot({ path: `${OUT}/agent-home-${w}.png` });
     }
+    // Reports (owner request 2026-12-29): the agent's own branch, no branch to choose, Excel of both.
+    await p.locator('[data-qm="kiosk-reports"]').click();
+    await p.locator('[data-qm="sales-report"] table').waitFor({ timeout: 10_000 });
+    const head = String(await p.locator('[data-qm="report-heading"]').innerText());
+    check(/^City Center/.test(head) && !(await p.locator('[data-qm="sales-branch"]').isVisible()), `the agent's sales report is their own branch, with no branch to choose (${head})`);
+    const paidDb = Number((await t.deps.pool.query(`select coalesce(sum(total),0) as v from public.kiosk_orders where status in ('COMPLETED','DELIVERED') and branch_id = 'BR-0001'`)).rows[0].v);
+    const shown = String(await p.locator('[data-qm="report-summary"] b').first().innerText());
+    check(Number(shown.replace(/,/g, '')) === paidDb && paidDb > 0, `the total is what was paid (${shown} / ${paidDb})`);
+    await p.screenshot({ path: `${OUT}/report-sales-agent.png`, fullPage: true });
+    const [d1] = await Promise.all([p.waitForEvent('download'), p.locator('[data-qm="report-excel"]').click()]);
+    check(/^sales-report-.*xlsx$/.test(d1.suggestedFilename()), `sales in Excel (${d1.suggestedFilename()})`);
+    await p.locator('[data-qm="sales-view"]').selectOption('ITEM');
+    await p.locator('th:has-text("Qty sold")').waitFor({ timeout: 10_000 });
+    await p.locator('[data-qm="reports-stock"]').click();
+    await p.locator('[data-qm="stock-report"] table').waitFor({ timeout: 10_000 });
+    check(!(await p.locator('[data-qm="stockrep-store"]').isVisible()) && await p.locator('th:has-text("cost")').count() === 0, "the agent's stock report: own store, no cost");
+    const [d2] = await Promise.all([p.waitForEvent('download'), p.locator('[data-qm="report-excel"]').click()]);
+    check(/^warehouse-stock-.*xlsx$/.test(d2.suggestedFilename()), `stock in Excel (${d2.suggestedFilename()})`);
+    await p.setViewportSize({ width: 360, height: 780 });
+    const repOver = await p.evaluate('document.documentElement.scrollWidth - innerWidth') as number;
+    check(repOver <= 0, `360px: no sideways scroll on the reports (${repOver})`);
+    check(await p.locator('[data-qm="stock-report"] tbody td', { hasText: '150.00' } as never).first().isVisible(), '360px: the stock rows are readable without scrolling sideways');
+    await p.locator('[data-qm="stock-report"] tfoot').scrollIntoViewIfNeeded(); await p.waitForTimeout(4500);
+    await p.screenshot({ path: `${OUT}/report-stock-360.png` });
     await ctx.close();
 
     // The owner's Users page, a technician placed at a branch, and the name with the branch in the other workspaces.
@@ -505,6 +529,7 @@ async function main() {
         await u.locator('[data-qm="user-add"]').click();
         await u.locator('[data-qm="user-role"]').selectOption('STORE_MANAGER');
         check(await u.locator('[data-qm="user-branch"]').isDisabled(), 'a store manager covers all branches');
+        await u.screenshot({ path: `${OUT}/owner-add.png` });
         check(!/Branch admin/i.test(String(await u.locator('[data-qm="user-role"]').innerText())), 'the role list has no branch admin');
       } else await u.screenshot({ path: `${OUT}/technician-top.png` });
       await u.setViewportSize({ width: 360, height: 780 });
@@ -529,6 +554,12 @@ async function main() {
     await s.locator('[data-qm="stock-kpis"]').waitFor({ timeout: 15_000 });
     check(await s.locator('[data-qm="stock-store-card"]').count() === 1, 'the stock manager signs in to the dashboard: one store card');
     await s.screenshot({ path: `${OUT}/stock-dashboard.png`, fullPage: true });
+    for (const [page, tagName] of [['r-sales', 'sales-report'], ['r-stock', 'stock-report']] as const) {
+      await s.locator(`.nav-item[data-page="${page}"]`).click();
+      await s.locator(`[data-qm="${tagName}"] table`).waitFor({ timeout: 10_000 });
+      await s.screenshot({ path: `${OUT}/${tagName}.png` });
+      check(await s.locator(`[data-qm="${page === 'r-sales' ? 'sales-branch' : 'stockrep-store'}"]`).isVisible(), `the stock manager opens ${tagName} and can choose the branch`);
+    }
     await s.evaluate("QM.go('s-items')");
     await s.locator('[data-qm="item-new"]').click();
     await s.locator('[data-qm="item-name"]').fill('Galaxy S22 battery');
