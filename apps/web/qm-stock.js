@@ -1051,12 +1051,16 @@
       pick.appendChild(sf); pick.appendChild(QM.field('Section', sec));
       w.appendChild(pick);
       var host = el('div'); w.appendChild(host);
+      var turn = 0;
       function load() {
         var branch = sf.querySelector('select').value; QM.clear(host);
-        S.branch = branch; countState.section = sec.value;
+        S.branch = branch; countState.section = sec.value; turn++;
         if (!branch) { host.appendChild(el('p', 'soft', 'Choose the store.')); return; }
         host.appendChild(QM.loadingBlock());
+        // Only the answer to the last choice is drawn: an earlier one arriving late would wipe what was already scanned.
+        var my = ++turn;
         QM.call('stock.store', { branchId: branch, section: sec.value }).then(function (r) {
+          if (my !== turn) return;
           QM.clear(host);
           if (!QM.report(r)) return;
           if (sec.value === 'RECEIVED_DEVICES') deviceCount(host, r.devices || []);
@@ -1148,11 +1152,14 @@
       var w = page('Handover to Qatar Mobile', 'A store\u2019s received trade-in devices handed to Qatar Mobile\u2019s storekeeper. The receipt prints for the storekeeper to sign.');
       var pick = el('div', 'st-pick'); var sf = storeSelect(st.stores, S.branch, 'handover-store'); pick.appendChild(sf); w.appendChild(pick);
       var host = el('div'); w.appendChild(host);
+      var turn = 0;
       function load() {
-        var branch = sf.querySelector('select').value; S.branch = branch; QM.clear(host);
+        var branch = sf.querySelector('select').value; S.branch = branch; QM.clear(host); turn++;
         if (!branch) { host.appendChild(el('p', 'soft', 'Choose the store.')); return; }
         host.appendChild(QM.loadingBlock());
+        var my = ++turn;
         QM.call('stock.handovers', { branchId: branch }).then(function (res) {
+          if (my !== turn) return;  // the store was changed meanwhile
           QM.clear(host);
           if (!QM.report(res)) return;
           host.appendChild(QM.card('Ready to hand over', handoverForm(branch, res)));
@@ -1254,9 +1261,11 @@
       var sel = QM.select([{ value: '', label: 'Every store' }].concat(((st && st.stores) || []).map(function (s) { return { value: s.branchId, label: s.name }; })), S.branch);
       pick.appendChild(QM.field('Store', sel)); w.appendChild(pick);
       var host = el('div'); w.appendChild(host);
+      var turn = 0;
       function load() {
-        QM.clear(host); host.appendChild(QM.loadingBlock());
+        QM.clear(host); host.appendChild(QM.loadingBlock()); var my = ++turn;
         QM.call('stock.moves', { branchId: sel.value || undefined }).then(function (r) {
+          if (my !== turn) return;  // the store was changed meanwhile
           QM.clear(host);
           if (!QM.report(r)) return;
           var sc = el('div', 'kq-scroll'); sc.appendChild(r.moves.length ? movesTable(r.moves) : QM.emptyBlock('No movements', 'Nothing has moved yet.'));

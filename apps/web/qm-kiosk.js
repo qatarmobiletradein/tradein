@@ -40,7 +40,7 @@
     '.kq-hist-sum{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 14px}.kq-chip{background:#E7F4F8;color:#0E5C7A;border-radius:999px;padding:3px 10px;font-size:13px}',
     '.kq-hlist{display:grid;gap:10px}.kq-hrow{border:1px solid #DCE3E8;border-radius:12px;padding:12px 14px;background:#fff;position:relative}.kq-htop{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:4px}.kq-href{font-family:ui-monospace,Menlo,Consolas,monospace}.kq-hamt{margin-left:auto}.kq-hdev{font-weight:600}.kq-hst{margin-top:4px}.kq-hact{margin-top:8px}',
     '.kq-kind{display:inline-block;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600;white-space:nowrap}.kq-TRADE_IN{background:#EAF7F0;color:#166534}.kq-REPAIR{background:#FFF4E0;color:#8A5A00}.kq-SCREEN_PROTECTION{background:#E7F4F8;color:#0E5C7A}',
-    '.kq-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px}',
+    '.kq-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;margin-bottom:28px}',
     '@media (max-width:1000px){.kq-tiles{grid-template-columns:repeat(2,1fr)}}',
     '@media (max-width:760px){.kq-tiles{grid-template-columns:1fr}}',
     '.kq-tile{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;border:1px solid var(--line);border-radius:var(--radius-lg,16px);background:#fff;padding:22px;min-height:150px;cursor:pointer;font:inherit;color:inherit}',
@@ -242,6 +242,8 @@
     tp.setAttribute('data-qm', 'kiosk-protection'); tiles.appendChild(tp);
     var ts = tile('▤', 'Store', 'Received devices, spare parts, protection and packaging.', function () { S && S.store(); });
     ts.setAttribute('data-qm', 'kiosk-store'); tiles.appendChild(ts);
+    var rp = tile('▥', 'Reports', 'Sales and warehouse stock, with Excel download.', function () { renderReports('sales'); });
+    rp.setAttribute('data-qm', 'kiosk-reports'); tiles.appendChild(rp);
     m.appendChild(tiles);
     if (isAdmin()) {
       var adm = el('div', 'kq-actions'); adm.style.margin = '0 0 24px';
@@ -668,6 +670,17 @@
     var m = screen('Users', 'Counter staff of every branch. Each person signs in and works at the branch you choose here.', { label: 'Home', go: renderHome });
     var c = el('div'); c.id = 'content'; m.appendChild(c);
     QM.go('a-users');
+  }
+
+  // Sales and stock (owner request 2026-12-29): the staff see their own branch only, a store manager may choose.
+  function renderReports(which) {
+    var m = screen(which === 'stock' ? 'Warehouse stock report' : 'Sales report', isAdmin() ? null : 'Your branch only.', { label: 'Home', go: renderHome });
+    var tabs = el('div', 'sr-tabs');
+    [['sales', 'Sales'], ['stock', 'Warehouse stock']].forEach(function (x) {
+      var b = QM.button(x[1], function () { renderReports(x[0]); }, 'secondary' + (x[0] === which ? ' on' : '')); b.setAttribute('data-qm', 'reports-' + x[0]);
+      if (x[0] === which) b.setAttribute('aria-current', 'page'); tabs.appendChild(b);
+    });
+    m.appendChild(tabs); var c = el('div', 'kq-card'); c.appendChild(window.QMReports[which]()); m.appendChild(c);
   }
 
   function renderBranches() {
