@@ -304,13 +304,33 @@ async function main() {
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
     await p.locator('[data-qm="repair-diagnose"]').click();
     await p.locator('[data-qm="repair-diagnosis"]').fill('Display assembly damaged');
-    // The repair service from the list (seeded below), at its all-inclusive price; the part is for the store only.
-    await p.locator('[data-qm="repair-service"] option').nth(1).waitFor({ state: 'attached', timeout: 10_000 });
-    await p.locator('[data-qm="repair-service"]').selectOption({ label: 'Screen replacement (smartphone) \u2014 450.00 QAR' });
-    await p.locator('[data-qm="repair-add-part"]').waitFor({ timeout: 10_000 });
-    await p.locator('[data-qm="repair-add-part"]').click();
-    const opt = await p.locator('[data-qm="repair-part"] option').nth(1).getAttribute('value');
-    await p.locator('[data-qm="repair-part"]').selectOption(opt!);
+    // Only items of the list: nothing chosen, or text typed by hand, is refused.
+    await p.locator('[data-qm="repair-item"]').waitFor({ timeout: 10_000 });
+    await p.locator('[data-qm="repair-item"]').fill('replaced screen guard');
+    await p.locator('[data-qm="repair-amount"]').fill('40');
+    await p.locator('[data-qm="repair-save-diagnosis"]').click();
+    check(/Choose the item from the list/.test((await p.locator('.kq-card').first().textContent()) ?? ''), 'repair: an item written by hand is refused, it must be chosen from the list');
+    await p.locator('[data-qm="repair-item"]').fill('');
+    await p.locator('[data-qm="repair-item-option"]').first().waitFor({ timeout: 10_000 });
+    await p.screenshot({ path: `${OUT}/repair-items-popup.png` });
+    check(/^Service/.test((await p.locator('[data-qm="repair-item-option"]').first().textContent()) ?? ''), 'repair: "Service" is the first item of the list');
+    await p.locator('[data-qm="repair-item-option"]').first().click();
+    check(!(await p.locator('[data-qm="repair-qty"]').first().isVisible()), 'repair: a service has no quantity');
+    await p.locator('[data-qm="repair-amount"]').first().fill('450');
+    // The part, included in the service.
+    await p.locator('[data-qm="repair-add-item"]').click();
+    await p.locator('[data-qm="repair-item"]').nth(1).fill('13 screen');
+    await p.locator('[data-qm="repair-item-option"]:visible').first().click();
+    await p.locator('[data-qm="repair-amount"]').nth(1).fill('0');
+    await p.locator('[data-qm="repair-remark"]').fill('INTERNAL-NOTE customer is a regular');
+    check(/450\.00/.test((await p.locator('[data-qm="repair-total"]').textContent()) ?? ''), 'repair: the amount entered is the price to the customer');
+    await p.screenshot({ path: `${OUT}/repair-diagnosis.png`, fullPage: true });
+    await p.locator('[data-qm="repair-qty"]').nth(1).fill('2');
+    check(await p.getByText('Amount each (QAR)').count() === 1, 'repair: with more than one piece the amount is for each');
+    await p.locator('[data-qm="repair-qty"]').nth(1).fill('1');
+    const wide = p.viewportSize(); await p.setViewportSize({ width: 390, height: 844 });
+    await p.screenshot({ path: `${OUT}/repair-diagnosis-390.png`, fullPage: true });
+    if (wide) await p.setViewportSize(wide);
     await p.locator('[data-qm="repair-save-diagnosis"]').click();
     await p.locator('[data-qm="kiosk-print-order"]').waitFor({ timeout: 10_000 });
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
@@ -321,9 +341,13 @@ async function main() {
     const slipText = (await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('body').textContent()) ?? '';
     check(/NOT A PAYMENT RECEIPT/.test(slipText) && /Amount to pay at the Carrefour POS/.test(slipText), 'the repair payment slip: not a payment receipt, pay at the Carrefour POS');
     check(await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('[data-qm="pos-ean"] svg rect').count() > 20, 'the repair slip carries the Carrefour item as a linear barcode (EAN-13)');
-    check(/Screen replacement \(smartphone\)/.test(slipText) && /450\.00/.test(slipText) && !/iPhone 13 screen/.test(slipText), 'the repair slip shows the service at its total price, not the spare part');
+    check(/Service/.test(slipText) && /450\.00/.test(slipText) && !/iPhone 13 screen/.test(slipText), 'the repair slip shows the service at its total price, not the included spare part');
     check(/2000011095666/.test(slipText) && /QM Electronic repair service/.test(slipText), 'the repair payment slip carries the Carrefour POS item QR code (2000011095666)');
     await p.screenshot({ path: `${OUT}/repair-slip.png` }); await dump(p, 'kiosk-print-order', 'repair-slip');
+    await p.locator('[data-qm="print-thermal"]').click(); await p.waitForTimeout(400);
+    const thermalText = (await p.frameLocator('[data-qm="kiosk-print-order"] iframe').locator('body').textContent()) ?? '';
+    check(!/INTERNAL-NOTE/.test(slipText) && thermalText.length > 100 && !/INTERNAL-NOTE/.test(thermalText), 'the internal remark is not on the A4 or the thermal print');
+    check(/INTERNAL-NOTE/.test((await p.locator('[data-qm="order-remark"]').textContent()) ?? ''), 'the internal remark shows on the job card on screen');
     await p.getByRole('button', { name: 'Close', exact: true }).last().click();
     await p.locator('[data-qm="repair-deliver"]').click();
     await p.locator('[data-qm="repair-pay-ref"]').fill('POS-1001');
@@ -562,6 +586,10 @@ async function main() {
     }
     await s.evaluate("QM.go('s-items')");
     await s.locator('[data-qm="item-new"]').click();
+    await s.locator('[data-qm="item-section"]').selectOption('SERVICE');
+    check(!(await s.locator('[data-qm="item-qty"]').first().isVisible()) && !(await s.locator('[data-qm="item-brand"]').isVisible()) && await s.locator('[data-qm="item-price"]').isVisible(), 'a new service item asks for no quantity, brand or stock level');
+    await s.locator('[data-qm="item-section"]').selectOption('SPARE_PARTS');
+    check(await s.locator('[data-qm="item-qty"]').first().isVisible(), 'a new spare part still asks for its opening quantity');
     await s.locator('[data-qm="item-name"]').fill('Galaxy S22 battery');
     await s.locator('[data-qm="item-sku"]').fill('SP-S22-BAT');
     await s.locator('[data-qm="item-brand"]').selectOption('BRD-001');

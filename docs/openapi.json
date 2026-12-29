@@ -10475,6 +10475,10 @@
                         "type": "string",
                         "maxLength": 1000
                       },
+                      "remark": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
                       "paymentMethod": {
                         "type": "string",
                         "maxLength": 20
@@ -10631,29 +10635,21 @@
                         "type": "string",
                         "maxLength": 2000
                       },
-                      "labourDescription": {
+                      "remark": {
                         "type": "string",
-                        "maxLength": 200
+                        "maxLength": 1000
                       },
-                      "labourPrice": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "string",
-                            "maxLength": 20
-                          }
-                        ]
-                      },
-                      "parts": {
+                      "lines": {
                         "type": "array",
                         "items": {
                           "type": "object",
                           "properties": {
                             "stockItemId": {
                               "type": "string",
-                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            "itemId": {
+                              "type": "string",
                               "maxLength": 64
                             },
                             "quantity": {
@@ -10666,54 +10662,22 @@
                                   "maxLength": 20
                                 }
                               ]
+                            },
+                            "amount": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "string",
+                                  "maxLength": 20
+                                }
+                              ]
                             }
                           },
-                          "required": [
-                            "stockItemId"
-                          ],
                           "additionalProperties": false
                         },
                         "maxItems": 30
-                      },
-                      "items": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "itemId": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64
-                            },
-                            "quantity": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "string",
-                                  "maxLength": 20
-                                }
-                              ]
-                            },
-                            "price": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "string",
-                                  "maxLength": 20
-                                }
-                              ]
-                            }
-                          },
-                          "required": [
-                            "itemId"
-                          ],
-                          "additionalProperties": false
-                        },
-                        "maxItems": 20
                       }
                     },
                     "required": [
@@ -11486,6 +11450,83 @@
             "$ref": "#/components/responses/Error"
           },
           "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/kiosk.repairItems": {
+      "post": {
+        "tags": [
+          "kiosk"
+        ],
+        "operationId": "kiosk_repairItems",
+        "summary": "kiosk.repairItems (read)",
+        "description": "Roles: KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "KIOSK_AGENT",
+          "KIOSK_ADMIN",
+          "STORE_MANAGER"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
             "$ref": "#/components/responses/Error"
           },
           "429": {
