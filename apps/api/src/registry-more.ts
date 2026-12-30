@@ -60,6 +60,8 @@ const orderFilters = {
 const ORDER_READERS = [...VENDOR_ANY, R.ACCOUNTANT] as const;
 /** The counter sales and the stores' stock: Qatar Mobile, and the counters (their staff: own branch only, in the service). */
 const SALES_READERS = [R.SUPER_ADMIN, R.QM_ADMIN, R.ACCOUNTANT, R.STOCK_MANAGER, R.SUPERVISOR, ...COUNTER_ROLES] as const;
+/** Costs and profit: not at a counter. */
+const ANALYSIS_READERS = [R.SUPER_ADMIN, R.QM_ADMIN, R.ACCOUNTANT, R.STOCK_MANAGER, R.SUPERVISOR] as const;
 const salesQuery = { period: optText(10), from: ymd, to: ymd, branchId: optId, service: optText(30), view: optText(10), format: optText(4) };
 const stockQuery = { branchId: optId, section: optText(30), status: optText(10), format: optText(4) };
 const REPORT_READERS = [R.SUPER_ADMIN, R.QM_ADMIN, R.ACCOUNTANT, R.VENDOR_ADMIN, R.VENDOR_MANAGER] as const;
@@ -336,6 +338,8 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
   'admin.saveKioskStockItem': { roles: STOCK_MANAGERS, schema: stockItemSchema, run: (ctx, p) => ksvc.saveStockItem(ctx, p) },
   'sales.report': { roles: SALES_READERS, schema: loose(salesQuery), readOnly: true, run: (ctx, p) => salesReports.salesReport(ctx, p) },
   'sales.export': { roles: SALES_READERS, schema: loose(salesQuery), run: (ctx, p) => salesReports.salesExport(ctx, p) },
+  'sales.analysis': { roles: ANALYSIS_READERS, schema: loose(salesQuery), readOnly: true, run: (ctx, p) => salesReports.salesAnalysis(ctx, p) },
+  'sales.analysisExport': { roles: ANALYSIS_READERS, schema: loose(salesQuery), run: (ctx, p) => salesReports.salesAnalysisExport(ctx, p) },
   'stock.report': { roles: SALES_READERS, schema: loose(stockQuery), readOnly: true, run: (ctx, p) => salesReports.stockReport(ctx, p) },
   'stock.reportExport': { roles: SALES_READERS, schema: loose(stockQuery), run: (ctx, p) => salesReports.stockReportExport(ctx, p) },
   'stock.dashboard': { roles: STOCK_OVERSEERS, schema: empty, readOnly: true, run: (ctx) => ksvc.stockDashboard(ctx) },

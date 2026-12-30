@@ -551,6 +551,12 @@ export async function kioskOrder(ctx: Ctx, p: { orderId: string }) {
   return { ok: true, order: orderView(o, await orderLines(ctx, o.id)) };
 }
 
+/** The cost of what was sold, kept on the sale: the sales analysis does not change when the item is bought at another price later. */
+async function keepCosts(ctx: Ctx, orderId: string) {
+  await ctx.db.query(`update public.kiosk_order_lines l set unit_cost = s.unit_cost from public.kiosk_stock_items s
+    where l.order_id = $1 and s.id = l.stock_item_id and l.unit_cost is null`, [orderId]);
+}
+
 /** kiosk.updateOrder: the next step of a repair; delivered means paid. A completed sale can only be cancelled (refund). */
 export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: string; note?: string; paymentMethod?: string; paymentReference?: string; finalPrice?: unknown }) {
   const k = kioskOf(ctx);
@@ -590,6 +596,7 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
     }
     await ctx.db.query(`update public.kiosk_orders set status = 'COMPLETED', payment_method = $2, payment_reference = $3, paid_at = now(), completed_at = now(),
         parts_taken = true, plan_id = $4, updated_at = now() where id = $1`, [o.id, pay.method, pay.reference, planId]);
+    await keepCosts(ctx, o.id);
     await audit(ctx, ACTIONS.KIOSK_ORDER_STATUS, 'KIOSK_ORDER', o.id, { oldValue: o.status, newValue: to, vendorId: k.vendorId, branchId: k.branchId,
       details: { paymentReference: pay.reference, planId: planId ?? undefined } });
     const done = await loadOrder(ctx, o.id);
@@ -612,6 +619,7 @@ export async function updateOrder(ctx: Ctx, p: { orderId: string; status?: strin
       }
     }
   }
+  if (to === 'DELIVERED') await keepCosts(ctx, o.id);
   const done = to === 'DELIVERED' || to === 'CANCELLED';
   let partsTaken = o.parts_taken;
   // The customer agreed: the parts on the job card leave the store.

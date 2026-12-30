@@ -18,13 +18,13 @@
     '.sr-t table{width:100%;border-collapse:collapse;font-size:13.5px}.sr-t th,.sr-t td{padding:9px 10px;text-align:start;border-bottom:1px solid var(--line,#E2E8F0);vertical-align:top}.sr-t th{font-size:12.5px;color:#56606B;white-space:nowrap}',
     '.sr-t .n{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}.sr-t .w{white-space:nowrap}.sr-t tfoot td{font-weight:700;border-top:2px solid #0B1F2A;border-bottom:0}.sr-low{color:#92400E;font-weight:600}.sr-out{color:#B3261E;font-weight:600}',
     '@media (max-width:640px){.sr-k{grid-template-columns:1fr 1fr}.sr-t td.e{display:none}.sr-t td{white-space:normal}}',
-    '.sr-tabs{display:flex;gap:8px;margin:0 0 14px}.sr-tabs .btn.on{outline:2px solid #0e7490}'
+    '.sr-tabs{display:flex;gap:8px;margin:0 0 14px}.sr-tabs .btn.on,.sr-tabs .btn.on:hover{background:#0E7C93 !important;color:#fff !important;border-color:#0E7C93 !important}'
   ].join('\n');
   document.head.appendChild(style);
 
   function cell(c, v) {
-    if (v === null || v === undefined || v === '') return c.type === 'money' || c.type === 'number' ? '—' : '';
-    return c.type === 'money' ? QM.money(v) : String(v);
+    if (v === null || v === undefined || v === '') return c.type === 'money' || c.type === 'number' || c.type === 'percent' ? '—' : '';
+    return c.type === 'money' ? QM.money(v) : c.type === 'percent' ? Number(v).toFixed(1) + '%' : String(v);
   }
   function table(r) {
     var box = el('div', 'sr-t'); var t = el('table', 'stacked'); var h = el('tr');
@@ -83,11 +83,14 @@
         if (!r || !r.ok) { out.appendChild(QM.errorBlock((r && r.message) || 'The report could not be loaded.')); return; }
         o.ready(r);
         out.appendChild(cards(o.cards(r)));
+        var note = o.notes && o.notes(r); if (note) out.appendChild(note);
+        var after = o.after && o.after(r);
         var h = el('div', 'sr-h'); h.appendChild(tag(el('b', null, o.heading(r)), 'report-heading'));
         var x = tag(QM.button('Download Excel', function () { download(o.exportAction, q, x); }), 'report-excel'); x.disabled = !r.rowCount; h.appendChild(x); out.appendChild(h);
-        if (!r.rowCount) { out.appendChild(QM.emptyBlock(o.empty[0], o.empty[1])); return; }
+        if (!r.rowCount) { out.appendChild(QM.emptyBlock(o.empty[0], o.empty[1])); if (after) out.appendChild(after); return; }
         out.appendChild(table(r));
         if (r.rowCount > r.rows.length) out.appendChild(el('p', 'soft', 'Showing the first ' + r.rows.length + ' of ' + r.rowCount + ' rows. The total counts all of them, and so does the Excel file.'));
+        if (after) out.appendChild(after);
       }, function () { if (my === turn) { out.style.opacity = ''; QM.clear(out); out.appendChild(QM.errorBlock('The report could not be loaded. Check the connection and try again.')); } });
     }
     o.filters.forEach(function (x) { f.appendChild(x.field); x.input.addEventListener('change', load); });
@@ -95,29 +98,74 @@
   }
   function filter(label, input, name) { tag(input, name); return { input: input, field: QM.field(label, input) }; }
 
-  function sales() {
-    var period = filter('Period', QM.select([{ value: 'daily', label: 'Today' }, { value: 'weekly', label: 'Last 7 days' }, { value: 'monthly', label: 'This month' }, { value: 'yearly', label: 'This year' }, { value: 'custom', label: 'Choose dates' }], 'monthly'), 'sales-period');
-    var from = filter('From', QM.input('date', ''), 'sales-from'); var to = filter('To', QM.input('date', ''), 'sales-to'); from.field.hidden = to.field.hidden = true;
-    var branch = filter('Branch', QM.select([{ value: '', label: 'All branches' }], ''), 'sales-branch'); branch.field.hidden = true;
-    var service = filter('Service', QM.select([{ value: '', label: 'All services' }, { value: 'SCREEN_PROTECTION', label: 'Screen protection' }, { value: 'REPAIR', label: 'Repairs' }], ''), 'sales-service');
-    var view = filter('Show', QM.select([{ value: 'LIST', label: 'Every sale' }], 'LIST'), 'sales-view');
+  /** Period and branch, the same on both tabs of the sales report. */
+  function scope(prefix) {
+    var period = filter('Period', QM.select([{ value: 'daily', label: 'Today' }, { value: 'weekly', label: 'Last 7 days' }, { value: 'monthly', label: 'This month' }, { value: 'yearly', label: 'This year' }, { value: 'custom', label: 'Choose dates' }], 'monthly'), prefix + '-period');
+    var from = filter('From', QM.input('date', ''), prefix + '-from'); var to = filter('To', QM.input('date', ''), prefix + '-to'); from.field.hidden = to.field.hidden = true;
+    var branch = filter('Branch', QM.select([{ value: '', label: 'All branches' }], ''), prefix + '-branch'); branch.field.hidden = true;
     period.input.addEventListener('change', function () { from.field.hidden = to.field.hidden = period.input.value !== 'custom'; });
-    return report({
-      tag: 'sales-report', action: 'sales.report', exportAction: 'sales.export', filters: [period, from, to, branch, service, view],
-      query: function () {
-        var q = { period: period.input.value, branchId: branch.input.value || undefined, service: service.input.value || undefined, view: view.input.value };
+    return {
+      filters: [period, from, to, branch],
+      query: function (q) {
+        q.period = period.input.value; q.branchId = branch.input.value || undefined;
         if (q.period === 'custom') { if (!from.input.value || !to.input.value) return null; q.from = from.input.value; q.to = to.input.value; }
         return q;
       },
-      ready: function (r) {
-        options(view.input, r.views.map(function (v) { return [v.id, v.label]; }));
-        branch.field.hidden = !r.branches.length; if (r.branches.length) options(branch.input, [['', 'All branches']].concat(r.branches.map(function (b) { return [b.branchId, b.name]; })));
-      },
-      heading: function (r) { return r.place + ' · ' + (r.period.from === r.period.to ? r.period.from : r.period.from + ' to ' + r.period.to) + ' · amounts in ' + r.currency; },
+      ready: function (r) { branch.field.hidden = !r.branches.length; if (r.branches.length) options(branch.input, [['', 'All branches']].concat(r.branches.map(function (b) { return [b.branchId, b.name]; }))); },
+      heading: function (r) { return r.place + ' \u00b7 ' + (r.period.from === r.period.to ? r.period.from : r.period.from + ' to ' + r.period.to) + ' \u00b7 amounts in ' + r.currency; }
+    };
+  }
+
+  function sales() {
+    var s0 = scope('sales');
+    var service = filter('Service', QM.select([{ value: '', label: 'All services' }, { value: 'SCREEN_PROTECTION', label: 'Screen protection' }, { value: 'REPAIR', label: 'Repairs' }], ''), 'sales-service');
+    var view = filter('Show', QM.select([{ value: 'LIST', label: 'Every sale' }], 'LIST'), 'sales-view');
+    return report({
+      tag: 'sales-report', action: 'sales.report', exportAction: 'sales.export', filters: s0.filters.concat([service, view]),
+      query: function () { return s0.query({ service: service.input.value || undefined, view: view.input.value }); },
+      ready: function (r) { options(view.input, r.views.map(function (v) { return [v.id, v.label]; })); s0.ready(r); },
+      heading: s0.heading,
       cards: function (r) { var s = r.summary; return [['Total sales', QM.money(s.total), s.sales + (s.sales === 1 ? ' sale' : ' sales')], ['Screen protection', QM.money(s.protectionTotal), s.protection + ' sold'],
         ['Repairs', QM.money(s.repairTotal), s.repairs + ' delivered'], ['Waiting for payment now', QM.money(s.waitingTotal), s.waiting + ' open, not in the total']]; },
       empty: ['No sales in this period', 'Choose another period. A sale appears here once it is paid.']
     });
+  }
+
+  // Sales analysis (owner request 2026-12-30): sales - item cost - Carrefour commission = Qatar Mobile GP. Not for the counters.
+  function analysis() {
+    var s0 = scope('analysis');
+    var view = filter('Show', QM.select([{ value: 'CATEGORY', label: 'By category' }], 'CATEGORY'), 'analysis-view');
+    return report({
+      tag: 'sales-analysis', action: 'sales.analysis', exportAction: 'sales.analysisExport', filters: s0.filters.concat([view]),
+      query: function () { return s0.query({ view: view.input.value }); },
+      ready: function (r) { options(view.input, r.views.map(function (v) { return [v.id, v.label]; })); s0.ready(r); },
+      heading: s0.heading,
+      cards: function (r) { var s = r.summary; return [['Sales', QM.money(s.sales), s.orders + (s.orders === 1 ? ' sale' : ' sales')], ['Item cost', QM.money(s.cost)], ['Carrefour commission', QM.money(s.commission), r.rates],
+        ['Qatar Mobile GP', QM.money(s.gp)], ['GP %', s.gpPct === null ? '\u2014' : s.gpPct.toFixed(1) + '%']]; },
+      notes: function (r) {
+        if (!r.withoutCost.length) return null;
+        return tag(el('div', 'notice warn', 'The GP is too high: these sold items have no cost yet and count as 0: ' + r.withoutCost.join(', ') + '. Enter the cost in Stock \u203a Items, or in Goods receipt.'), 'analysis-no-cost');
+      },
+      after: function (r) {
+        var d = tag(el('div'), 'analysis-tradeins'); var h = el('div', 'sr-h'); h.style.marginTop = '20px'; h.appendChild(el('b', null, 'Trade-ins at Carrefour \u00b7 not in the GP above')); d.appendChild(h);
+        var k = cards([['Trade-ins', r.tradeIns.count], ['Trade-in value', QM.money(r.tradeIns.value)], ['Commission to Carrefour', QM.money(r.tradeIns.commission), 'as on the Carrefour invoice']]); k.removeAttribute('data-qm');
+        d.appendChild(k); return d;
+      },
+      empty: ['No sales in this period', 'Choose another period. A sale appears here once it is paid.']
+    });
+  }
+
+  /** The Sales report page: the report as it was, and the analysis as a second tab. */
+  function salesPage() {
+    var w = el('div'); var tabs = el('div', 'sr-tabs'); tabs.setAttribute('role', 'tablist'); var box = el('div'); w.appendChild(tabs); w.appendChild(box);
+    [['sales', 'Sales report', sales], ['analysis', 'Sales analysis report', analysis]].forEach(function (x, i) {
+      var b = tag(QM.button(x[1], function () {
+        Array.prototype.forEach.call(tabs.children, function (c) { c.classList.toggle('on', c === b); c.setAttribute('aria-selected', String(c === b)); });
+        QM.clear(box); box.appendChild(x[2]());
+      }, 'secondary small'), 'sales-tab-' + x[0]);
+      b.setAttribute('role', 'tab'); tabs.appendChild(b); if (!i) b.onclick ? b.onclick() : b.click();
+    });
+    return w;
   }
 
   function stock() {
@@ -142,7 +190,7 @@
     });
   }
 
-  QM.route('r-sales', function () { return QM.card('Sales report', sales()); });
+  QM.route('r-sales', function () { return QM.card('Sales report', salesPage()); });
   QM.route('r-stock', function () { return QM.card('Warehouse stock report', stock()); });
   window.QMReports = { sales: sales, stock: stock };
 

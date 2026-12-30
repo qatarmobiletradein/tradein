@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { HAS_DB } from '../helpers/db.js';
 import { createTestApp, idemKey, type TestApp } from '../helpers/app.js';
-import { actors, ok, type Actors } from '../helpers/flow.js';
+import { actors, ok, toReadyForCollection, type Actors } from '../helpers/flow.js';
 
 type Rows = Record<string, unknown>[];
 describe.skipIf(!HAS_DB)('sales and stock reports', () => {
@@ -132,5 +132,66 @@ describe.skipIf(!HAS_DB)('sales and stock reports', () => {
     for (const who of [manager, stockMgr]) expect((await t.call('admin.updateStaff', who, { mode: 'CREATE', phone: '55002011', fullName: 'Not Allowed', role: 'SUPERVISOR', username: 'not.allowed' }, idemKey())).body.ok).toBe(false);
     const qm = await t.tokenFor(await mk('QM_ADMIN', '55002012'));
     await ok(t.call('admin.updateStaff', qm, { mode: 'CREATE', phone: '55002013', fullName: 'Second Supervisor', role: 'SUPERVISOR', username: 'sup.two' }, idemKey()));
+  });
+
+  it('sales analysis: sales - item cost - Carrefour commission = GP, by partner, kind of sale and date', async () => {
+    const q = t.deps.pool; const NOV = { period: 'custom', from: '2026-11-01', to: '2026-11-15' };
+    await q.query(`insert into public.partner_sales_commissions (vendor_id, sale_group, rate, effective_from) values
+      ('VND-001','PROTECTION',0.30,'2026-11-01'), ('VND-001','PARTS_SERVICE',0.10,'2026-11-01'), ('VND-001','PROTECTION',0.50,'2026-11-10')`);
+    const part = String((await ok(t.call('stock.saveItem', a.sa, { section: 'SPARE_PARTS', name: 'Battery', sku: 'B-1', sellPrice: 90, unitCost: 40 }))).stockItemId);
+    const noCost = String((await ok(t.call('stock.saveItem', a.sa, { section: 'PROTECTION', name: 'Costless', sku: 'C-1', sellPrice: 50 }))).stockItemId);
+    const add = async (id: string, branch: string, service: string, paid: string, total: number, lines: [string, string, number, number, string | null, number | null][], status?: string) => {
+      await sale({ id, branch, staff: branch === 'BR-0001' ? staffId : staff2, service, status: status ?? (service === 'REPAIR' ? 'DELIVERED' : 'COMPLETED'), paid, total, lines: [] });
+      for (const [n, l] of lines.entries()) await q.query(`insert into public.kiosk_order_lines (order_id, line_no, kind, name, quantity, unit_price, line_total, stock_item_id, unit_cost) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [id, n + 1, l[0], l[1], l[2], l[3] / l[2], l[3], l[4], l[5]]);
+    };
+    // Protection: 200 - 2 x 25 (its cost that day, not today's 30) - 30 % = 90.
+    await add('KSO-91001', 'BR-0001', 'SCREEN_PROTECTION', '2026-11-05T09:00:00Z', 200, [['ITEM', 'Glass', 2, 200, glass, 25]]);
+    // Repair: service 150 and a battery 90 (cost 40, today's): commission 10 % of 240 = 24; GP 176.
+    await add('KSO-91002', 'BR-0002', 'REPAIR', '2026-11-06T09:00:00Z', 240, [['ITEM', 'Service', 1, 150, 'KST-SERVICE', null], ['PART', 'Battery', 1, 90, part, null]]);
+    // Settled 20 lower than its line: 80 is the sale. A new rate from the 10th: 50 %. No cost known: 40, and a warning.
+    await add('KSO-91003', 'BR-0001', 'SCREEN_PROTECTION', '2026-11-12T09:00:00Z', 80, [['ITEM', 'Costless', 1, 100, noCost, null]]);
+    await add('KSO-91004', 'BR-0001', 'SCREEN_PROTECTION', '2026-11-12T09:00:00Z', 500, [['ITEM', 'Glass', 1, 500, glass, 25]], 'CANCELLED');
+    const r = await ok(t.call('sales.analysis', a.sa, NOV));
+    expect(r.rows).toEqual([
+      { category: 'Protection and packaging', quantity: 3, sales: 280, cost: 50, commission: 100, gp: 130, gpPct: 46.4, noCost: 1 },
+      { category: 'Spare parts', quantity: 1, sales: 90, cost: 40, commission: 9, gp: 41, gpPct: 45.6, noCost: null },
+      { category: 'Service', quantity: 1, sales: 150, cost: 0, commission: 15, gp: 135, gpPct: 90, noCost: null }]);
+    expect(r.summary).toEqual({ sales: 520, cost: 90, commission: 124, gp: 306, gpPct: 58.8, orders: 3 });
+    expect(r.totals).toEqual({ quantity: 5, sales: 520, cost: 90, commission: 124, gp: 306, gpPct: 58.8, noCost: 1 });
+    expect(r.withoutCost).toEqual(['Costless']);
+    // Every way of showing it adds up to the same, and to the sales report.
+    for (const view of ['CATEGORY', 'ITEM', 'BRANCH', 'DAY', 'LIST']) expect((await ok(t.call('sales.analysis', a.sa, { ...NOV, view }))).totals, view).toEqual(r.totals);
+    expect((await ok(t.call('sales.report', a.sa, NOV))).summary).toMatchObject({ total: 520 });
+    expect((await ok(t.call('sales.analysis', a.sa, { ...NOV, branchId: 'BR-0002' }))).summary).toEqual({ sales: 240, cost: 40, commission: 24, gp: 176, gpPct: 73.3, orders: 1 });
+    // A partner without rates (Qatar Mobile's own branch) pays no commission.
+    await q.query(`update public.partner_sales_commissions set effective_from = '2027-01-01' where rate = 0.10`);
+    expect((await ok(t.call('sales.analysis', a.sa, { ...NOV, branchId: 'BR-0002' }))).summary).toMatchObject({ commission: 0, gp: 200 });
+    await q.query(`update public.partner_sales_commissions set effective_from = '2026-11-01' where rate = 0.10`);
+    // Excel: the same figures, the GP % of the total, and the warning.
+    const f = await xlsx(await ok(t.call('sales.analysisExport', a.sa, { ...NOV, format: 'xlsx' })));
+    expect(f.at(-1)).toEqual(['Total', '5', '520', '90', '124', '306', '58.8', '1']);
+    expect(JSON.stringify(f)).toMatch(/no cost entered for: Costless/);
+    // Trade-ins stand beside the sales and never change the GP.
+    expect(r.tradeIns).toMatchObject({ count: expect.any(Number), value: expect.any(Number), commission: expect.any(Number) });
+    // Costs and profit are not for the counters, a store manager included.
+    for (const x of ['sales.analysis', 'sales.analysisExport']) for (const who of [mall, souq, manager, a.partnerAdmin, a.customer]) expect((await t.call(x, who, NOV)).status, x).toBe(403);
+    await ok(t.call('sales.analysis', stockMgr, NOV));
+  });
+
+  it('trade-ins: the value and the commission on the invoice, beside the GP and never in it', async () => {
+    const now = { period: 'daily' }; const q = t.deps.pool;
+    const before = await ok(t.call('sales.analysis', a.sa, now));
+    await toReadyForCollection(t, a);
+    const d = (await q.query(`select id, branch_id, final_customer_value::float8 as v, commission_value::float8 as c from public.trade_ins where status = 'READY_FOR_COLLECTION' order by created_at desc limit 1`)).rows[0];
+    expect(d.v).toBeGreaterThan(0); expect(d.c).toBeGreaterThan(0);
+    const after = await ok(t.call('sales.analysis', a.sa, now));
+    const b = before.tradeIns as { count: number; value: number; commission: number };
+    expect(after.tradeIns).toEqual({ count: b.count + 1, value: Math.round((b.value + d.v) * 100) / 100, commission: Math.round((b.commission + d.c) * 100) / 100 });
+    expect(after.summary).toEqual(before.summary);
+    const elsewhere = d.branch_id === 'BR-0001' ? 'BR-0002' : 'BR-0001';
+    expect((await ok(t.call('sales.analysis', a.sa, { ...now, branchId: elsewhere }))).tradeIns).toMatchObject({ count: 0 });
+    // One that the customer declined or cancelled is not counted; nor one at a partner without a commission.
+    await q.query(`delete from public.partner_sales_commissions where vendor_id = 'VND-001'`);
+    expect((await ok(t.call('sales.analysis', a.sa, now))).tradeIns).toEqual({ count: 0, value: 0, commission: 0 });
   });
 });
