@@ -13588,6 +13588,222 @@
         }
       }
     },
+    "/v1/actions/sales.analysis": {
+      "post": {
+        "tags": [
+          "sales"
+        ],
+        "operationId": "sales_analysis",
+        "summary": "sales.analysis (read)",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, ACCOUNTANT, STOCK_MANAGER, SUPERVISOR. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "ACCOUNTANT",
+          "STOCK_MANAGER",
+          "SUPERVISOR"
+        ],
+        "x-idempotent": false,
+        "x-read-only": true,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "period": {
+                        "type": "string",
+                        "maxLength": 10
+                      },
+                      "from": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "to": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "branchId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "service": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "view": {
+                        "type": "string",
+                        "maxLength": 10
+                      },
+                      "format": {
+                        "type": "string",
+                        "maxLength": 4
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/actions/sales.analysisExport": {
+      "post": {
+        "tags": [
+          "sales"
+        ],
+        "operationId": "sales_analysisExport",
+        "summary": "sales.analysisExport",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, ACCOUNTANT, STOCK_MANAGER, SUPERVISOR. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "x-roles": [
+          "SUPER_ADMIN",
+          "QM_ADMIN",
+          "ACCOUNTANT",
+          "STOCK_MANAGER",
+          "SUPERVISOR"
+        ],
+        "x-idempotent": false,
+        "x-read-only": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "params"
+                ],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "period": {
+                        "type": "string",
+                        "maxLength": 10
+                      },
+                      "from": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "to": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "branchId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "service": {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      "view": {
+                        "type": "string",
+                        "maxLength": 10
+                      },
+                      "format": {
+                        "type": "string",
+                        "maxLength": 4
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (a replay of an idempotent request adds \"replayed\": true)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/actions/sales.export": {
       "post": {
         "tags": [

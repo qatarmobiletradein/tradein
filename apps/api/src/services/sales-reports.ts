@@ -4,11 +4,12 @@
  *  - sales.report / sales.export: the counter sales (screen protection and repairs) of a period. A sale counts on the day it was
  *    paid (Qatar date) and only while it stands: one that was cancelled afterwards, or is still waiting for payment, is not a sale.
  *    Trade-ins are bought, not sold; they stay in "Reports & exports".
+ *  - sales.analysis / sales.analysisExport (2026-12-30): the same sales with the item cost, the partner's commission and the profit.
  *  - stock.report / stock.reportExport: what is in the stores now, by item, or the trade-in devices waiting there.
  *
  * WHO SEES WHAT: counter staff get their own branch whatever they ask for, and never the cost. The others may choose a branch.
  */
-import { CURRENCY, COUNTER_ROLES, KIOSK_ROLES } from '../../../../packages/domain/src/constants.js';
+import { BILLABLE_STATUSES, CURRENCY, COUNTER_ROLES, KIOSK_ROLES } from '../../../../packages/domain/src/constants.js';
 import { deny } from '../../../../packages/auth/src/authz.js';
 import { centsToNumber, toCentsOrNull } from '../../../../packages/shared/src/money.js';
 import { fail, forbidden } from '../../../../packages/shared/src/errors.js';
@@ -148,6 +149,119 @@ export async function salesReport(ctx: Ctx, p: SalesQuery) {
 export async function salesExport(ctx: Ctx, p: SalesQuery) {
   const r = await buildSales(ctx, p);
   return fileReply(ctx, r.data, p.format ?? 'xlsx', 'sales-report', { view: r.view, branch: r.place, period: r.range.label });
+}
+
+/* ------------------------------------------------------------------ sales analysis (owner request 2026-12-30) */
+
+const ANALYSIS_VIEWS: Record<string, string> = { CATEGORY: 'By category', ITEM: 'By item', BRANCH: 'By branch', DAY: 'By day', LIST: 'Every sale' };
+type Group = 'PROTECTION' | 'PARTS' | 'SERVICE';
+const GROUP_LABEL: Record<Group, string> = { PROTECTION: 'Protection and packaging', PARTS: 'Spare parts', SERVICE: 'Service' };
+const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : null);
+
+/**
+ * Sales - item cost - partner commission = Qatar Mobile's gross profit. The cost is the one on the day of the sale (the item's
+ * present cost where none was known then). An item without any cost counts as 0 and is named in a warning, because the profit is
+ * then too high. The commission is a share of the sale, by partner and kind of sale (partner_sales_commissions). A trade-in is a
+ * purchase: its value and the commission on it (as invoiced, commission_rules) are shown beside the sales, not in the profit.
+ */
+async function buildAnalysis(ctx: Ctx, p: SalesQuery) {
+  if (COUNTER_ROLES.includes(ctx.p.role)) throw forbidden();
+  const view = trim(p.view).toUpperCase() || 'CATEGORY';
+  if (!ANALYSIS_VIEWS[view]) throw fail('Choose how to show the analysis.');
+  const range = periodRange(p.period || 'monthly', p.from, p.to);
+  if (range.from && range.to && range.from > range.to) throw fail('The first date is after the last date.');
+  const branch = branchScope(ctx, p.branchId);
+  const place = await branchName(ctx, branch);
+  const params = [range.from || null, range.to || null, branch];
+  const raw = (await ctx.db.query<{ id: string; paid_at: Date; day: string; branch: string; total: string; service: string; line_no: number | null; name: string | null; sku: string | null; kind: string | null;
+    section_kind: string | null; stock_item_id: string | null; quantity: number | null; line_total: string | null; cost: string | null; rate_protection: string | null; rate_parts: string | null }>(
+    `select o.id, o.paid_at, to_char(o.paid_at at time zone 'Asia/Qatar', 'YYYY-MM-DD') as day, b.name as branch, o.total, o.service, l.line_no, l.name, s.sku, l.kind, sec.kind as section_kind,
+            l.stock_item_id, l.quantity, l.line_total, coalesce(l.unit_cost, s.unit_cost) as cost, rp.rate as rate_protection, rs.rate as rate_parts
+       from public.kiosk_orders o join public.branches b on b.id = o.branch_id
+       left join public.kiosk_order_lines l on l.order_id = o.id left join public.kiosk_stock_items s on s.id = l.stock_item_id left join public.kiosk_stock_sections sec on sec.id = s.section
+       left join lateral (select c.rate from public.partner_sales_commissions c where c.vendor_id = o.vendor_id and c.sale_group = 'PROTECTION'
+                             and c.effective_from <= (o.paid_at at time zone 'Asia/Qatar')::date order by c.effective_from desc limit 1) rp on true
+       left join lateral (select c.rate from public.partner_sales_commissions c where c.vendor_id = o.vendor_id and c.sale_group = 'PARTS_SERVICE'
+                             and c.effective_from <= (o.paid_at at time zone 'Asia/Qatar')::date order by c.effective_from desc limit 1) rs on true
+      where o.status in ('COMPLETED','DELIVERED')
+        and ($1::date is null or (o.paid_at at time zone 'Asia/Qatar')::date >= $1::date) and ($2::date is null or (o.paid_at at time zone 'Asia/Qatar')::date <= $2::date)
+        and ($3::text is null or o.branch_id = $3)
+      order by o.paid_at desc, o.id desc, l.line_no`, params)).rows;
+
+  interface Line { id: string; paidAt: Date; day: string; branch: string; name: string; sku: string; group: Group; quantity: number; sales: number; cost: number; commission: number; noCost: number }
+  const byOrder = new Map<string, typeof raw>();
+  for (const r of raw) byOrder.set(r.id, [...(byOrder.get(r.id) ?? []), r]);
+  const lines: Line[] = [];
+  for (const rs of byOrder.values()) {
+    // What was paid is the truth: a price changed at the collection falls on the line with the highest amount.
+    const paid = toCentsOrNull(rs[0]!.total) ?? 0;
+    const amounts = rs.map((r) => toCentsOrNull(r.line_total) ?? 0);
+    const top = amounts.indexOf(Math.max(...amounts));
+    amounts[top] = amounts[top]! + paid - amounts.reduce((a, x) => a + x, 0);
+    rs.forEach((r, i) => {
+      const group: Group = r.service === 'SCREEN_PROTECTION' || r.section_kind === 'PROTECTION' ? 'PROTECTION' : r.stock_item_id && r.section_kind !== 'SERVICE' && r.kind === 'PART' ? 'PARTS' : 'SERVICE';
+      const quantity = r.quantity ?? 1; const cost = toCentsOrNull(r.cost);
+      const rate = Math.round(Number((group === 'PROTECTION' ? r.rate_protection : r.rate_parts) ?? 0) * 1_000_000);
+      lines.push({ id: r.id, paidAt: r.paid_at, day: r.day, branch: r.branch, name: r.name ?? SERVICE_LABEL[r.service] ?? r.service, sku: r.sku ?? '', group, quantity, sales: amounts[i]!,
+        cost: (cost ?? 0) * quantity, commission: Math.round((amounts[i]! * rate) / 1_000_000), noCost: r.stock_item_id && r.section_kind !== 'SERVICE' && cost === null ? quantity : 0 });
+    });
+  }
+
+  const sumUp = (list: Line[]) => {
+    const add = (f: (l: Line) => number) => list.reduce((a, l) => a + f(l), 0);
+    const sales = add((l) => l.sales), cost = add((l) => l.cost), commission = add((l) => l.commission); const gp = sales - cost - commission;
+    return { quantity: add((l) => l.quantity), sales: centsToNumber(sales), cost: centsToNumber(cost), commission: centsToNumber(commission), gp: centsToNumber(gp), gpPct: pct(gp, sales), noCost: add((l) => l.noCost) || null };
+  };
+  const group = (keyOf: (l: Line) => string) => { const m = new Map<string, Line[]>(); for (const l of lines) m.set(keyOf(l), [...(m.get(keyOf(l)) ?? []), l]); return [...m.values()]; };
+  const bySales = (a: Row, b: Row) => Number(b.sales) - Number(a.sales);
+  let first: Column[]; let rows: Row[];
+  if (view === 'CATEGORY') {
+    first = [C('category', 'Category')]; rows = (Object.keys(GROUP_LABEL) as Group[]).map((g) => lines.filter((l) => l.group === g)).filter((g) => g.length).map((g) => ({ category: GROUP_LABEL[g[0]!.group], ...sumUp(g) }));
+  } else if (view === 'ITEM') {
+    first = [C('sku', 'Part no.'), C('name', 'Item'), C('category', 'Category')];
+    rows = group((l) => `${l.group}|${l.sku}|${l.name.replace(/^Replacement \u00b7 /, '')}`).map((g): Row => ({ sku: g[0]!.sku, name: g[0]!.name.replace(/^Replacement \u00b7 /, ''), category: GROUP_LABEL[g[0]!.group], ...sumUp(g) })).sort(bySales);
+  } else if (view === 'BRANCH') {
+    first = [C('branch', 'Branch')]; rows = group((l) => l.branch).map((g): Row => ({ branch: g[0]!.branch, ...sumUp(g) })).sort(bySales);
+  } else if (view === 'DAY') {
+    first = [C('day', 'Date')]; rows = group((l) => l.day).map((g) => ({ day: g[0]!.day, ...sumUp(g) }));
+  } else {
+    first = [C('id', 'Reference'), C('paidAt', 'Paid'), ...(branch ? [] : [C('branch', 'Branch')]), C('items', 'Items')];
+    rows = group((l) => l.id).map((g) => ({ id: g[0]!.id, paidAt: fmtDateTime(g[0]!.paidAt), branch: g[0]!.branch, items: g.map((l) => (l.quantity > 1 ? `${l.quantity} x ${l.name}` : l.name)).join(', '), ...sumUp(g) }));
+  }
+  const all = sumUp(lines);
+  const columns: Column[] = [...first, C('quantity', 'Qty', 'number', true), C('sales', `Sales (${CURRENCY})`, 'money', true), C('cost', `Item cost (${CURRENCY})`, 'money', true), C('commission', `Carrefour commission (${CURRENCY})`, 'money', true),
+    C('gp', `Qatar Mobile GP (${CURRENCY})`, 'money', true), C('gpPct', 'GP %', 'percent'), ...(all.noCost ? [C('noCost', 'Qty without cost', 'number', true)] : [])];
+  const totals = { ...computeTotals(columns, rows), ...(all.gpPct === null ? {} : { gpPct: all.gpPct }) };
+
+  // Trade-ins agreed with the customer and handed in at a partner's branch, with the commission that is on the partner's invoice.
+  const tr = (await ctx.db.query<{ n: number; value: string; commission: string }>(
+    `select count(*)::int as n, coalesce(sum(t.final_customer_value), 0)::text as value, coalesce(sum(t.commission_value), 0)::text as commission from public.trade_ins t
+      where t.status = any($4::text[]) and t.device_received and exists (select 1 from public.partner_sales_commissions c where c.vendor_id = t.vendor_id)
+        and ($1::date is null or (greatest(t.device_received_at, t.accepted_at) at time zone 'Asia/Qatar')::date >= $1::date)
+        and ($2::date is null or (greatest(t.device_received_at, t.accepted_at) at time zone 'Asia/Qatar')::date <= $2::date) and ($3::text is null or t.branch_id = $3)`, [...params, [...BILLABLE_STATUSES]])).rows[0]!;
+  const tradeIns = { count: tr.n, value: amount(tr.value), commission: amount(tr.commission) };
+  const rates = (await ctx.db.query<{ vendor: string; sale_group: string; rate: string }>(
+    `select distinct on (c.vendor_id, c.sale_group) v.name as vendor, c.sale_group, c.rate from public.partner_sales_commissions c join public.vendors v on v.id = c.vendor_id
+      where c.effective_from <= (now() at time zone 'Asia/Qatar')::date order by c.vendor_id, c.sale_group desc, c.effective_from desc`)).rows;
+  const ratesText = rates.map((r) => `${r.sale_group === 'PROTECTION' ? 'Protection and packaging' : 'Spare parts and service'} ${Math.round(Number(r.rate) * 10_000) / 100}%`).join(', ');
+  const withoutCost = [...new Set(lines.filter((l) => l.noCost).map((l) => l.name.replace(/^Replacement \u00b7 /, '')))].sort();
+  const data: TableData = { title: 'Sales analysis report', subtitle: ANALYSIS_VIEWS[view], columns, rows, totals,
+    filters: [{ label: 'Branch', value: place }, { label: 'Period', value: range.label }, { label: 'Carrefour commission on sales', value: ratesText || 'none' },
+      { label: 'Trade-ins at Carrefour (not in the GP)', value: `${tradeIns.count}, value ${tradeIns.value.toFixed(2)} ${CURRENCY}, commission ${tradeIns.commission.toFixed(2)} ${CURRENCY}` },
+      ...(withoutCost.length ? [{ label: 'GP is too high: no cost entered for', value: withoutCost.join(', ') }] : [])] };
+  return { data, view, place, range, ratesText, tradeIns, withoutCost, summary: { sales: all.sales, cost: all.cost, commission: all.commission, gp: all.gp, gpPct: all.gpPct, orders: byOrder.size } };
+}
+
+/** sales.analysis */
+export async function salesAnalysis(ctx: Ctx, p: SalesQuery) {
+  const r = await buildAnalysis(ctx, p);
+  return { ok: true, currency: CURRENCY, place: r.place, period: r.range, view: r.view, views: Object.entries(ANALYSIS_VIEWS).map(([k, v]) => ({ id: k, label: v })), branches: await branchList(ctx),
+    rates: r.ratesText, tradeIns: r.tradeIns, withoutCost: r.withoutCost, summary: r.summary, ...onScreen(r.data) };
+}
+/** sales.analysisExport */
+export async function salesAnalysisExport(ctx: Ctx, p: SalesQuery) {
+  const r = await buildAnalysis(ctx, p);
+  return fileReply(ctx, r.data, p.format ?? 'xlsx', 'sales-analysis', { view: r.view, branch: r.place, period: r.range.label });
 }
 
 /* ------------------------------------------------------------------ stock in the warehouse */

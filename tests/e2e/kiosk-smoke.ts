@@ -494,6 +494,7 @@ async function main() {
     // Reports (owner request 2026-12-29): the agent's own branch, no branch to choose, Excel of both.
     await p.locator('[data-qm="kiosk-reports"]').click();
     await p.locator('[data-qm="sales-report"] table').waitFor({ timeout: 10_000 });
+    check(await p.locator('[data-qm="sales-tab-analysis"]').count() === 0, 'counter staff have no analysis tab');
     const head = String(await p.locator('[data-qm="report-heading"]').innerText());
     check(/^City Center/.test(head) && !(await p.locator('[data-qm="sales-branch"]').isVisible()), `the agent's sales report is their own branch, with no branch to choose (${head})`);
     const paidDb = Number((await t.deps.pool.query(`select coalesce(sum(total),0) as v from public.kiosk_orders where status in ('COMPLETED','DELIVERED') and branch_id = 'BR-0001'`)).rows[0].v);
@@ -745,6 +746,21 @@ async function main() {
       await v.locator(`[data-qm="${tagName}"] table`).waitFor({ timeout: 10_000 });
       check(await v.locator(`[data-qm="${pick}"]`).isVisible(), `the supervisor opens ${tagName} and can choose the branch`);
     }
+    // Sales report: as before, with the analysis as a second tab (owner request 2026-12-30).
+    await t.deps.pool.query(`insert into public.partner_sales_commissions (vendor_id, sale_group, rate, effective_from) select vendor_id, g, r, date '2020-01-01' from public.branches, (values ('PROTECTION', 0.3), ('PARTS_SERVICE', 0.1)) as x (g, r) where id = 'BR-0001' on conflict do nothing`);
+    await v.locator('.nav-item[data-page="r-sales"]').click();
+    await v.locator('[data-qm="sales-report"] table').waitFor({ timeout: 10_000 });
+    check(await v.locator('[data-qm="sales-tab-sales"]').getAttribute('aria-selected') === 'true', 'the sales report opens first, as before');
+    await v.locator('[data-qm="sales-tab-analysis"]').click();
+    await v.locator('[data-qm="sales-analysis"] table').waitFor({ timeout: 10_000 });
+    const an = (await v.locator('[data-qm="sales-analysis"]').textContent()) ?? '';
+    check(/Item cost/.test(an) && /Carrefour commission/.test(an) && /Qatar Mobile GP/.test(an) && /GP %/.test(an) && /Protection and packaging 30%/.test(an) && /not in the GP/.test(an), 'the analysis tab: sales, item cost, commission, GP, GP % and the trade-ins');
+    check(await v.locator('[data-qm="sales-report"]').count() === 0, 'one tab at a time');
+    await v.screenshot({ path: `${OUT}/sales-analysis.png`, fullPage: true });
+    const anFile = v.waitForEvent('download'); await v.locator('[data-qm="report-excel"]').click();
+    check(/^sales-analysis-.*xlsx$/.test((await anFile).suggestedFilename()), 'the analysis downloads to Excel');
+    await v.locator('[data-qm="analysis-view"]').selectOption('LIST'); await v.locator('[data-qm="sales-analysis"] td:has-text("KSO-")').first().waitFor({ timeout: 10_000 });
+    await v.setViewportSize({ width: 390, height: 844 }); await v.screenshot({ path: `${OUT}/sales-analysis-390.png`, fullPage: true }); await v.setViewportSize({ width: 1280, height: 860 });
     for (const page of ['s-speed', 's-count', 's-moves']) { await v.locator(`.nav-item[data-page="${page}"]`).click(); await v.locator('[data-qm="stock-page"]').waitFor({ timeout: 10_000 }); await v.waitForTimeout(300); }
     const qtyAt = async (b: string) => Number((await t.deps.pool.query(`select l.quantity as q from public.kiosk_stock_levels l join public.kiosk_stock_items i on i.id = l.stock_item_id where i.sku = 'SP-S22-BAT' and l.branch_id = $1`, [b])).rows[0]?.q ?? 0);
     const had = [await qtyAt('BR-0001'), await qtyAt('BR-0002')];

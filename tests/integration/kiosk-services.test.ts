@@ -169,6 +169,9 @@ describe.skipIf(!HAS_DB)('kiosk services and store', () => {
     expect((await t.call('kiosk.updateOrder', agent, { orderId: id1, status: 'COMPLETED', paymentMethod: 'CASH', paymentReference: 'x' }, idemKey())).body.message).toMatch(/Carrefour POS/);
     const paid = await ok(t.call('kiosk.updateOrder', agent, { orderId: id1, status: 'COMPLETED', paymentReference: 'POS-7781' }, idemKey()));
     expect(paid.order).toMatchObject({ status: 'COMPLETED', paymentMethod: 'PARTNER_POS', paymentReference: 'POS-7781' });
+    // The cost of the day stays on the sale (sales analysis).
+    const kept = (await t.deps.pool.query('select l.unit_cost::float8 as c, s.unit_cost::float8 as now from public.kiosk_order_lines l join public.kiosk_stock_items s on s.id = l.stock_item_id where l.order_id = $1', [id1])).rows[0];
+    expect(kept.c).toBeGreaterThan(0); expect(kept.c).toBe(kept.now);
     const after = (await ok(t.call('kiosk.stock', agent, { section: 'PROTECTION' }))).items as { stockItemId: string; quantity: number }[];
     expect(after.find((i) => i.stockItemId === glass)!.quantity).toBe(q0 - 1);
     const q2 = await ok(t.call('kiosk.protectionQuote', agent, { customerId: cid, imei }));
