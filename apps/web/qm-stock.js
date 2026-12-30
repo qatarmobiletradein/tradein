@@ -72,8 +72,13 @@
     { page: 's-sections', label: 'Sections', icon: '☰' }
   ];
 
+  // The supervisor (owner request 2026-12-30) sees every store, transfers and counts; the rest is the stock manager's.
+  var OVERSEE = ['s-dash', 's-speed', 's-transfer', 's-count', 's-moves'];
+  function manages() { return ((QM.state && QM.state.me) || {}).role !== 'SUPERVISOR'; }
+
   QM.portal('stock', function (me) {
-    window.buildFrame({ mark: 'QM', title: (me && me.platform) || 'Qatar Mobile', search: false, nav: NAV });
+    window.buildFrame({ mark: 'QM', title: (me && me.platform) || 'Qatar Mobile', search: false,
+      nav: manages() ? NAV : NAV.filter(function (n) { return OVERSEE.indexOf(n.page) > -1; }) });
   });
 
   // The platform owner reaches the same workspace from the admin menu.
@@ -152,8 +157,8 @@
         c.appendChild(dl);
         var b = bar(); b.style.margin = '12px 0 0';
         b.appendChild(btn('Count', function () { S.branch = s.branchId; QM.go('s-count'); }, 'secondary small'));
-        b.appendChild(btn('Goods receipt', function () { S.branch = s.branchId; QM.go('s-purchase'); }, 'secondary small'));
-        if (s.readyToHandOver) b.appendChild(btn('Hand over', function () { S.branch = s.branchId; QM.go('s-handover'); }, 'secondary small'));
+        if (manages()) b.appendChild(btn('Goods receipt', function () { S.branch = s.branchId; QM.go('s-purchase'); }, 'secondary small'));
+        if (s.readyToHandOver && manages()) b.appendChild(btn('Hand over', function () { S.branch = s.branchId; QM.go('s-handover'); }, 'secondary small'));
         c.appendChild(b); g.appendChild(c);
       });
       w.appendChild(g);
@@ -166,7 +171,7 @@
         { key: 'status', label: 'Status', render: function (o) { return el('span', o.overdue ? 'st-low' : null, o.statusLabel + (o.overdue ? ' · overdue' : '')); } },
         { key: 'expectedDate', label: 'Expected' }, { key: 'received', label: 'Received', render: function (o) { return o.received + ' / ' + o.ordered; } },
         { key: 'total', label: 'Value', render: function (o) { return money(o.total); } },
-        { key: 'x', label: '', render: function (o) { return btn('Open', function () { poState.open = o.poId; QM.go('s-po'); }, 'secondary small'); } }
+        { key: 'x', label: '', render: function (o) { return !manages() ? '' : btn('Open', function () { poState.open = o.poId; QM.go('s-po'); }, 'secondary small'); } }
       ], r.purchaseOrders)));
       if (r.moves.length) w.appendChild(QM.card('Latest movements', movesTable(r.moves)));
       return w;

@@ -103,7 +103,7 @@ Sign-in actions are served **only** by `/v1/auth/*` (stricter rate limit). Per-I
 | Actor | May assign |
 |---|---|
 | SUPER_ADMIN | all staff roles except the retired KIOSK_ADMIN |
-| QM_ADMIN | QM_ADMIN, TECHNICIAN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF, KIOSK_AGENT (Staff), STORE_MANAGER |
+| QM_ADMIN | QM_ADMIN, TECHNICIAN, VENDOR_ADMIN, VENDOR_MANAGER, VENDOR_STAFF, KIOSK_AGENT (Staff), STORE_MANAGER, SUPERVISOR |
 | STORE_MANAGER, STOCK_MANAGER | KIOSK_AGENT (Staff), at any open branch; they see and change nobody else |
 | VENDOR_ADMIN | VENDOR_MANAGER, VENDOR_STAFF (own partner) |
 | VENDOR_MANAGER | VENDOR_STAFF (own partner, own branch if bound) |
@@ -112,6 +112,7 @@ Sign-in actions are served **only** by `/v1/auth/*` (stricter rate limit). Per-I
 - **No admin per branch.** `KIOSK_ADMIN` is retired: nobody can grant it, and migration `20261228000200` turned the existing accounts into normal staff at the same branch.
 - **A branch is required** when counter staff or a technician is created. A technician with a branch sees that branch only (API and RLS); one from before keeps every branch until assigned.
 - **STORE_MANAGER** covers every branch and works at the one they choose (`app_users.working_branch_id`, `kiosk.chooseBranch`). Only they do the manager work at a counter: change a value, enter an unlisted device, change a repair price, cancel a completed sale, edit the branch's services.
+- **SUPERVISOR** (owner request 2026-12-30) covers every branch: stock dashboard, sales and stock reports with costs, fast and slow sellers, movements, transfers between stores and stock counts. Everything else in Stock (items, prices, purchases, handovers, stores), the users and the counters are refused by the API. Created by SUPER_ADMIN or QM_ADMIN.
 - **Passwords.** The people above may set the password of somebody they could have created, never of an equal; only SUPER_ADMIN sets anyone else's.
 
 ## RLS (defence in depth)

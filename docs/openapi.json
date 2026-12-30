@@ -13595,12 +13595,13 @@
         ],
         "operationId": "sales_export",
         "summary": "sales.export",
-        "description": "Roles: SUPER_ADMIN, QM_ADMIN, ACCOUNTANT, STOCK_MANAGER, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, ACCOUNTANT, STOCK_MANAGER, SUPERVISOR, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "SUPER_ADMIN",
           "QM_ADMIN",
           "ACCOUNTANT",
           "STOCK_MANAGER",
+          "SUPERVISOR",
           "KIOSK_AGENT",
           "KIOSK_ADMIN",
           "STORE_MANAGER"
@@ -13705,12 +13706,13 @@
         ],
         "operationId": "sales_report",
         "summary": "sales.report (read)",
-        "description": "Roles: SUPER_ADMIN, QM_ADMIN, ACCOUNTANT, STOCK_MANAGER, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, ACCOUNTANT, STOCK_MANAGER, SUPERVISOR, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "SUPER_ADMIN",
           "QM_ADMIN",
           "ACCOUNTANT",
           "STOCK_MANAGER",
+          "SUPERVISOR",
           "KIOSK_AGENT",
           "KIOSK_ADMIN",
           "STORE_MANAGER"
@@ -14346,10 +14348,11 @@
         ],
         "operationId": "stock_count",
         "summary": "stock.count",
-        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN, SUPERVISOR. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "STOCK_MANAGER",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "SUPERVISOR"
         ],
         "x-idempotent": false,
         "x-read-only": false,
@@ -14472,10 +14475,11 @@
         ],
         "operationId": "stock_dashboard",
         "summary": "stock.dashboard (read)",
-        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN, SUPERVISOR. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "STOCK_MANAGER",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "SUPERVISOR"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -15004,10 +15008,11 @@
         ],
         "operationId": "stock_items",
         "summary": "stock.items (read)",
-        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN, SUPERVISOR. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "STOCK_MANAGER",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "SUPERVISOR"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -15085,10 +15090,11 @@
         ],
         "operationId": "stock_moves",
         "summary": "stock.moves (read)",
-        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN, SUPERVISOR. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "STOCK_MANAGER",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "SUPERVISOR"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -15790,12 +15796,13 @@
         ],
         "operationId": "stock_report",
         "summary": "stock.report (read)",
-        "description": "Roles: SUPER_ADMIN, QM_ADMIN, ACCOUNTANT, STOCK_MANAGER, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, ACCOUNTANT, STOCK_MANAGER, SUPERVISOR, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "SUPER_ADMIN",
           "QM_ADMIN",
           "ACCOUNTANT",
           "STOCK_MANAGER",
+          "SUPERVISOR",
           "KIOSK_AGENT",
           "KIOSK_ADMIN",
           "STORE_MANAGER"
@@ -15888,12 +15895,13 @@
         ],
         "operationId": "stock_reportExport",
         "summary": "stock.reportExport",
-        "description": "Roles: SUPER_ADMIN, QM_ADMIN, ACCOUNTANT, STOCK_MANAGER, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: SUPER_ADMIN, QM_ADMIN, ACCOUNTANT, STOCK_MANAGER, SUPERVISOR, KIOSK_AGENT, KIOSK_ADMIN, STORE_MANAGER. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "SUPER_ADMIN",
           "QM_ADMIN",
           "ACCOUNTANT",
           "STOCK_MANAGER",
+          "SUPERVISOR",
           "KIOSK_AGENT",
           "KIOSK_ADMIN",
           "STORE_MANAGER"
@@ -15986,10 +15994,11 @@
         ],
         "operationId": "stock_salesSpeed",
         "summary": "stock.salesSpeed (read)",
-        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN, SUPERVISOR. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "STOCK_MANAGER",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "SUPERVISOR"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -16693,10 +16702,11 @@
         ],
         "operationId": "stock_sections",
         "summary": "stock.sections (read)",
-        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN, SUPERVISOR. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "STOCK_MANAGER",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "SUPERVISOR"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -16854,10 +16864,11 @@
         ],
         "operationId": "stock_store",
         "summary": "stock.store (read)",
-        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN, SUPERVISOR. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "STOCK_MANAGER",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "SUPERVISOR"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -16943,10 +16954,11 @@
         ],
         "operationId": "stock_stores",
         "summary": "stock.stores (read)",
-        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN, SUPERVISOR. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "STOCK_MANAGER",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "SUPERVISOR"
         ],
         "x-idempotent": false,
         "x-read-only": true,
@@ -17019,10 +17031,11 @@
         ],
         "operationId": "stock_transfer",
         "summary": "stock.transfer",
-        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
+        "description": "Roles: STOCK_MANAGER, SUPER_ADMIN, SUPERVISOR. Partner, branch and ownership scope are enforced inside the action; an out-of-scope object answers 404.",
         "x-roles": [
           "STOCK_MANAGER",
-          "SUPER_ADMIN"
+          "SUPER_ADMIN",
+          "SUPERVISOR"
         ],
         "x-idempotent": false,
         "x-read-only": false,

@@ -63,14 +63,22 @@ export const ROLES = {
    * choose (app_users.working_branch_id); never placed at one.
    */
   STORE_MANAGER: 'STORE_MANAGER',
+  /**
+   * Oversees every branch (owner request 2026-12-30): the stock dashboard, the sales and stock reports with costs, the fast
+   * and slow sellers and the movements; transfers stock between stores and counts it. Buys nothing, changes no item, price
+   * or user, and does not work at a counter. Not placed at a branch.
+   */
+  SUPERVISOR: 'SUPERVISOR',
   CUSTOMER: 'CUSTOMER',
 } as const;
 export type Role = (typeof ROLES)[keyof typeof ROLES];
 export type StaffRole = Exclude<Role, 'CUSTOMER'>;
 
-export const PLATFORM_ROLES: readonly Role[] = [ROLES.SUPER_ADMIN, ROLES.QM_ADMIN, ROLES.TECHNICIAN, ROLES.ACCOUNTANT, ROLES.STOCK_MANAGER];
-/** Who changes the kiosk stores: the stock manager, and the platform owner. */
+export const PLATFORM_ROLES: readonly Role[] = [ROLES.SUPER_ADMIN, ROLES.QM_ADMIN, ROLES.TECHNICIAN, ROLES.ACCOUNTANT, ROLES.STOCK_MANAGER, ROLES.SUPERVISOR];
+/** Who manages the kiosk stores (items, purchases, handovers): the stock manager, and the platform owner. */
 export const STOCK_MANAGERS: readonly Role[] = [ROLES.STOCK_MANAGER, ROLES.SUPER_ADMIN];
+/** Who sees every store, transfers between them and counts them: those, and the supervisor. */
+export const STOCK_OVERSEERS: readonly Role[] = [...STOCK_MANAGERS, ROLES.SUPERVISOR];
 export const VENDOR_ROLES: readonly Role[] = [ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF];
 /** Qatar Mobile staff placed at a kiosk: they carry the host partner and branch, and only platform admins manage them. */
 export const KIOSK_ROLES: readonly Role[] = [ROLES.KIOSK_AGENT, ROLES.KIOSK_ADMIN];
@@ -82,7 +90,7 @@ export const COUNTER_STAFF_MANAGERS: readonly Role[] = [ROLES.STORE_MANAGER, ROL
 export const USER_MANAGERS: readonly Role[] = [ROLES.SUPER_ADMIN, ROLES.QM_ADMIN, ...COUNTER_STAFF_MANAGERS];
 export const ASSIGNABLE_ROLES: readonly StaffRole[] = [
   ROLES.SUPER_ADMIN, ROLES.QM_ADMIN, ROLES.TECHNICIAN, ROLES.ACCOUNTANT,
-  ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF, ROLES.KIOSK_AGENT, ROLES.KIOSK_ADMIN, ROLES.STOCK_MANAGER, ROLES.STORE_MANAGER,
+  ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF, ROLES.KIOSK_AGENT, ROLES.KIOSK_ADMIN, ROLES.STOCK_MANAGER, ROLES.STORE_MANAGER, ROLES.SUPERVISOR,
 ];
 
 /** Role groups used by the 3.1 action registry (06_RBAC.gs). The accountant is in none of them. */
@@ -108,8 +116,8 @@ export const VENDOR_FINANCE: readonly Role[] = [ROLES.VENDOR_ADMIN];
 /** WHO MAY GRANT WHAT (00_Config.gs ROLE_GRANTS). KIOSK_ADMIN is retired: nobody grants it (2026-12-28). */
 export const ROLE_GRANTS: Record<Role, readonly StaffRole[]> = {
   SUPER_ADMIN: [ROLES.SUPER_ADMIN, ROLES.QM_ADMIN, ROLES.TECHNICIAN, ROLES.ACCOUNTANT,
-    ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF, ROLES.KIOSK_AGENT, ROLES.STOCK_MANAGER, ROLES.STORE_MANAGER],
-  QM_ADMIN: [ROLES.QM_ADMIN, ROLES.TECHNICIAN, ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF, ROLES.KIOSK_AGENT, ROLES.STORE_MANAGER],
+    ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF, ROLES.KIOSK_AGENT, ROLES.STOCK_MANAGER, ROLES.STORE_MANAGER, ROLES.SUPERVISOR],
+  QM_ADMIN: [ROLES.QM_ADMIN, ROLES.TECHNICIAN, ROLES.VENDOR_ADMIN, ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF, ROLES.KIOSK_AGENT, ROLES.STORE_MANAGER, ROLES.SUPERVISOR],
   ACCOUNTANT: [],
   VENDOR_ADMIN: [ROLES.VENDOR_MANAGER, ROLES.VENDOR_STAFF],
   VENDOR_MANAGER: [ROLES.VENDOR_STAFF],
@@ -119,6 +127,7 @@ export const ROLE_GRANTS: Record<Role, readonly StaffRole[]> = {
   KIOSK_ADMIN: [],
   STOCK_MANAGER: [ROLES.KIOSK_AGENT],
   STORE_MANAGER: [ROLES.KIOSK_AGENT],
+  SUPERVISOR: [],
   CUSTOMER: [],
 };
 
@@ -134,12 +143,13 @@ export const ROLE_LABELS: Record<Role, string> = {
   KIOSK_ADMIN: 'Branch admin',
   STOCK_MANAGER: 'Stock manager',
   STORE_MANAGER: 'Store manager',
+  SUPERVISOR: 'Supervisor',
   CUSTOMER: 'Customer',
 };
 
 export const ROLE_HOME: Record<Role, string> = {
   SUPER_ADMIN: 'admin', QM_ADMIN: 'admin', TECHNICIAN: 'technician',
-  VENDOR_ADMIN: 'vendor', VENDOR_MANAGER: 'vendor', VENDOR_STAFF: 'vendor', ACCOUNTANT: 'finance', KIOSK_AGENT: 'kiosk', KIOSK_ADMIN: 'kiosk', STOCK_MANAGER: 'stock', STORE_MANAGER: 'kiosk', CUSTOMER: 'customer',
+  VENDOR_ADMIN: 'vendor', VENDOR_MANAGER: 'vendor', VENDOR_STAFF: 'vendor', ACCOUNTANT: 'finance', KIOSK_AGENT: 'kiosk', KIOSK_ADMIN: 'kiosk', STOCK_MANAGER: 'stock', STORE_MANAGER: 'kiosk', SUPERVISOR: 'stock', CUSTOMER: 'customer',
 };
 
 export const USER_STATUS = {

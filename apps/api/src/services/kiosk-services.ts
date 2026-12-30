@@ -16,7 +16,7 @@
  * Every price is the item's price at the time of the order, frozen on the order line; an item marked
  * price_editable takes the price the staff member enters at the counter (a quote).
  */
-import { ACTIONS, ADMIN_ONLY, CURRENCY, COUNTER_ROLES, ROLES, STOCK_MANAGERS } from '../../../../packages/domain/src/constants.js';
+import { ACTIONS, ADMIN_ONLY, CURRENCY, COUNTER_ROLES, ROLES, STOCK_MANAGERS, STOCK_OVERSEERS } from '../../../../packages/domain/src/constants.js';
 import { centsToDecimal, centsToNumber, toCents, toCentsOrNull } from '../../../../packages/shared/src/money.js';
 import { fail, forbidden, invalid, notFound } from '../../../../packages/shared/src/errors.js';
 import { deny } from '../../../../packages/auth/src/authz.js';
@@ -775,8 +775,12 @@ async function movesOf(ctx: Ctx, branchId: string | null, stockItemId: string | 
 function stockManager(ctx: Ctx) {
   if (!STOCK_MANAGERS.includes(ctx.p.role)) { deny(ctx, 'stock.manager', ctx.p.role); throw forbidden(); }
 }
+/** Sees every store, transfers and counts: the supervisor as well (owner request 2026-12-30). */
+function stockOverseer(ctx: Ctx) {
+  if (!STOCK_OVERSEERS.includes(ctx.p.role)) { deny(ctx, 'stock.overseer', ctx.p.role); throw forbidden(); }
+}
 async function storeOf(ctx: Ctx, branchId: unknown): Promise<{ branchId: string; vendorId: string; name: string }> {
-  stockManager(ctx);
+  stockOverseer(ctx);
   const r = (await ctx.db.query<{ branch_id: string; name: string; vendor_id: string; active: boolean }>(
     `select s.branch_id, s.name, b.vendor_id, s.active from public.kiosk_stores s join public.branches b on b.id = s.branch_id where s.branch_id = $1`,
     [trim(String(branchId ?? ''))])).rows[0];
@@ -798,7 +802,7 @@ function moneyOrNull(v: unknown, what: string): number | null {
 
 /** stock.stores: the stores, and every branch a store can be opened at. */
 export async function stockStores(ctx: Ctx) {
-  stockManager(ctx);
+  stockOverseer(ctx);
   const stores = (await ctx.db.query<{ branch_id: string; name: string; active: boolean; branch_name: string; vendor_name: string; created_at: Date }>(
     `select s.branch_id, s.name, s.active, b.name as branch_name, v.name as vendor_name, s.created_at from public.kiosk_stores s
        join public.branches b on b.id = s.branch_id join public.vendors v on v.id = b.vendor_id order by v.name, b.name`)).rows;
@@ -834,7 +838,7 @@ export async function saveStore(ctx: Ctx, p: { branchId?: string; name?: string;
 
 /** stock.sections: the store sections. */
 export async function stockSections(ctx: Ctx) {
-  stockManager(ctx);
+  stockOverseer(ctx);
   return { ok: true, sections: await sectionsList(ctx, true) };
 }
 
@@ -866,7 +870,7 @@ export async function saveSection(ctx: Ctx, p: { sectionId?: string; name?: stri
 
 /** stock.items: every item, with its quantity in each store. */
 export async function stockItems(ctx: Ctx, p: { section?: string }) {
-  stockManager(ctx);
+  stockOverseer(ctx);
   const section = trim(p.section) || null;
   const rows = (await ctx.db.query<StockRow>(
     `select ${ITEM_COLS}, (select coalesce(sum(quantity),0)::int from public.kiosk_stock_levels l where l.stock_item_id = s.id) as quantity, null as branch_name
@@ -1021,6 +1025,7 @@ export const serialsOf = (v: unknown): string[] => trim(String(v ?? '')).split(/
  */
 export async function stockPurchase(ctx: Ctx, p: { branchId?: string; supplier?: string; reference?: string; note?: string; section?: string; brandId?: string;
   lines?: { stockItemId?: string; sku?: string; name?: string; serials?: string; quantity?: unknown; unitCost?: unknown; sellPrice?: unknown }[] }) {
+  stockManager(ctx);
   const st = await storeOf(ctx, p.branchId);
   // Each line: barcode, name, quantity, cost (optional), selling price (owner request 2026-12-20). A barcode that is not in the
   // stock catalogue is a new product: it is added (in the chosen section, no stock yet) when the order is saved.
@@ -1093,7 +1098,7 @@ export async function stockTransfer(ctx: Ctx, p: { fromBranchId?: string; toBran
 
 /** stock.moves: the movements of one store, or of every store. */
 export async function stockMoves(ctx: Ctx, p: { branchId?: string; stockItemId?: string }) {
-  stockManager(ctx);
+  stockOverseer(ctx);
   return movesOf(ctx, trim(p.branchId) || null, trim(p.stockItemId) || null);
 }
 
@@ -1148,6 +1153,7 @@ const HANDOVER_ELIGIBLE = `t.branch_id = $1 and t.voucher_id is not null and t.c
 
 /** stock.handovers: one store's devices ready to hand over, and its past handovers. */
 export async function stockHandovers(ctx: Ctx, p: { branchId?: string }) {
+  stockManager(ctx);
   const st = await storeOf(ctx, p.branchId);
   const ready = (await ctx.db.query<{ id: string; brand_snapshot: string | null; model_snapshot: string | null; storage_snapshot: string | null; imei: string | null;
     final_customer_value: string | null; device_received_at: Date | null }>(
@@ -1172,6 +1178,7 @@ function storekeeperOf(notes: string | null): string {
 
 /** stock.handover: confirm the transfer of the chosen devices to Qatar Mobile's storekeeper. */
 export async function stockHandover(ctx: Ctx, p: { branchId?: string; tradeInIds?: string[]; storekeeper?: string; note?: string }) {
+  stockManager(ctx);
   const st = await storeOf(ctx, p.branchId);
   const storekeeper = trim(p.storekeeper);
   if (storekeeper.length < 2) throw fail('Enter the name of Qatar Mobile\u2019s storekeeper who receives the devices.');
@@ -1213,7 +1220,7 @@ export async function stockHandoverDoc(ctx: Ctx, p: { handoverId?: string }) {
 
 /** stock.dashboard: every store at a glance. */
 export async function stockDashboard(ctx: Ctx) {
-  stockManager(ctx);
+  stockOverseer(ctx);
   const stores = (await ctx.db.query<{ branch_id: string; name: string; active: boolean; vendor_name: string; items: number; units: number; cost: string; sell: string; low: number }>(
     `select s.branch_id, s.name, s.active, v.name as vendor_name,
             count(l.*) filter (where l.quantity > 0)::int as items, coalesce(sum(l.quantity) filter (where l.quantity > 0), 0)::int as units,

@@ -5,7 +5,7 @@
  * Same names, same role lists, same idempotency targets as 06_RBAC.gs.
  */
 import { z } from 'zod';
-import { ADMIN_ONLY, ANY_STAFF, COUNTER_ROLES, USER_MANAGERS, STOCK_MANAGERS, FINANCE_PAYERS, FINANCE_READERS, OWNER_APPROVERS, ROLES, VENDOR_ANY, VENDOR_FINANCE, VENDOR_MGMT } from '../../../packages/domain/src/constants.js';
+import { ADMIN_ONLY, ANY_STAFF, COUNTER_ROLES, USER_MANAGERS, STOCK_MANAGERS, STOCK_OVERSEERS, FINANCE_PAYERS, FINANCE_READERS, OWNER_APPROVERS, ROLES, VENDOR_ANY, VENDOR_FINANCE, VENDOR_MGMT } from '../../../packages/domain/src/constants.js';
 import { empty, flag, id, limit, money, optId, optText, text, ymd } from '../../../packages/validation/src/index.js';
 import type { ActionDef } from './runner.js';
 import * as catalog from './services/catalog.js';
@@ -59,7 +59,7 @@ const orderFilters = {
 };
 const ORDER_READERS = [...VENDOR_ANY, R.ACCOUNTANT] as const;
 /** The counter sales and the stores' stock: Qatar Mobile, and the counters (their staff: own branch only, in the service). */
-const SALES_READERS = [R.SUPER_ADMIN, R.QM_ADMIN, R.ACCOUNTANT, R.STOCK_MANAGER, ...COUNTER_ROLES] as const;
+const SALES_READERS = [R.SUPER_ADMIN, R.QM_ADMIN, R.ACCOUNTANT, R.STOCK_MANAGER, R.SUPERVISOR, ...COUNTER_ROLES] as const;
 const salesQuery = { period: optText(10), from: ymd, to: ymd, branchId: optId, service: optText(30), view: optText(10), format: optText(4) };
 const stockQuery = { branchId: optId, section: optText(30), status: optText(10), format: optText(4) };
 const REPORT_READERS = [R.SUPER_ADMIN, R.QM_ADMIN, R.ACCOUNTANT, R.VENDOR_ADMIN, R.VENDOR_MANAGER] as const;
@@ -338,27 +338,27 @@ export const EXTRA_ACTIONS: Record<string, ActionDef> = {
   'sales.export': { roles: SALES_READERS, schema: loose(salesQuery), run: (ctx, p) => salesReports.salesExport(ctx, p) },
   'stock.report': { roles: SALES_READERS, schema: loose(stockQuery), readOnly: true, run: (ctx, p) => salesReports.stockReport(ctx, p) },
   'stock.reportExport': { roles: SALES_READERS, schema: loose(stockQuery), run: (ctx, p) => salesReports.stockReportExport(ctx, p) },
-  'stock.dashboard': { roles: STOCK_MANAGERS, schema: empty, readOnly: true, run: (ctx) => ksvc.stockDashboard(ctx) },
+  'stock.dashboard': { roles: STOCK_OVERSEERS, schema: empty, readOnly: true, run: (ctx) => ksvc.stockDashboard(ctx) },
   'stock.exportItems': { roles: STOCK_MANAGERS, schema: loose({ section: optText(30), format: optText(4) }), readOnly: true, run: (ctx, p) => sheets.exportItems(ctx, p) },
   'stock.importItems': { roles: STOCK_MANAGERS, schema: loose({ file: z.string().max(3_000_000), fileName: optText(200), section: optText(30), branchId: optId }), run: (ctx, p) => sheets.importItems(ctx, p) },
-  'stock.salesSpeed': { roles: STOCK_MANAGERS, schema: loose({ days: z.union([z.number(), z.string().max(4)]).optional(), branchId: optId, section: optText(30), speed: optText(10), format: optText(4) }), readOnly: true, run: (ctx, p) => sheets.salesSpeed(ctx, p) },
-  'stock.stores': { roles: STOCK_MANAGERS, schema: empty, readOnly: true, run: (ctx) => ksvc.stockStores(ctx) },
+  'stock.salesSpeed': { roles: STOCK_OVERSEERS, schema: loose({ days: z.union([z.number(), z.string().max(4)]).optional(), branchId: optId, section: optText(30), speed: optText(10), format: optText(4) }), readOnly: true, run: (ctx, p) => sheets.salesSpeed(ctx, p) },
+  'stock.stores': { roles: STOCK_OVERSEERS, schema: empty, readOnly: true, run: (ctx) => ksvc.stockStores(ctx) },
   'stock.saveStore': { roles: STOCK_MANAGERS, schema: loose({ branchId: id, name: optText(120), active: z.boolean().optional() }), run: (ctx, p) => ksvc.saveStore(ctx, p) },
-  'stock.sections': { roles: STOCK_MANAGERS, schema: empty, readOnly: true, run: (ctx) => ksvc.stockSections(ctx) },
+  'stock.sections': { roles: STOCK_OVERSEERS, schema: empty, readOnly: true, run: (ctx) => ksvc.stockSections(ctx) },
   'stock.saveSection': { roles: STOCK_MANAGERS, schema: loose({ sectionId: optText(30), name: optText(80), kind: optText(20), posCode: optText(20), posName: optText(80), displayOrder: z.union([z.number(), z.string().max(20)]).optional(), active: z.boolean().optional() }), run: (ctx, p) => ksvc.saveSection(ctx, p) },
-  'stock.items': { roles: STOCK_MANAGERS, schema: loose({ section: optText(30) }), readOnly: true, run: (ctx, p) => ksvc.stockItems(ctx, p) },
+  'stock.items': { roles: STOCK_OVERSEERS, schema: loose({ section: optText(30) }), readOnly: true, run: (ctx, p) => ksvc.stockItems(ctx, p) },
   'stock.saveItem': { roles: STOCK_MANAGERS, schema: stockItemSchema, run: (ctx, p) => ksvc.saveStockItem(ctx, p) },
   'stock.bulkItems': { roles: STOCK_MANAGERS, schema: loose({ section: optText(30), branchId: optId, rows: z.array(stockItemSchema.extend({ quantity: z.union([z.number(), z.string().max(20)]).optional() })).min(1).max(500) }), run: (ctx, p) => ksvc.bulkStockItems(ctx, p) },
-  'stock.store': { roles: STOCK_MANAGERS, schema: loose({ branchId: id, section: optText(30) }), readOnly: true, run: (ctx, p) => ksvc.stockStore(ctx, p) },
+  'stock.store': { roles: STOCK_OVERSEERS, schema: loose({ branchId: id, section: optText(30) }), readOnly: true, run: (ctx, p) => ksvc.stockStore(ctx, p) },
   'stock.purchase': { roles: STOCK_MANAGERS, schema: loose({ branchId: id, supplier: optText(120), reference: optText(60), note: optText(300), section: optText(30), brandId: optId,
     lines: z.array(loose({ stockItemId: optId, sku: optText(60), name: optText(120), serials: optText(20_000), sellPrice: z.union([z.number(), z.string().max(20)]).optional(), quantity: z.union([z.number(), z.string().max(20)]).optional(), unitCost: z.union([z.number(), z.string().max(20)]).optional() })).min(1).max(1000) }), run: (ctx, p) => ksvc.stockPurchase(ctx, p) },
   'stock.receiptTemplate': { roles: STOCK_MANAGERS, schema: empty, readOnly: true, run: (ctx) => sheets.receiptTemplate(ctx) },
   'stock.readReceipt': { roles: STOCK_MANAGERS, schema: loose({ file: z.string().max(3_000_000), fileName: optText(200) }), readOnly: true, run: (ctx, p) => sheets.readReceipt(ctx, p) },
-  'stock.transfer': { roles: STOCK_MANAGERS, schema: loose({ fromBranchId: id, toBranchId: id, note: optText(300),
+  'stock.transfer': { roles: STOCK_OVERSEERS, schema: loose({ fromBranchId: id, toBranchId: id, note: optText(300),
     lines: z.array(loose({ stockItemId: id, quantity: z.union([z.number(), z.string().max(20)]).optional() })).min(1).max(300) }), run: (ctx, p) => ksvc.stockTransfer(ctx, p) },
-  'stock.count': { roles: STOCK_MANAGERS, schema: loose({ branchId: id, section: optText(30), note: optText(300), apply: z.boolean().optional(),
+  'stock.count': { roles: STOCK_OVERSEERS, schema: loose({ branchId: id, section: optText(30), note: optText(300), apply: z.boolean().optional(),
     counts: z.array(z.object({ stockItemId: id, counted: z.union([z.number(), z.string().max(20)]) })).max(2000).optional() }), run: (ctx, p) => ksvc.stockCount(ctx, p) },
-  'stock.moves': { roles: STOCK_MANAGERS, schema: loose({ branchId: optId, stockItemId: optId }), readOnly: true, run: (ctx, p) => ksvc.stockMoves(ctx, p) },
+  'stock.moves': { roles: STOCK_OVERSEERS, schema: loose({ branchId: optId, stockItemId: optId }), readOnly: true, run: (ctx, p) => ksvc.stockMoves(ctx, p) },
   'stock.handovers': { roles: STOCK_MANAGERS, schema: loose({ branchId: id }), readOnly: true, run: (ctx, p) => ksvc.stockHandovers(ctx, p) },
   'stock.handover': { roles: STOCK_MANAGERS, schema: loose({ branchId: id, tradeInIds: z.array(id).min(1).max(500), storekeeper: text(120), note: optText(300) }), run: (ctx, p) => ksvc.stockHandover(ctx, p) },
   'stock.handoverDoc': { roles: STOCK_MANAGERS, schema: loose({ handoverId: id }), readOnly: true, run: (ctx, p) => ksvc.stockHandoverDoc(ctx, p) },
