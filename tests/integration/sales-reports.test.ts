@@ -107,4 +107,30 @@ describe.skipIf(!HAS_DB)('sales and stock reports', () => {
     expect((await t.call('sales.report', a.sa, { ...DEC, branchId: 'BR-9999' })).body.message).toMatch(/branch/);
     expect((await t.call('sales.report', a.sa, { ...DEC, view: 'NOPE' })).status).toBeGreaterThanOrEqual(400);
   });
+
+  it('a supervisor sees every branch with costs, transfers and counts, and nothing more', async () => {
+    const id = await mk('SUPERVISOR', '55002009'); const sup = await t.tokenFor(id);
+    expect((await t.deps.pool.query('select role, vendor_id, branch_id from public.app_users where id = $1', [id])).rows[0]).toEqual({ role: 'SUPERVISOR', vendor_id: null, branch_id: null });
+    const all = await ok(t.call('sales.report', sup, DEC));
+    expect((all.rows as Rows).map((x) => x.id)).toEqual((await ok(t.call('sales.report', a.sa, DEC)).then((r) => r.rows as Rows)).map((x) => x.id));
+    expect(((await ok(t.call('sales.report', sup, { ...DEC, branchId: 'BR-0002' }))).rows as Rows).map((x) => x.id)).toEqual(['KSO-90004']);
+    const stock = await ok(t.call('stock.report', sup, {}));
+    expect((stock.columns as { key: string }[]).some((c) => c.key === 'costValue')).toBe(true);
+    for (const x of ['sales.export', 'stock.reportExport']) expect(String((await ok(t.call(x, sup, DEC))).base64).length).toBeGreaterThan(100);
+    for (const x of ['stock.dashboard', 'stock.salesSpeed', 'stock.stores', 'stock.sections', 'stock.items', 'stock.moves']) await ok(t.call(x, sup, {}));
+    const lines = [{ stockItemId: glass, quantity: 1 }];
+    await ok(t.call('stock.transfer', sup, { fromBranchId: 'BR-0001', toBranchId: 'BR-0002', lines }, idemKey()));
+    await ok(t.call('stock.transfer', sup, { fromBranchId: 'BR-0002', toBranchId: 'BR-0001', lines }, idemKey()));
+    const now = (await ok(t.call('stock.store', sup, { branchId: 'BR-0001', section: 'PROTECTION' }))).items as { stockItemId: string; quantity: number }[];
+    expect((await ok(t.call('stock.count', sup, { branchId: 'BR-0001', section: 'PROTECTION', counts: now.map((i) => ({ stockItemId: i.stockItemId, counted: i.quantity })), apply: true }))).applied).toBe(true);
+    // Everything else is refused.
+    const no: [string, Record<string, unknown>][] = [['stock.purchase', { branchId: 'BR-0001', lines }], ['stock.saveItem', { stockItemId: glass, sellPrice: 1 }], ['stock.bulkItems', { rows: [] }], ['stock.saveStore', { branchId: 'BR-0001', name: 'x y' }],
+      ['stock.saveSection', { name: 'New' }], ['stock.savePurchaseOrder', { branchId: 'BR-0001', supplier: 'S1', lines }], ['stock.purchaseOrders', {}], ['stock.handovers', { branchId: 'BR-0001' }], ['stock.handover', { branchId: 'BR-0001', tradeInIds: ['x'], storekeeper: 'Someone' }],
+      ['admin.staff', {}], ['admin.updateStaff', { mode: 'CREATE', phone: '55002010', fullName: 'Some One', role: 'KIOSK_AGENT', branchId: 'BR-0001', username: 'some.one' }], ['kiosk.orders', {}], ['kiosk.chooseBranch', { branchId: 'BR-0001' }], ['admin.dashboard', {}], ['orders.list', {}]];
+    for (const [x, p] of no) expect([403, 404], x).toContain((await t.call(x, sup, p, idemKey())).status);
+    // Managers of counter staff cannot create one; a Qatar Mobile admin can.
+    for (const who of [manager, stockMgr]) expect((await t.call('admin.updateStaff', who, { mode: 'CREATE', phone: '55002011', fullName: 'Not Allowed', role: 'SUPERVISOR', username: 'not.allowed' }, idemKey())).body.ok).toBe(false);
+    const qm = await t.tokenFor(await mk('QM_ADMIN', '55002012'));
+    await ok(t.call('admin.updateStaff', qm, { mode: 'CREATE', phone: '55002013', fullName: 'Second Supervisor', role: 'SUPERVISOR', username: 'sup.two' }, idemKey()));
+  });
 });

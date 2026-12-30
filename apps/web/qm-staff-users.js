@@ -29,7 +29,7 @@
 
   /* ---------------------------------------------------------------- name and branch at the top */
 
-  var ALL = { SUPER_ADMIN: 1, QM_ADMIN: 1, ACCOUNTANT: 1, STOCK_MANAGER: 1, TECHNICIAN: 1 };
+  var ALL = { SUPER_ADMIN: 1, QM_ADMIN: 1, ACCOUNTANT: 1, STOCK_MANAGER: 1, SUPERVISOR: 1, TECHNICIAN: 1 };
   function placeOf(m) { return m.branch ? m.branch.name : m.vendor ? m.vendor.name : ALL[m.role] ? 'All branches' : ''; }
   function who(m) {
     var d = tag(el('div', 'qu-who'), 'who'); var place = placeOf(m);

@@ -150,7 +150,7 @@
   if (typeof frame === 'function') {
     window.buildFrame = function (config) {
       var role = ((QM.state && QM.state.me) || {}).role;
-      if (config && config.nav && /^(SUPER_ADMIN|QM_ADMIN|ACCOUNTANT|STOCK_MANAGER)$/.test(role || '')) {
+      if (config && config.nav && /^(SUPER_ADMIN|QM_ADMIN|ACCOUNTANT|STOCK_MANAGER|SUPERVISOR)$/.test(role || '')) {
         var c = {}; for (var k in config) if (Object.prototype.hasOwnProperty.call(config, k)) c[k] = config[k];
         c.nav = config.nav.concat([{ page: 'r-sales', label: 'Sales report', icon: '▥' }, { page: 'r-stock', label: 'Warehouse stock report', icon: '▤' }]); config = c;
       }

@@ -720,6 +720,43 @@ async function main() {
       check(over <= 0, `${w}px: no sideways scroll on the stock dashboard (${over})`);
     }
     await sctx.close();
+    // The supervisor (owner request 2026-12-30): every branch, its reports, transfer and count; nothing to buy or edit.
+    await t.call('stock.saveStore', sa, { branchId: 'BR-0002', name: 'Second store' });
+    const users = (await t.call('admin.staff', sa, {})).body.grantableRoles as { role: string; label: string; needsBranch: boolean }[];
+    check(users.some((r) => r.role === 'SUPERVISOR' && r.label === 'Supervisor' && !r.needsBranch), 'Users offers the Supervisor role, without a branch');
+    const supMade = await t.call('admin.updateStaff', sa, { mode: 'CREATE', phone: '55000633', fullName: 'Sara Supervisor', role: 'SUPERVISOR', username: 'sara.super' }, idemKey());
+    await t.call('admin.setStaffPassword', sa, { userId: String(supMade.body.userId), password: PW });
+    const vctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const v = await vctx.newPage();
+    v.on('pageerror', (e: Error) => errors.push(e.message));
+    await v.goto(`${webOrigin}/?signin`);
+    await v.locator('text=Staff sign-in (email and password)').click();
+    await v.locator('[data-qm=staff-login-id]').fill('sara.super');
+    await v.locator('input[type=password]').fill(PW);
+    await v.getByRole('button', { name: 'Sign in' }).click();
+    await v.locator('[data-qm="stock-kpis"]').waitFor({ timeout: 15_000 });
+    const menu = await v.evaluate(`Array.from(document.querySelectorAll('.nav-item[data-page]')).map(function (n) { return n.getAttribute('data-page'); }).join(' ')`) as string;
+    check(menu === 's-dash s-speed s-transfer s-count s-moves r-sales r-stock', `the supervisor's menu: dashboard, sellers, transfer, count, movements and the two reports (${menu})`);
+    check(/All branches/.test((await v.locator('[data-qm="who-branch"]').textContent()) ?? '') && await v.locator('[data-qm="stock-store-card"]').count() === 2, 'the supervisor sees every store, and "All branches" beside their name');
+    check(await v.getByRole('button', { name: 'Goods receipt', exact: true }).count() === 0, 'the supervisor has no goods receipt button');
+    await v.screenshot({ path: `${OUT}/supervisor-dashboard.png` });
+    for (const [page, tagName, pick] of [['r-sales', 'sales-report', 'sales-branch'], ['r-stock', 'stock-report', 'stockrep-store']] as const) {
+      await v.locator(`.nav-item[data-page="${page}"]`).click();
+      await v.locator(`[data-qm="${tagName}"] table`).waitFor({ timeout: 10_000 });
+      check(await v.locator(`[data-qm="${pick}"]`).isVisible(), `the supervisor opens ${tagName} and can choose the branch`);
+    }
+    for (const page of ['s-speed', 's-count', 's-moves']) { await v.locator(`.nav-item[data-page="${page}"]`).click(); await v.locator('[data-qm="stock-page"]').waitFor({ timeout: 10_000 }); await v.waitForTimeout(300); }
+    const qtyAt = async (b: string) => Number((await t.deps.pool.query(`select l.quantity as q from public.kiosk_stock_levels l join public.kiosk_stock_items i on i.id = l.stock_item_id where i.sku = 'SP-S22-BAT' and l.branch_id = $1`, [b])).rows[0]?.q ?? 0);
+    const had = [await qtyAt('BR-0001'), await qtyAt('BR-0002')];
+    await v.locator('.nav-item[data-page="s-transfer"]').click();
+    await v.locator('[data-qm="transfer-from"]').selectOption('BR-0001'); await v.locator('[data-qm="transfer-to"]').selectOption('BR-0002');
+    await v.locator('[data-qm="count-scan"]').fill('SP-S22-BAT'); await v.locator('[data-qm="count-scan"]').press('Enter');
+    await v.screenshot({ path: `${OUT}/supervisor-transfer.png` });
+    await v.locator('[data-qm="transfer-save"]').click();
+    await v.waitForTimeout(1200);
+    const has = [await qtyAt('BR-0001'), await qtyAt('BR-0002')];
+    check(has[0] === had[0]! - 1 && has[1] === had[1]! + 1, `the supervisor transfers an item from one branch to another (${had} to ${has})`);
+    await vctx.close();
     // Every print is checked as an A4 PDF: the slip on one page, the terms on the back (two pages at most).
     const pp = await (await browser.newContext()).newPage();
     for (const d of dumps) {
