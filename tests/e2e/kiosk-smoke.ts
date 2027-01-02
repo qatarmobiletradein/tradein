@@ -380,9 +380,23 @@ async function main() {
         await p.locator('[data-qm="protection-model-option"]').first().click();
         check(n > 0 && /\u2713/.test((await p.locator('[data-qm="protection-chosen"]').textContent()) ?? ''), `protection: typing pops up the matching models (${n}) and one is chosen`);
       } else {
+        // Not in the list: the last line goes to "Other", where the brand name and the model are typed (owner request 2027-01-02).
         await p.locator('[data-qm="protection-manual-option"]').click();
-        check((await p.locator('[data-qm="protection-device"]').inputValue()) === 'Nothing Phone 9', 'protection: the list\'s last line writes the typed device by hand');
-        await p.locator('[data-qm="protection-device"]').fill('Apple iPhone 15 Pro Max');
+        const brand = p.locator('[data-qm="protection-brand"]'); const model = p.locator('[data-qm="protection-model-search"]'); const other = p.locator('[data-qm="protection-other-brand"]');
+        check(await brand.inputValue() === '__other' && await model.inputValue() === 'Nothing Phone 9' && await other.isVisible(), 'protection: a model not in the list goes to the brand "Other", keeping what was typed');
+        await p.locator('[data-qm="protection-complete"]').click();
+        check(/Enter the brand name/.test((await p.locator('.kq-card').first().textContent()) ?? ''), 'protection: "Other" asks for the brand name');
+        await other.fill('Nothing');
+        check(/\u2713 Nothing Phone 9 /.test((await p.locator('[data-qm="protection-chosen"]').textContent()) ?? ''), 'protection: the brand name is not written twice');
+        await p.screenshot({ path: `${OUT}/protection-other-brand.png`, fullPage: true });
+        check(/^Other/.test((await brand.locator('option').last().textContent()) ?? ''), 'protection: "Other" is in the brand list');
+        // A new model of a brand in the list is typed under that brand.
+        await brand.selectOption({ index: 1 }); const known = (await brand.locator('option').nth(1).textContent()) ?? '';
+        check(!(await other.isVisible()), 'protection: the brand name field goes away with a brand of the list');
+        await model.fill('Brandnew 99');
+        check((await p.locator('[data-qm="protection-chosen"]').textContent()) === `\u2713 ${known} Brandnew 99 (typed by hand)`, 'protection: a new model is typed under its brand');
+        await p.screenshot({ path: `${OUT}/protection-new-model.png`, fullPage: true });
+        await brand.selectOption('__other'); await other.fill('Apple'); await model.fill('iPhone 15 Pro Max');
       }
       if (!replacement && cam) {
         // The camera reads the IMEI barcode.

@@ -614,11 +614,11 @@
     return QM.call('public.catalogTree', {}).then(function (r) { if (r && r.ok) catalog = r; return catalog || { brands: [], products: [] }; });
   }
 
-  // 1. the product  2. the customer's device (catalogue, or by hand)  3. the IMEI → the plan  → the payment slip.
+  // 1. the product  2. the customer's device (catalogue, or typed)  3. the IMEI → the plan  → the payment slip.
   function newSale(c) {
     var m = Q.screen('Screen protection · ' + c.name, c.phone, back('Screen protection', protection));
     var card = el('div', 'kq-card'); m.appendChild(card);
-    var st = { stockItemId: '', productId: '', device: '', manual: false, plan: null, replacement: false, items: [] };
+    var st = { stockItemId: '', productId: '', plan: null, replacement: false, items: [] };
 
     card.appendChild(el('h3', null, '1 · The product'));
     // A drop-down: the protection products of the store can be many (owner request 2026-12-19).
@@ -627,24 +627,29 @@
 
     card.appendChild(el('h3', null, '2 · The customer\u2019s device'));
     var devBox = el('div'); card.appendChild(devBox);
-    // One field for the model (Shabeer's request 2026-12-22): typing pops up the matching models of the catalogue, and the
-    // last line of the list writes the device by hand when it is not there. The brand only narrows the list.
+    // The model field pops up the matching models of the catalogue while typing (Shabeer's request 2026-12-22). A new model is
+    // simply typed: under its brand, or under "Other" with the brand's name when the brand is not in the list (owner request 2027-01-02).
+    var OTHER = '__other';
     var brandSel = QM.select([{ value: '', label: 'Loading the catalogue…' }], ''); brandSel.setAttribute('data-qm', 'protection-brand');
-    var search = QM.input('search', '', 'Type the model, e.g. S24 Ultra'); search.setAttribute('data-qm', 'protection-model-search');
+    var search = QM.input('search', '', 'Type the model, e.g. S24 Ultra'); search.setAttribute('data-qm', 'protection-model-search'); search.maxLength = 100;
     search.setAttribute('autocomplete', 'off'); search.setAttribute('role', 'combobox'); search.setAttribute('aria-expanded', 'false');
     var combo = el('div', 'ks-combo'); combo.appendChild(search);
     var pop = el('div', 'ks-pop'); pop.setAttribute('role', 'listbox'); pop.setAttribute('data-qm', 'protection-model-list'); pop.hidden = true; combo.appendChild(pop);
-    var row = el('div', 'kq-row'); row.appendChild(QM.field('Brand (optional)', brandSel)); row.appendChild(QM.field('Model', combo)); devBox.appendChild(row);
-    var chosen = el('div', 'ks-chosen'); chosen.hidden = true; chosen.setAttribute('data-qm', 'protection-chosen'); devBox.appendChild(chosen);
-    var manualIn = QM.input('text', '', 'e.g. Nothing Phone (2)'); manualIn.setAttribute('data-qm', 'protection-device');
-    var manualField = QM.field('Device (written by hand)', manualIn); manualField.style.display = 'none'; devBox.appendChild(manualField);
-    function setManual(on, text) {
-      st.manual = on; manualField.style.display = on ? '' : 'none'; row.style.display = on ? 'none' : '';
-      mbtn.textContent = on ? 'Choose from the catalogue' : 'Not in the list? Write it by hand';
-      if (on) { st.productId = ''; chosen.hidden = true; if (text !== undefined) manualIn.value = text; manualIn.focus(); }
+    var row = el('div', 'kq-row'); row.appendChild(QM.field('Brand', brandSel)); row.appendChild(QM.field('Model', combo)); devBox.appendChild(row);
+    var otherIn = QM.input('text', '', 'e.g. Nothing, Tecno, Infinix'); otherIn.setAttribute('data-qm', 'protection-other-brand'); otherIn.maxLength = 50;
+    var otherField = QM.field('Brand name', otherIn); otherField.style.display = 'none'; row.insertBefore(otherField, row.lastChild);
+    var chosen = el('div', 'ks-chosen'); chosen.hidden = true; chosen.style.marginTop = '8px'; chosen.setAttribute('data-qm', 'protection-chosen'); devBox.appendChild(chosen);
+    var brandNames = {};
+    /** What the staff typed, with its brand in front once: "Samsung" + "Galaxy S27". Empty until both are known. */
+    function typedDevice() {
+      var b = (brandSel.value === OTHER ? otherIn.value : brandNames[brandSel.value] || '').trim(); var t = search.value.trim();
+      if (b.length < 2 || !t) return '';
+      return (t + ' ').toLowerCase().indexOf(b.toLowerCase() + ' ') === 0 ? t : b + ' ' + t;
     }
-    var mbtn = QM.button('Not in the list? Write it by hand', function () { setManual(!st.manual); }, 'secondary small');
-    mbtn.setAttribute('data-qm', 'protection-manual'); devBox.appendChild(mbtn);
+    function showDevice(listed) {
+      var d = listed || typedDevice(); QM.clear(chosen); if (d) QM.clear(msg); chosen.hidden = !d;
+      if (d) chosen.appendChild(el('b', null, '\u2713 ' + d + (listed ? '' : ' (typed by hand)')));
+    }
 
     card.appendChild(el('h3', null, '3 · IMEI'));
     var imei = QM.input('text', '', '15 digits (dial *#06#) or the serial number'); imei.setAttribute('data-qm', 'protection-imei'); imei.setAttribute('inputmode', 'numeric');
@@ -711,17 +716,20 @@
     loadCatalog().then(function (cat) {
       var brands = (cat.brands || []).filter(function (b) { return (cat.products || []).some(function (p) { return p.brandId === b.brandId; }); });
       var bn = {}; (cat.brands || []).forEach(function (b) { bn[b.brandId] = b.name; });
+      brandNames = bn;
       QM.clear(brandSel);
       brandSel.appendChild(new Option('All brands', ''));
       brands.forEach(function (b) { brandSel.appendChild(new Option(b.name, b.brandId)); });
+      brandSel.appendChild(new Option('Other (not in the list)', OTHER));
       var active = -1, shown = [];
       function label(p) { return bn[p.brandId] + ' ' + p.model; }
       function pick(p) {
         st.productId = p.productId; search.value = label(p); close();
-        chosen.hidden = false; QM.clear(chosen); chosen.appendChild(el('b', null, '\u2713 ' + label(p)));
+        showDevice(label(p));
       }
       function close() { pop.hidden = true; search.setAttribute('aria-expanded', 'false'); active = -1; }
       function open() {
+        if (brandSel.value === OTHER) { close(); return; }  // nothing to choose from: the model is typed
         var q = search.value.trim().toLowerCase();
         var words = q.split(/\s+/).filter(Boolean);
         shown = (cat.products || []).filter(function (p) {
@@ -739,13 +747,17 @@
         if (!shown.length && (q || brandSel.value)) pop.appendChild(el('div', 'ks-opt soft', 'No model found.'));
         var typed = search.value.trim();
         var man = el('div', 'ks-opt ks-man'); man.setAttribute('role', 'option'); man.setAttribute('data-qm', 'protection-manual-option');
-        man.textContent = typed ? '+ Not in the list \u2014 use \u201c' + typed + '\u201d' : '+ Not in the list \u2014 write it by hand';
-        man.onmousedown = function (e) { e.preventDefault(); close(); setManual(true, (brandSel.value && typed.toLowerCase().indexOf((bn[brandSel.value] || '').toLowerCase()) !== 0 ? bn[brandSel.value] + ' ' : '') + typed); };
+        man.textContent = typed ? '+ Not in the list \u2014 use \u201c' + typed + '\u201d' : brandSel.value ? '+ Not in the list \u2014 type the new model above' : '+ Not in the list \u2014 choose Other';
+        man.onmousedown = function (e) {
+          e.preventDefault(); close();
+          if (!brandSel.value) { brandSel.value = OTHER; brandChanged(typed); } else if (typed) showDevice(); else search.focus();
+        };
         pop.appendChild(man);
         pop.hidden = false; search.setAttribute('aria-expanded', 'true');
       }
       function mark() { Array.prototype.forEach.call(pop.children, function (c, i) { c.classList.toggle('on', i === active); }); var c = pop.children[active]; if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' }); }
-      search.oninput = function () { st.productId = ''; chosen.hidden = true; open(); };
+      search.oninput = function () { st.productId = ''; showDevice(); open(); };
+      otherIn.oninput = function () { showDevice(); };
       search.onfocus = open;
       search.onblur = function () { setTimeout(close, 150); };
       search.onkeydown = function (e) {
@@ -753,22 +765,33 @@
         var n = pop.children.length;
         if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(n - 1, active + 1); mark(); }
         else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); mark(); }
-        else if (e.key === 'Enter') { e.preventDefault(); var t = pop.children[active >= 0 ? active : (shown.length === 1 ? 0 : -1)]; if (t && t.onmousedown) t.onmousedown({ preventDefault: function () {} }); }
+        else if (e.key === 'Enter') { e.preventDefault(); var t = pop.children[active >= 0 ? active : (shown.length === 1 ? 0 : shown.length ? -1 : n - 1)]; if (t && t.onmousedown) t.onmousedown({ preventDefault: function () {} }); }
         else if (e.key === 'Escape') close();
       };
-      brandSel.onchange = function () { st.productId = ''; chosen.hidden = true; search.value = ''; search.focus(); };
+      function brandChanged(model) {
+        var other = brandSel.value === OTHER;
+        st.productId = ''; search.value = model || ''; otherField.style.display = other ? '' : 'none'; if (!other) otherIn.value = '';
+        search.placeholder = other ? 'Type the model, e.g. Phone 3' : 'Type the model, e.g. S24 Ultra';
+        showDevice(); (other ? otherIn : search).focus();
+      }
+      brandSel.onchange = function () { brandChanged(''); };
     });
 
     var a = el('div', 'kq-actions');
     var go = QM.button('Print the payment slip', function () {
       if (!st.stockItemId) { Q.message(msg, 'Choose the protection product.'); return; }
-      var device = st.manual ? manualIn.value.trim() : '';
-      if (!st.manual && !st.productId) { Q.message(msg, 'Choose the customer\u2019s device from the list, or write it by hand.'); search.focus(); return; }
-      if (st.manual && device.length < 2) { Q.message(msg, 'Write the customer\u2019s device.'); manualIn.focus(); return; }
+      var device = '';
+      if (!st.productId) {
+        var typed = search.value.trim();
+        if (!brandSel.value) { Q.message(msg, typed ? 'Choose the model from the list. If it is not there, choose its brand, or Other.' : 'Choose the brand and the model of the customer\u2019s device.'); (typed ? brandSel : search).focus(); return; }
+        if (brandSel.value === OTHER && otherIn.value.trim().length < 2) { Q.message(msg, 'Enter the brand name.'); otherIn.focus(); return; }
+        if (!typed) { Q.message(msg, 'Enter the model of the customer\u2019s device.'); search.focus(); return; }
+        device = typedDevice();
+      }
       if (!imei.value.trim()) { Q.message(msg, 'Enter the IMEI of the customer\u2019s device (dial *#06#).'); imei.focus(); return; }
       go.disabled = true;
       QM.call('kiosk.createOrder', { service: 'SCREEN_PROTECTION', customerId: c.customerId, stockItemId: st.stockItemId,
-        productId: st.manual ? '' : st.productId, device: device, imei: imei.value.trim(), replacement: !!(st.replacement && st.plan), remark: rm.value.trim(),
+        productId: st.productId, device: device, imei: imei.value.trim(), replacement: !!(st.replacement && st.plan), remark: rm.value.trim(),
         idempotencyKey: Q.key() }).then(function (res) {
         go.disabled = false;
         if (!res || !res.ok) { Q.message(msg, (res && res.message) || 'The order could not be opened.'); return; }
